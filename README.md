@@ -46,31 +46,34 @@ already found; **Start new research** plans a new run that knows about the first
 
 ### Choose the evidence yourself
 
-A run can also pause between the review and the report (`choose_evidence`). It shows every finding whose
-quote is real, and what the reviewer set aside and why. Leave out a finding or a whole source, take back
-what the reviewer set aside, or pin what the report must cite. You can also add questions: they are
+Tick **Let me choose the evidence before the report is written** when you ask, and the run also pauses
+between the review and the report (`choose_evidence` in the API). It shows every finding whose quote is
+real, and what the reviewer set aside and why. Leave out a finding or a whole source, take back what the
+reviewer set aside, or insist on a quote that the report must cite. You can also add questions: they are
 researched first, without the sources you left out completely, and then you choose again.
 
-Your choice outranks the reviewer's, but a quote that failed the check stays out. If the writer ignores a
-pinned source twice, the report says so. The downloaded report lists what you left out.
+Your choice outranks the reviewer's, but a quote that failed the check stays out. If the writer ignores
+what you insist on twice, the report says so. The downloaded report lists what you left out.
 
 ### Make a new version of a report
 
-Any run that isn't working can be the start of a new version (`POST /api/runs/{id}/branch`). Change its
-list of questions, leave out or pin evidence, or change nothing and have it written again, for example
-with another model. What was already found is reused, so only new questions get a researcher. If something
-is gone, the reviewer looks at the rest again, but it adds no questions of its own. If one researcher keeps
-failing, a version without its question still gives you a report.
+Under **Make a new version**, a finished, failed or stopped run can be the start of another one
+(`POST /api/runs/{id}/branch` in the API). Change its list of questions, leave out sources, or change
+nothing and have it written again, for example with another model. What was already found is reused, so
+only new questions get a researcher. If something is gone, the reviewer looks at the rest again, but it
+adds no questions of its own. If one researcher keeps failing, a version without its question still gives
+you a report.
 
 The first run stays as it is, and you can delete either one without the other. Reused quotes are not read
 again, so a page may have changed since.
 
 ### Settle disagreements between sources
 
-A run can also look for findings that can't both be true (`settle_disagreements`). Each case gets a
-researcher of its own in the next round, who knows both sides and looks for the original data or for what
-explains the difference. A judge then says which side is better supported, that both can be right, or that
-the evidence doesn't settle it. The report lists every case with both sides, the ruling and its reason.
+Tick **Look into disagreements between sources**, and a run also looks for findings that can't both be true
+(`settle_disagreements` in the API). Each case gets a researcher of its own in the next round, who knows
+both sides and looks for the original data or for what explains the difference. A judge then says which side
+is better supported, that both can be right, or that the evidence doesn't settle it. The report lists every
+case with both sides, the ruling and its reason.
 
 This costs more, so it is off by default: one call to compare the findings of each round, up to three more
 researchers in the next one, and one call to judge each case. Once `MAX_ROUNDS` is used up, cases are judged
@@ -204,7 +207,12 @@ address, or the limit on wrong passwords counts all visitors as one.
 uv run pytest
 ```
 
-They use the rule-based model and a fake internet, so they are free and take a few seconds.
+```bash
+node --test tests/page.test.mjs
+```
+
+The first use the rule-based model and a fake internet, so they are free and take a few seconds. The second
+test what the page makes of events and reports. They need Node 22 or newer, but no packages.
 
 ### Compare models and settings
 
@@ -224,7 +232,7 @@ Every pull request and every push to `main` runs these checks (`.github/workflow
 | Check | Fails when |
 |---|---|
 | Lint and format | `ruff` finds a problem, the lock file is out of date, or the JavaScript does not parse |
-| Tests and coverage | A test fails, or coverage drops below 80% |
+| Tests and coverage | A test of the server or the page fails, or coverage drops below 80% |
 | Dependency audit | A dependency has a known vulnerability |
 | Container starts | The image does not build, or the app in it does not answer |
 | Quality gate | Any check above did not pass |

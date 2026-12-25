@@ -6,12 +6,14 @@ import { duration, number, plural, when } from "../format.js";
 import { onScreen } from "../notify.js";
 import * as runs from "../runs.js";
 import { actions } from "./actions.js";
+import { choose } from "./choose.js";
 import { follow } from "./follow.js";
 import { plan } from "./plan.js";
-import { headings, report } from "./report.js";
+import { report } from "./report.js";
 import { headline, stages } from "./stages.js";
-import { blank, reducers, worked } from "./state.js";
-import { contents, gutter, thread } from "./thread.js";
+import { blank, reducers, waitsFor, worked } from "./state.js";
+import { contents, gutter, parts, thread } from "./thread.js";
+import { reusable, version } from "./version.js";
 import { work } from "./work.js";
 
 /** What the sheet of a run shows below its title, from top to bottom.
@@ -20,7 +22,7 @@ import { work } from "./work.js";
  *  and add it here. It is called after every event. Only the differences reach the page, so whatever
  *  the reader has open, typed or selected stays. A node that a panel keeps between calls and looks
  *  after itself, such as a form, needs a `data-key` that no other node ever has. */
-const PANELS = { notice, plan, report, follow, work };
+const PANELS = { notice, plan, choose, report, follow, version, work };
 
 const RESTING = new Set(["done", "failed", "stopped"]);
 const QUIET = 400; // ms without a message, after which the past has been told and news begins
@@ -31,7 +33,6 @@ const opened = new Map();
 let run = null; // what the events say so far
 let source, live, settling, retry; // the stream
 let hold = 0; // draw nothing until this many events are back, after connecting again
-let seen = {}; // event number -> when it reached this tab. The log itself holds no times.
 let target = ""; // the part of the page to go to once it is there
 
 /* ---------- The stream ---------- */
@@ -41,7 +42,6 @@ export function openRun(listed, part = "") {
   closeRun();
   run = fresh(listed);
   target = part;
-  seen = JSON.parse(sessionStorage.getItem(`seen-${run.id}`) ?? "{}");
   runs.setStreaming(run.id);
   connect(listed);
   flush();
@@ -98,9 +98,8 @@ function connect(listed) {
       return draw("text");
     }
     mine.events = Number(lastEventId);
-    if (live) remember(mine.events);
-    reducers[event.type]?.(mine, event, seen[mine.events]);
-    if (live && event.type === "status") runs.setStatus(mine.id, mine.status);
+    reducers[event.type]?.(mine, event, event.at && event.at * 1000);
+    if (live && event.type === "status") tellList(mine);
     settle();
     draw();
   };
@@ -132,14 +131,12 @@ function caughtUp() {
   clearTimeout(settling);
   live = true;
   hold = 0;
-  runs.setStatus(run.id, run.status);
+  tellList(run);
   if (target) setTimeout(() => { goTo(target); target = ""; }, 60);
 }
 
-function remember(event) {
-  seen[event] = Date.now();
-  sessionStorage.setItem(`seen-${run.id}`, JSON.stringify(seen));
-}
+/** The list of all runs learns from this page how the run is doing. */
+const tellList = (mine) => runs.setStatus(mine.id, mine.status, waitsFor(mine) || null);
 
 /** Start the stream over. The page stays as it is until the events are back to where they were. */
 function reconnect() {
@@ -245,7 +242,7 @@ function header() {
   const { question } = run;
   setText($("title"), question);
   $("title").dataset.size = question.length < 90 ? "large" : question.length < 220 ? "medium" : "small";
-  setText($("byline"), byline());
+  patch($("byline"), byline());
   patch($("actions"), actions(run, $("run-error")));
   const news = run.status === "done" ? "" : `${headline(run).split(/[:,]/)[0]}: `;
   onScreen(run.id, `${news}${question.slice(0, 120)} – Research team`);
@@ -255,14 +252,16 @@ function byline() {
   const [provider, model] = run.model.split(": ");
   const how = provider === "demo" ? "in demo mode" : `with ${model}`;
   const date = when(run.created);
-  const asked = `Asked ${/day at /.test(date) ? date[0].toLowerCase() + date.slice(1) : `on ${date}`}, ${how}.`;
-  if (run.status !== "done") return asked;
-  const facts = [
+  const asked = `Asked ${/day at /.test(date) ? date[0].toLowerCase() + date.slice(1) : `on ${date}`}, ${how}. `;
+  const earlier = run.from ?? run.options.follows;
+  const relation = earlier && [run.from ? "A new version of " : "Follows up on ",
+    runs.find(earlier) ? el("a", { href: `#${earlier}` }, "earlier research") : "earlier research", ". "];
+  const facts = run.status === "done" && [
     run.sources.length > 0 && plural(run.sources.length, "source"),
     run.seconds > 0 && `${duration(run.seconds)} of work`,
     run.tokens > 0 && `${number(run.tokens)} tokens`,
   ].filter(Boolean);
-  return facts.length ? `${asked} ${facts.join(", ")}.` : asked;
+  return [asked, relation, facts?.length > 0 && `${facts.join(", ")}.`];
 }
 
 function rail() {
@@ -274,10 +273,10 @@ function rail() {
     : seconds === null ? ["Asked ", el("time", { "data-since": Date.parse(run.created), "data-short": true },
       duration((Date.now() - Date.parse(run.created)) / 1000)), " ago"]
       : el("time", { "data-since": Math.round(Date.now() - seconds * 1000) }, duration(seconds, true)));
-  const parts = contents(run, view.here);
-  $("contents").hidden = !parts;
-  patch($("contents-list"), parts ?? []);
-  setText($("rail-toggle"), parts ? "Contents" : "The team");
+  const links = contents(run, view.here);
+  $("contents").hidden = !links;
+  patch($("contents-list"), links ?? []);
+  setText($("rail-toggle"), links ? "Contents" : "The team");
   $("thread").style.setProperty("--gutter", `${gutter(list)}px`);
   patch($("thread"), thread(run, list));
 }
@@ -292,11 +291,12 @@ function notice() {
       : run.cut ? "This research was cut off" : "You stopped this research"),
     failed && el("p", { dir: "auto" }, run.error || "The server gave no reason."),
     run.cut && el("p", {}, "The server was shut down while the team was at work."),
-    el("p", {}, "Everything found so far is kept. Continue picks up where it left off."),
+    el("p", {}, "Everything found so far is kept. Continue picks up where it left off.",
+      failed && reusable(run) && [" If the same problem comes back, ",
+        el("a", { href: `#${run.id}/version-form` }, "make a new version"), " without the question that causes it."]),
     el("div", { class: "actions" }, el("button", { type: "button", class: "primary",
       onclick: ({ currentTarget }) => act(currentTarget, error, async () => {
         await post(`runs/${run.id}/resume`);
-        remember(run.events + 1); // the server's word that the work goes on
         runs.setStatus(run.id, "running");
       }) }, "Continue")),
     error);
@@ -322,9 +322,8 @@ function toggleRail(open) {
 /** Mark the part of the report that is in view in the list of contents. */
 function follows() {
   if (!run?.report) return;
-  const parts = [...headings(run).map(({ id }) => id), "sources", "follow", "work"];
-  const passed = parts.filter((id) => $(id)?.getBoundingClientRect().top < innerHeight / 3);
-  const here = passed.at(-1) ?? parts[0];
+  const ids = parts(run).map(({ id }) => id);
+  const here = ids.findLast((id) => $(id)?.getBoundingClientRect().top < innerHeight / 3) ?? ids[0];
   if (here === view.here) return;
   view.here = here;
   patch($("contents-list"), contents(run, here));

@@ -1,23 +1,37 @@
 /** One run, rebuilt from its event log. This is plain data: nothing here touches the page.
  *
  *  To handle a new kind of event, add a function with its name to `reducers`. It gets the run, the
- *  event, and the time the event happened, if known. Kinds without a function are ignored. */
+ *  event, and the time the event happened: logs of older versions hold none. Kinds without a
+ *  function are ignored. */
 
-export function blank({ id, question, model, created, status }) {
+/** The reason for a finding that the reader left out, as the server says it (choices.py). */
+export const LEFT_OUT = "You left this out";
+
+export function blank({ id, question, model, created, status, branch_of }) {
   return {
     id, question, model, created, status,
+    from: branch_of ?? null, // the run that this one is a new version of
+    branch: null, // { reused, added }: ids of questions, in a new version
+    options: {}, // { choose_evidence, settle_disagreements, follows }: what was asked for with it
     error: "",
     memories: [], // earlier reports the planner looked at
     plan: null, // the questions that wait, or waited, for approval
     plans: 0, // how many plans there have been
     approved: false, // the reader approved the plan just now. The log does not say that.
-    rounds: [], // [{ questions, review: { assessment, rejected, gaps } }]
+    // [{ questions, review: { assessment, rejected, gaps }, cases, asked, chosen }]: `cases` are the
+    // disagreements known by then, `asked` and `chosen` tell of the reader's choice of evidence.
+    rounds: [],
     lanes: {}, // question id -> { steps: [{ stage, detail, at }], findings, note }
-    rejected: {}, // finding id -> the reviewer's reason
+    rejected: {}, // finding id -> the reviewer's reason, or LEFT_OUT, or null if it was taken back
+    pinned: [], // ids of the findings that the reader insisted on
+    asked: null, // the evidence that waits, or waited, for a choice: { sources, rejected, pinned }
+    asks: 0, // how many times it did
+    disagreements: [], // [{ about, sides: [{ claim, quote, url, title, n }], verdict, reason }]
     drafts: [], // [{ count, problems }]: statements checked, and what the fact checker objected to
     text: "", // the draft as far as it is written
     before: "", // the draft that it replaces
     sources: [],
+    independent: null, // how many of them are not copies or parts of another one
     report: null,
     warnings: [],
     doubts: [], // [{ statement, reason }]
@@ -44,6 +58,13 @@ export const reducers = {
       if (!lane.findings && lane.steps.length) lane.steps.push({ stage: "restarted", detail: "", at });
     }
   },
+  options(run, { choose_evidence, settle_disagreements, follows }) {
+    run.options = { choose_evidence, settle_disagreements, follows };
+  },
+  branch(run, { reused, added, rejected }) {
+    run.branch = { reused, added };
+    Object.assign(run.rejected, rejected);
+  },
   memories(run, { items }) {
     run.memories = items;
   },
@@ -65,6 +86,33 @@ export const reducers = {
     if (run.rounds[round - 1]) run.rounds[round - 1].review = { assessment, rejected, gaps };
     Object.assign(run.rejected, rejected);
   },
+  disagreements(run, { items }) {
+    run.disagreements = items;
+    // Afterwards, the reader's choice may have settled some. That is not what the judge found.
+    const round = run.rounds.at(-1);
+    if (round && !round.chosen) round.cases = items;
+  },
+  evidence(run, { sources, rejected, pinned }) {
+    run.asked = { sources, rejected, pinned };
+    run.asks += 1;
+    run.rounds.at(-1).asked = true;
+  },
+  evidence_chosen(run, { rejected, pinned, questions }) {
+    // What was different before. A new version starts with choices that nobody was asked for here.
+    const before = run.asked ?? { rejected: {}, pinned: [] };
+    // Several researchers may have found the same quote. For the reader it is one.
+    const quotes = new Map(Object.values(run.lanes).flatMap((lane) => lane.findings ?? [])
+      .map(({ id, url, quote }) => [id, `${url} ${quote}`]));
+    const count = (choice) => new Set(Object.keys(rejected)
+      .filter((id) => rejected[id] === choice && before.rejected[id] !== choice)
+      .map((id) => quotes.get(id))).size;
+    run.rounds.at(-1).chosen = {
+      out: count(LEFT_OUT), back: count(null), more: questions.length,
+      pinned: pinned.filter((id) => !before.pinned.includes(id)).length,
+    };
+    Object.assign(run.rejected, rejected);
+    run.pinned = pinned;
+  },
   draft_start(run, { sources }) {
     // Without objections to the last draft, this is the same draft again, after a stop or an error.
     if (run.drafts.length && !run.drafts.at(-1).problems) run.drafts.pop();
@@ -82,8 +130,9 @@ export const reducers = {
   rewrite(run, { problems }) {
     if (run.drafts.length) run.drafts.at(-1).problems = problems;
   },
-  report(run, { report, sources, warnings, doubts }) {
-    Object.assign(run, { report, sources, warnings: warnings ?? [], doubts: doubts ?? [] });
+  report(run, { report, sources, independent, warnings, doubts, disagreements }) {
+    Object.assign(run, { report, sources, independent: independent ?? null,
+      warnings: warnings ?? [], doubts: doubts ?? [], disagreements: disagreements ?? [] });
     run.text = run.before = "";
   },
   answer(run, answer) {
@@ -95,6 +144,10 @@ export const reducers = {
     run.since = null;
   },
 };
+
+/** What a waiting run needs a decision on: "plan", "evidence", or "" if it doesn't wait. */
+export const waitsFor = (run) =>
+  run.status !== "waiting" ? "" : run.rounds.length ? "evidence" : "plan";
 
 /** How a researcher is doing: "todo", "live", "paused", "failed" or "done". */
 export function laneState(run, lane) {
@@ -110,7 +163,7 @@ export const thrownOut = (run, finding) =>
 
 export const kept = (run, lane) => (lane.findings ?? []).filter((f) => !thrownOut(run, f)).length;
 
-/** Seconds of work so far, or null if this page can't know: the log holds no times. */
+/** Seconds of work so far, or null if the log doesn't tell. */
 export function worked(run, now = Date.now()) {
   if (run.status === "running" && !run.since) return null;
   return run.seconds + (run.since ? (now - run.since) / 1000 : 0);

@@ -30,5 +30,10 @@ export function when(value) {
   return date.toLocaleDateString(locale, { day: "numeric", month: "short", year });
 }
 
+/** The date that a source gives, "2023" or "2023-05-01", in words. */
+export const published = (date) => (/^\d{4}-\d\d-\d\d$/.test(date)
+  ? new Date(`${date}T12:00`).toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" })
+  : date);
+
 export const shorten = (text, length) =>
   text.length > length ? `${text.slice(0, length).trimEnd()}…` : text;

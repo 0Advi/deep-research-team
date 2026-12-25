@@ -6,7 +6,7 @@ import * as notify from "./notify.js";
 
 const NOTIFY_NOTES = {
   off: "For when you are in another tab or program.",
-  on: "You will hear when a plan or a report is ready.",
+  on: "You will hear when it is your turn and when a report is ready.",
   blocked: "Your browser blocks them for this page. You can allow them in its settings for this site.",
   missing: "This browser can’t show them. The tab’s title and icon still change.",
 };

@@ -93,10 +93,13 @@ def first_step(
     return "choose" if choose_evidence else "write"
 
 
-def history(parent: str, seed: dict, added: list[dict], notes: dict[str, str]) -> list[dict]:
+def history(
+    parent: str, seed: dict, added: list[dict], notes: dict[str, str], reviewed: bool
+) -> list[dict]:
     """The events that show what is reused, as if the new version had found it itself.
 
-    `notes` has the remark, if any, that came with the findings of each question.
+    `notes` has the remark, if any, that came with the findings of each question. For `reviewed`,
+    see `first_step`.
     """
     kept = [q for q in seed["plan"] if q not in added]
     rejected, pinned = seed["rejected"], seed["pinned"]
@@ -106,6 +109,7 @@ def history(parent: str, seed: dict, added: list[dict], notes: dict[str, str]) -
             "branch_of": parent,
             "reused": [q["id"] for q in kept],
             "added": [q["id"] for q in added],
+            "rejected": rejected,
         },
         {"type": "round", "round": 1, "questions": kept},
     ]
@@ -113,13 +117,14 @@ def history(parent: str, seed: dict, added: list[dict], notes: dict[str, str]) -
         found = [f for f in seed["findings"] if f["question_id"] == q["id"]]
         note = notes.get(q["id"], "")
         events.append({"type": "findings", "id": q["id"], "findings": found, "note": note})
-    if "assessment" in seed:
+    if reviewed:  # otherwise the reviewer is about to look at all of it again
+        by_reviewer = {i: why for i, why in rejected.items() if why not in (None, LEFT_OUT)}
         events.append(
             {
                 "type": "review",
                 "round": 1,
                 "assessment": seed["assessment"],
-                "rejected": rejected,
+                "rejected": by_reviewer,
                 "gaps": seed["gaps"],
             }
         )

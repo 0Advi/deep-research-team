@@ -4,13 +4,14 @@
  *  To show a new agent, add a `stage(...)` call where it does its work. */
 
 import { number, plural } from "../format.js";
-import { kept, laneState, thrownOut } from "./state.js";
+import { kept, laneState, thrownOut, waitsFor } from "./state.js";
 
 /** What the first unfinished stage is doing, by the status of the run. */
 const NOW = { running: "live", waiting: "yours", stopped: "paused", failed: "failed", done: "done" };
 
-/** Returns [{ id, kind, name, state, note, ... }]. `state` is "todo", "live", "yours" (waiting for the
- *  reader), "paused", "failed" or "done". */
+/** Returns [{ id, kind, name, state, note, to, ... }]. `state` is "todo", "live", "yours" (waiting for
+ *  the reader), "paused", "failed" or "done". `to` is the part of the page that shows the stage, if that
+ *  has another name, or null if there is none. */
 export function stages(run) {
   const list = [];
   let reached = true;
@@ -21,24 +22,48 @@ export function stages(run) {
   };
 
   const [first] = run.rounds;
-  const planned = run.plan ?? first?.questions; // what the planner wrote, not what you made of it
-  const waiting = run.status === "waiting", approved = Boolean(first) || (run.approved && !waiting);
-  stage("plan", "plan", "Planner", approved || waiting, {
-    todo: "Splits your question into smaller ones",
-    live: run.plans ? "Working on another plan" : "Splitting your question into smaller ones",
-    done: planned && `Wrote ${plural(planned.length, "question")}`,
-  });
-  stage("you", "you", "You", approved, {
-    todo: "Check the plan",
-    yours: "Check the plan",
-    done: decision(run),
-  });
+  if (!run.branch) { // a new version starts with what its first version had found
+    const planned = run.plan ?? first?.questions; // what the planner wrote, not what you made of it
+    const waiting = run.status === "waiting", approved = Boolean(first) || (run.approved && !waiting);
+    stage("plan", "plan", "Planner", approved || waiting, {
+      todo: "Splits your question into smaller ones",
+      live: run.plans ? "Working on another plan" : "Splitting your question into smaller ones",
+      done: planned && `Wrote ${plural(planned.length, "question")}`,
+    }, { to: waiting && !first ? "plan" : approved && !run.memories.length ? null : "plan-part" });
+    stage("you", "you", "You", approved, {
+      todo: "Check the plan",
+      yours: "Check the plan",
+      done: decision(run),
+    }, { to: approved ? null : "plan" });
+  }
+
+  const written = run.drafts.length > 0 || run.report !== null;
+  const judge = (n, finished, cases) => {
+    const judged = cases.filter((item) => item.verdict).length;
+    // Some cases go to a researcher first, and are judged in the next round.
+    const sent = n < run.rounds.length && cases.some((item) => item.question_id && !item.verdict);
+    stage(`judge${n}`, "judge", "Judge", finished, {
+      todo: "Settles where sources disagree",
+      live: cases.length ? `Settling ${plural(cases.length, "disagreement")}` : "Looking for sources that disagree",
+      done: !cases.length ? "Found no disagreement"
+        : sent ? `Found ${plural(cases.length, "disagreement")}, asked for more`
+          : `Judged ${judged < cases.length ? `${judged} of ` : ""}${plural(cases.length, "disagreement")}`,
+    }, { cases, sent });
+  };
+  const choose = (n, chosen) => stage(`choose${n}`, "you", "You", Boolean(chosen), {
+    todo: "Choose the evidence",
+    yours: "Choose the evidence",
+    live: "Passing on your choice",
+    done: chosen && choice(chosen),
+  }, { to: chosen ? null : "choose" });
 
   if (!first) {
     stage("round1", "round", "Researchers", false, {
       todo: "Search and read, one for each question", live: "Getting started",
-    }, { lanes: Array(run.plan?.length ?? 4).fill(null) });
+    }, { lanes: Array(run.plan?.length ?? 4).fill(null), to: null });
     stage("review1", "review", "Reviewer", false, { todo: "Throws out weak evidence" });
+    if (run.options.settle_disagreements) judge(1, false, []);
+    if (run.options.choose_evidence) choose(1, null);
   }
   run.rounds.forEach((round, i) => {
     const lanes = round.questions.map((question) => {
@@ -47,14 +72,25 @@ export function stages(run) {
     });
     const done = lanes.filter((lane) => lane.state === "done").length;
     const more = i < run.rounds.length - 1;
-    stage(`round${i + 1}`, "round", "Researchers", done === lanes.length, {
+    const reused = run.branch !== null && i === 0;
+    stage(`round${i + 1}`, "round", reused ? "Earlier research" : "Researchers", done === lanes.length, {
       live: `${done} of ${lanes.length} done`,
-    }, { lanes, round: i + 1, finished: done });
-    stage(`review${i + 1}`, "review", "Reviewer", Boolean(round.review), {
-      todo: "Throws out weak evidence",
-      live: "Judging the evidence",
-      done: round.review && verdict(round.review, lanes, more),
-    }, { review: round.review, more });
+    }, { lanes, round: i + 1, finished: done, reused });
+    // The next round may also come from the reader: with a choice of evidence, or with a new version.
+    const asks = more && !round.asked && !run.branch;
+    // A new version may send researchers out first, and have everything reviewed after that.
+    if (round.review || !more) {
+      stage(`review${i + 1}`, "review", "Reviewer", Boolean(round.review), {
+        todo: "Throws out weak evidence",
+        live: "Judging the evidence",
+        done: round.review && verdict(round.review, lanes, asks),
+      }, { review: round.review, asks });
+    }
+    const cases = round.cases ?? [];
+    if (run.options.settle_disagreements && (!more || cases.length)) {
+      judge(i + 1, more || written || Boolean(round.asked), cases);
+    }
+    if (round.asked || round.chosen || (run.options.choose_evidence && !more)) choose(i + 1, round.chosen);
   });
 
   const drafts = [...run.drafts];
@@ -67,7 +103,7 @@ export function stages(run) {
       todo: "Drafts the report",
       live: i ? "Correcting the draft" : "Writing the draft",
       done: draft.planned ? "Had no evidence to write from" : `Wrote ${which}`,
-    }, { draft });
+    }, { draft, to: "report" });
     stage(`check${i + 1}`, "check", "Fact checker", checked, {
       todo: "Compares each statement with its quotes",
       live: `Comparing ${plural(draft.count, "statement")} with the quotes`,
@@ -91,11 +127,17 @@ function decision(run) {
   return again ? again + what : same ? "Approved the plan" : "Changed the plan";
 }
 
-function verdict(review, lanes, more) {
-  const out = Object.keys(review.rejected).length;
+function choice({ out, back, pinned, more }) {
+  const did = [out && `left out ${number(out)}`, back && `took back ${number(back)}`,
+    pinned && `insisted on ${number(pinned)}`, more && "asked for more"].filter(Boolean).join(", ");
+  return did ? did[0].toUpperCase() + did.slice(1) : "Kept the reviewer’s choice";
+}
+
+function verdict(review, lanes, asks) {
+  const out = Object.values(review.rejected).filter(Boolean).length;
   const text = out ? `Threw out ${plural(out, "finding")}`
     : lanes.some((lane) => lane.findings?.length) ? "Kept every finding" : "Had no evidence to judge";
-  return more ? `${text}, asked for more` : text;
+  return asks ? `${text}, asked for more` : text;
 }
 
 function outcome(run, draft) {
@@ -108,13 +150,15 @@ export function headline(run) {
   if (run.status === "stopped") return "Stopped";
   if (run.status === "failed") return "Stopped by a problem";
   if (run.status === "done") return "Report ready";
-  if (run.status === "waiting") return "Your turn: check the plan";
+  if (run.status === "waiting") return `Your turn: ${waitsFor(run) === "plan" ? "check the plan" : "choose the evidence"}`;
   if (run.approved && !run.rounds.length) return "Starting the research";
   const now = stages(run).find((stage) => stage.state !== "done");
   return {
     plan: () => (run.plans ? "Planning again" : "Planning"),
-    round: () => `${now.round > 1 ? "Filling gaps" : "Researching"}, ${now.finished} of ${now.lanes.length} done`,
+    round: () => `Researching${now.round > 1 ? " further" : ""}, ${now.finished} of ${now.lanes.length} done`,
     review: () => "Reviewing the evidence",
+    judge: () => (now.cases.length ? "Settling disagreements" : "Comparing the sources"),
+    you: () => "Passing on your choice",
     write: () => (run.drafts.at(-1)?.problems || run.drafts.length > 1 ? "Correcting the draft" : "Writing the report"),
     check: () => `Checking ${plural(now.draft.count, "statement")}`,
   }[now?.kind]?.() ?? "Finishing";
@@ -128,7 +172,10 @@ export function effort(run) {
   const count = (stage) => steps.filter((step) => step.stage === stage).length;
   const out = findings.filter((f) => thrownOut(run, f)).length;
   const good = lanes.reduce((sum, lane) => sum + kept(run, lane), 0);
-  return `${plural(lanes.length, "researcher")} made ${plural(count("searching"), "search", "searches")} and `
-    + `opened ${plural(count("reading"), "page")}. ${plural(good, "quote")} passed the checks`
-    + (out ? ` and ${number(out)} ${out === 1 ? "was" : "were"} thrown out.` : ".");
+  const reused = run.branch?.reused.length ?? 0, sent = lanes.length - reused;
+  return (reused ? `This version reuses the research on ${plural(reused, "question")}. ` : "")
+    + (sent ? `${plural(sent, reused ? "new researcher" : "researcher")} made `
+      + `${plural(count("searching"), "search", "searches")} and opened ${plural(count("reading"), "page")}. ` : "")
+    + `${plural(good, "quote")} passed the checks`
+    + (out ? ` and ${number(out)} ${out === 1 ? "was" : "were"} left out.` : ".");
 }

@@ -1,6 +1,7 @@
 import asyncio
 import json
 import re
+import time
 
 from research_team.errors import ModelRefusedError
 
@@ -24,6 +25,8 @@ def test_auto_run_streams_and_survives_restart(open_client):
         ).json()
         events = follow(client, run["id"], "done")
         assert "report" in {e["type"] for e in events}
+        times = [e["at"] for e in events if e["type"] != "draft"]
+        assert times == sorted(times) and abs(times[-1] - time.time()) < 60
         assert client.post(f"/api/runs/{run['id']}/resume").status_code == 409
     with open_client() as client:  # a new server process on the same files
         assert client.get("/api/runs").json()[0]["status"] == "done"
@@ -63,6 +66,19 @@ def test_a_run_cut_off_before_its_first_event_can_be_continued(open_client, monk
         assert client.get("/api/runs").json()[0]["status"] == "stopped"
         assert client.post(f"/api/runs/{run['id']}/resume").status_code == 202
         follow(client, run["id"], "waiting")
+
+
+def test_a_follow_up_cut_off_before_its_first_step_keeps_its_context(open_client, monkeypatch):
+    with open_client() as client:
+        first = client.post("/api/runs", json={"question": "Do heat pumps save money?"}).json()
+        monkeypatch.setattr(client.app.state.manager, "_launch", lambda *_: None)
+        body = {"question": "What about Norway?", "follows": first["id"]}
+        run = client.post("/api/runs", json=body).json()
+    with open_client() as client:
+        assert client.post(f"/api/runs/{run['id']}/resume").status_code == 202
+        events = follow(client, run["id"], "waiting")
+        plan = next(e for e in events if e["type"] == "approval")["questions"]
+        assert "Do heat pumps save money?" in plan[0]["question"]
 
 
 def test_failure_is_explained_and_can_be_continued(open_client, deps):
@@ -107,6 +123,7 @@ def test_plan_approval_and_stop(open_client, deps):
         run = client.post("/api/runs", json={"question": "Do heat pumps save money?"}).json()
         url = f"/api/runs/{run['id']}"
         follow(client, run["id"], "waiting")
+        assert client.get("/api/runs").json()[0]["waits_for"] == "plan"
         empty = {"action": "revise", "feedback": " "}
         assert client.post(f"{url}/plan", json=empty).status_code == 422
         assert client.post(f"{url}/plan", json={"action": "approve"}).status_code == 202
@@ -121,8 +138,6 @@ def test_plan_approval_and_stop(open_client, deps):
 
 
 def follow_until_rest(client, run_id):
-    import time
-
     for _ in range(100):
         status = client.get("/api/runs").json()[0]["status"]
         if status != "running":
@@ -153,7 +168,10 @@ def test_follow_up_answers_and_follow_up_research(open_client):
 
         events = client.get(f"{url}/events").text
         assert '"type": "answer"' in events  # kept, so it is there after a reload
-        assert "### Which bills" in client.get(f"{url}/report.md").text
+        file = client.get(f"{url}/report.md")
+        assert "### Which bills" in file.text
+        name = file.headers["content-disposition"].split("UTF-8''")[1]
+        assert name == "Do%20heat%20pumps%20save%20money.md"
 
         missing = {"question": "What about Norway?", "follows": "nope"}
         assert client.post("/api/runs", json=missing).status_code == 404

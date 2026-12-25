@@ -29,15 +29,15 @@ from .verify import cited_statements, strip_unknown_citations, unsupported_numbe
 log = logging.getLogger(__name__)
 LIVE_ONLY = {"draft"}  # one event per few words: streamed, not stored
 END_STATES = {"done", "failed", "stopped"}
-PAUSES = {"approval": "the plan", "evidence": "the evidence"}  # events that ask the user something
+PAUSES = {"approval": "plan", "evidence": "evidence"}  # events that ask the user to decide on it
 
 
 class Conflict(Exception):
     """The run is not in a state that allows this action."""
 
 
-def noted(options: dict[str, bool]) -> list[dict]:
-    """The event that records which optional steps the user chose, if any."""
+def noted(options: dict[str, bool | str]) -> list[dict]:
+    """The event that records what else the user chose with the question, if anything."""
     return [{"type": "options", **options}] if any(options.values()) else []
 
 
@@ -89,14 +89,18 @@ class RunManager:
         self, question: str, auto_approve: bool, follows: str = "", **options: bool
     ) -> dict:
         """Start a run. `options` are the optional steps that the user chose for it."""
-        run = self._new_run(question)
-        if follows:
-            # On its own, "What about Norway?" would mean nothing to the agents.
-            question = f"{question} (a follow-up to: {self.runs[follows]['question']})"
-        await self._add(run, noted(options))
-        graph_input = {"run_id": run["id"], "question": question, "auto_approve": auto_approve}
-        self._launch(run["id"], graph_input | {"follows": follows} | options)
+        run, chosen = self._new_run(question), options | {"follows": follows}
+        await self._add(run, noted(chosen))
+        self._launch(run["id"], self._input(run, chosen | {"auto_approve": auto_approve}))
         return run
+
+    def _input(self, run: dict, chosen: dict) -> dict:
+        """What the graph starts with."""
+        question = run["question"]
+        if parent := self.runs.get(chosen.get("follows")):
+            # On its own, "What about Norway?" would mean nothing to the agents.
+            question = f"{question} (a follow-up to: {parent['question']})"
+        return {"run_id": run["id"], "question": question, "auto_approve": False} | chosen
 
     async def branch(
         self, run_id: str, plan: list[str] | None, choices: dict[str, Choice], **options: bool
@@ -120,7 +124,7 @@ class RunManager:
             Command(goto=step, update=seed | options | {"run_id": run["id"]}),
             as_node="review",
         )
-        await self._add(run, history(run_id, seed, added, notes) + noted(options))
+        await self._add(run, history(run_id, seed, added, notes, reviewed) + noted(options))
         self._launch(run["id"], None)
         return run
 
@@ -184,13 +188,27 @@ class RunManager:
         await self._publish_usage(run_id, usage, started)
         return answer
 
-    def _pause(self, run_id: str, kind: str) -> dict:
-        """The event in which a waiting run asked for this decision."""
+    def overview(self) -> list[dict]:
+        """Every run, newest first. A waiting one says what it waits for: "plan" or "evidence"."""
+        return [
+            run | {"waits_for": asked and PAUSES[asked["type"]]}
+            for run in reversed(self.runs.values())
+            for asked in [self._asked(run["id"])]
+        ]
+
+    def _asked(self, run_id: str) -> dict | None:
+        """The event in which a waiting run asked the user for a decision."""
         if self.runs[run_id]["status"] != "waiting":
+            return None
+        return next(e for e in reversed(self.events[run_id]) if e["type"] in PAUSES)
+
+    def _pause(self, run_id: str, kind: str) -> dict:
+        """The same event, if it asked for this kind of decision."""
+        asked = self._asked(run_id)
+        if not asked:
             raise Conflict("This run is not waiting for a decision.")
-        asked = next(e for e in reversed(self.events[run_id]) if e["type"] in PAUSES)
         if asked["type"] != kind:
-            raise Conflict(f"This run is waiting for a decision on {PAUSES[asked['type']]}.")
+            raise Conflict(f"This run is waiting for a decision on the {PAUSES[asked['type']]}.")
         return asked
 
     def answer(self, run_id: str, answer: dict) -> None:
@@ -221,11 +239,10 @@ class RunManager:
             raise Conflict("Only a stopped or failed run can be continued.")
         run["status"] = "running"  # claimed before the await, so two clicks can't both start it
         state = await self.graph.aget_state(self._config(run_id))
-        # No checkpoint means it was cut off before the first step was saved.
-        fresh = {"run_id": run_id, "question": run["question"], "auto_approve": False}
-        if not state.values:
+        if not state.values:  # it was cut off before its first step was saved
             chosen = next((e for e in self.events[run_id] if e["type"] == "options"), {})
-            graph_input = fresh | {k: v for k, v in chosen.items() if k != "type"}
+            chosen = {k: v for k, v in chosen.items() if k not in ("type", "at")}
+            graph_input = self._input(run, chosen)
         elif any("failed" in pause.value for pause in state.interrupts):
             graph_input = Command(resume=True)  # answers the pause in `collect`
         else:
@@ -361,6 +378,7 @@ class RunManager:
         elif kind in ("draft_start", "report"):
             self.drafts.pop(run_id, None)
         if kind not in LIVE_ONLY:
+            event = event | {"at": round(time.time(), 1)}
             self.events[run_id].append(event)
             seq = len(self.events[run_id])
         for queue in self.listeners.get(run_id, ()):

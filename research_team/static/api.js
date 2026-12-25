@@ -6,7 +6,6 @@ tabs.onmessage = () => leave();
 /** Forget everything this page holds, and go back to signing in. Reloading is the one way that
  *  surely leaves nothing private behind: no text, no data, no open stream. */
 function leave() {
-  sessionStorage.clear();
   document.body.replaceChildren(); // at once, in case the server is slow to answer
   document.title = "Research team";
   location.reload();

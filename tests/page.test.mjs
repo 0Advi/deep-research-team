@@ -1,0 +1,178 @@
+/** What the page makes of a run's events and of a report's text. Needs no browser and no packages:
+ *  node --test tests/page.test.mjs */
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+// The little of a browser that this code needs.
+class Element {
+  constructor(tag) {
+    Object.assign(this, { tag, children: [], attributes: {}, dataset: {} });
+  }
+  append(...nodes) { this.children.push(...nodes); }
+  appendChild(node) { this.children.push(node); return node; }
+  setAttribute(name, value) { this.attributes[name] = value; }
+  toString() {
+    const { class: kind, href } = this.attributes, inside = this.children.join("");
+    if (kind === "held") return inside; // it only keeps a citation on the line of its word
+    return `<${this.tag}${kind ? `.${kind}` : ""}${href ? ` ${href}` : ""}>${inside}</${this.tag}>`;
+  }
+}
+const create = (tag) => new Element(tag);
+globalThis.Node = Element;
+globalThis.BroadcastChannel = class {}; // the real one would keep Node running
+globalThis.document = { createElement: create, createElementNS: (_, tag) => create(tag), activeElement: null };
+Object.defineProperty(globalThis, "navigator", { value: { language: "en-US" }, configurable: true });
+
+const load = (name) => import(`../research_team/static/${name}.js`);
+const { LEFT_OUT, blank, reducers, waitsFor, worked } = await load("run/state");
+const { effort, headline, stages } = await load("run/stages");
+const { blocks, write } = await load("run/markdown");
+const { lines } = await load("run/questions");
+const { duration, published } = await load("format");
+const { stateOf } = await load("runs");
+
+const QUESTIONS = [{ id: "1", question: "One?", why: "" }, { id: "2", question: "Two?", why: "" }];
+const found = (id, quote = id, more = {}) =>
+  ({ id, quote, url: "https://example.org", claim: "", verified: true, ...more });
+
+/** A run after some events, each of them [kind, data, time]. */
+function after(...events) {
+  const run = blank({ id: "a", question: "Q?", model: "demo: rules", created: "2026-12-01T10:00:00Z", status: "running" });
+  return more(run, ...events);
+}
+function more(run, ...events) {
+  for (const [kind, data = {}, at] of events) reducers[kind](run, data, at);
+  return run;
+}
+const note = (run, id) => stages(run).find((stage) => stage.id === id)?.note;
+
+const RUNNING = ["status", { status: "running" }], WAITING = ["status", { status: "waiting" }];
+const ROUND = ["round", { round: 1, questions: QUESTIONS }];
+const review = (round, rejected = {}, gaps = []) => ["review", { round, assessment: "", rejected, gaps }];
+const findings = (id, ...items) => ["findings", { id, findings: items, note: "" }];
+
+test("the status line follows a run from the question to the report", () => {
+  const run = after();
+  const story = [
+    [RUNNING, "Planning"],
+    [["approval", { questions: QUESTIONS }], "Planning again"], // until the status says that it waits
+    [WAITING, "Your turn: check the plan"],
+    [RUNNING, "Planning again"], // the log doesn't say that the plan was approved
+    [ROUND, "Researching, 0 of 2 done"],
+    [findings("1", found("1-1")), "Researching, 1 of 2 done"],
+    [findings("2"), "Reviewing the evidence"],
+    [review(1), "Writing the report"],
+    [["draft_start", { sources: [] }], "Writing the report"],
+    [["fact_check", { count: 3 }], "Checking 3 statements"],
+    [["rewrite", { problems: ["x"] }], "Correcting the draft"],
+    [["draft_start", { sources: [] }], "Correcting the draft"],
+    [["fact_check", { count: 1 }], "Checking 1 statement"],
+    [["report", { report: "x", sources: [], warnings: [], doubts: [] }], "Finishing"],
+    [["status", { status: "done" }], "Report ready"],
+  ];
+  const told = story.map(([event]) => headline(more(run, event)));
+  assert.deepEqual(told, story.map(([, words]) => words));
+  assert.ok(stages(run).every((stage) => stage.state === "done"));
+});
+
+test("only new choices of evidence are told, and each quote once", () => {
+  const weak = { "1-2": "Off topic", "2-1": LEFT_OUT, "2-2": "Off topic" };
+  const chosen = { "1-2": null, "2-1": LEFT_OUT, "2-2": LEFT_OUT, "1-1": LEFT_OUT };
+  const run = after(["options", { choose_evidence: true }], RUNNING, ROUND,
+    findings("1", found("1-1", "same"), found("1-2")), findings("2", found("2-1"), found("2-2", "same")),
+    review(1, weak), ["evidence", { sources: [], rejected: weak, pinned: [] }], WAITING);
+  assert.equal(waitsFor(run), "evidence");
+  assert.equal(stages(run).find((stage) => stage.id === "choose1").state, "yours");
+
+  more(run, RUNNING, ["evidence_chosen", { rejected: chosen, pinned: ["1-2"], questions: ["Three?"] }]);
+  assert.equal(note(run, "choose1"), "Left out 1, took back 1, insisted on 1, asked for more");
+
+  more(run, ["round", { round: 2, questions: [{ id: "3", question: "Three?" }] }], findings("3"), review(2),
+    ["evidence", { sources: [], rejected: chosen, pinned: ["1-2"] }], WAITING, RUNNING,
+    ["evidence_chosen", { rejected: chosen, pinned: ["1-2"], questions: [] }]);
+  assert.equal(note(run, "choose2"), "Kept the reviewer’s choice");
+  assert.equal(note(run, "review1"), "Threw out 3 findings"); // the reader asked for more, not the reviewer
+});
+
+test("a disagreement counts as judged once it has a ruling", () => {
+  const open = { id: "d1", about: "x", sides: [], question_id: "3", verdict: "", reason: "" };
+  const run = after(["options", { settle_disagreements: true }], RUNNING, ROUND, findings("1"), findings("2"), review(1));
+  assert.equal(headline(run), "Comparing the sources");
+  more(run, ["disagreements", { items: [open] }]);
+  assert.equal(headline(run), "Settling disagreements");
+  more(run, ["round", { round: 2, questions: [{ id: "3", question: "Which?" }] }], findings("3"), review(2));
+  assert.equal(note(run, "judge1"), "Found 1 disagreement, asked for more");
+  const settled = structuredClone(run);
+  more(settled, ["disagreements", { items: [{ ...open, verdict: "both" }] }], ["draft_start", { sources: [] }]);
+  assert.equal(note(settled, "judge2"), "Judged 1 disagreement");
+  more(run, ["disagreements", { items: [open] }], ["draft_start", { sources: [] }]);
+  assert.equal(note(run, "judge2"), "Judged 0 of 1 disagreement");
+});
+
+test("a new version starts with the earlier research instead of a planner", () => {
+  const run = after(["branch", { reused: ["1", "2"], added: ["3"], rejected: { "1-1": LEFT_OUT } }], ROUND,
+    findings("1", found("1-1")), findings("2", found("2-1")),
+    ["evidence_chosen", { rejected: { "1-1": LEFT_OUT }, pinned: [], questions: ["Three?"] }], RUNNING,
+    ["round", { round: 2, questions: [{ id: "3", question: "Three?" }] }]);
+  assert.deepEqual(stages(run).slice(0, 3).map(({ name, state }) => [name, state]),
+    [["Earlier research", "done"], ["You", "done"], ["Researchers", "live"]]);
+  assert.equal(note(run, "choose1"), "Left out 1, asked for more");
+  assert.equal(effort(run), "This version reuses the research on 2 questions. 1 new researcher made 0 searches "
+    + "and opened 0 pages. 1 quote passed the checks and 1 was left out.");
+});
+
+test("a researcher that was cut off starts over", () => {
+  const run = after(RUNNING, ROUND, ["progress", { id: "1", stage: "reading", detail: "x" }], findings("2"),
+    ["status", { status: "stopped" }], RUNNING);
+  assert.deepEqual(run.lanes["1"].steps.map((step) => step.stage), ["reading", "restarted"]);
+  assert.deepEqual(run.lanes["2"].steps, []);
+});
+
+test("the clock counts work only, and is silent about logs without times", () => {
+  const timed = after(["status", { status: "running" }, 1000], ["usage", { input: 1, output: 1, seconds: 5 }], WAITING,
+    ["status", { status: "running" }, 60_000]);
+  assert.equal(worked(timed, 63_000), 8);
+  const old = after(RUNNING, ["usage", { input: 1, output: 1, seconds: 5 }], WAITING, RUNNING);
+  assert.equal(worked(old, 63_000), null);
+  assert.equal(worked(more(old, ["status", { status: "stopped" }])), 5);
+});
+
+const shown = (text, doubts) => String(write(create("p"), text, (n) => `{${n}}`, doubts));
+
+test("a report's text can't bring markup or links that run code", () => {
+  const nasty = "<img src=x onerror=alert(1)> [here](javascript:alert(1)) <javascript:alert(1)>";
+  assert.equal(shown(nasty), `<p>${nasty}</p>`);
+  assert.equal(shown("[here](https://example.org/a) now"), "<p><a https://example.org/a>here</a> now</p>");
+});
+
+test("citations become buttons, and a doubted statement is marked where it stands", () => {
+  assert.equal(shown("Bills fell [1, 2]. *Often*, not always."), "<p>Bills fell{1}{2}. <em>Often</em>, not always.</p>");
+  // The server names a statement without its citations.
+  const doubts = new Map([["Half of it, or more, is lost.", "doubt-0"]]);
+  assert.equal(shown("Fine [1]. Half of it [2, 3] , or more, is lost [4]. Third.", doubts),
+    "<p>Fine{1}. <span.doubt>Half of it{2}{3} , or more, is lost{4}.</span> Third.</p>");
+});
+
+test("lists nest and tables lose their ruler", () => {
+  const [list, table] = blocks("- a\n  1. b\n- c\n\n| x | y |\n|---|:-:|\n| 1 | 2 [3] |");
+  assert.deepEqual(list.items.map((item) => [item.text, item.list?.tag]), [["a", "ol"], ["c", undefined]]);
+  assert.deepEqual(table.rows, [["x", "y"], ["1", "2 [3]"]]);
+});
+
+test("questions pasted as a list lose their bullets", () => {
+  assert.deepEqual(lines("1. How long?\n\n - What does   it cost?\n2024 or later?"),
+    ["How long?", "What does it cost?", "2024 or later?"]);
+  assert.throws(() => lines("ab"), /at least 3 letters/);
+});
+
+test("durations and dates are written out", () => {
+  const words = [0, 59.4, 59.6, 3569, 3720].map((seconds) => duration(seconds).replaceAll("\u00a0", " "));
+  assert.deepEqual(words, ["0 s", "59 s", "1 min", "59 min", "1 h 2 min"]);
+  assert.deepEqual(["", "2023", "2023-05-01"].map(published), ["", "2023", "May 1, 2023"]);
+});
+
+test("the list tells what a waiting run waits for", () => {
+  assert.equal(stateOf({ status: "waiting", waits_for: "evidence" }), "evidence");
+  assert.equal(stateOf({ status: "running" }), "running"); // a run that has just been started
+});

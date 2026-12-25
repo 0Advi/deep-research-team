@@ -2,6 +2,7 @@
 
 import { el } from "../dom.js";
 import { plural } from "../format.js";
+import { disputes } from "./disputes.js";
 import { note, origin, sourceList } from "./evidence.js";
 import { blocks, write } from "./markdown.js";
 
@@ -84,8 +85,13 @@ export function report(run, view) {
       run.warnings.length > 0 && el("p", { class: "warnings" }, `Read with care. ${run.warnings.join(". ")}.`),
       doubtList(run, "text", run.doubts, rows),
       rows,
+      run.disagreements.length > 0 && el("section", { id: "disputes", tabindex: "-1", "data-key": "disputes" },
+        el("h2", {}, "Where sources disagree"), disputes(run.disagreements, run.sources)),
       run.sources.length > 0 && el("section", { id: "sources", tabindex: "-1", "data-key": "sources" },
-        el("h2", {}, "Sources"), sourceList(run.sources)),
+        el("h2", {}, "Sources"),
+        run.independent < run.sources.length && run.independent > 0 && el("p", { class: "quiet-text" },
+          `These ${run.sources.length} sources count as ${run.independent}, because some have the same text or publisher.`),
+        sourceList(run.sources)),
     ];
   }
   if (!run.text && !run.before) return null;

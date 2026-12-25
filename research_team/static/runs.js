@@ -12,7 +12,10 @@ let timer;
 export const all = () => runs;
 export const find = (id) => runs.find((run) => run.id === id);
 
-/** Call `watcher(news)` after every change. `news` holds the runs whose status is new. */
+/** What a run waits for, "plan" or "evidence", or else its status. */
+export const stateOf = (run) => run.waits_for ?? run.status;
+
+/** Call `watcher(news)` after every change. `news` holds the runs whose state is new. */
 export const watch = (watcher) => watchers.add(watcher);
 
 function changed(news = []) {
@@ -28,14 +31,14 @@ export async function refresh() {
   const latest = await api("runs");
   // Something changed here while the answer was on its way, so it is out of date.
   if (edits !== before) return refresh();
-  const news = latest.filter((run) => find(run.id) && find(run.id).status !== run.status);
+  const news = latest.filter((run) => find(run.id) && stateOf(find(run.id)) !== stateOf(run));
   runs = latest;
   changed(news);
 }
 
-/** Ask a new question and go to its page. */
-export async function start(body) {
-  const run = await post("runs", body);
+/** Ask a new question, or something else that starts a run, and go to its page. */
+export async function start(body, path = "runs") {
+  const run = await post(path, body);
   edits += 1;
   runs = [run, ...runs];
   changed();
@@ -48,11 +51,11 @@ export function drop(id) {
   changed();
 }
 
-export function setStatus(id, status) {
+export function setStatus(id, status, waitsFor = null) {
   const run = find(id);
-  if (!run || run.status === status) return;
+  if (!run || stateOf(run) === (waitsFor ?? status)) return;
   edits += 1;
-  run.status = status;
+  Object.assign(run, { status, waits_for: waitsFor });
   changed([run]);
 }
 

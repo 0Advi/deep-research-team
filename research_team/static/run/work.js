@@ -1,11 +1,12 @@
 /** What each agent did, step by step, and the evidence it brought back. */
 
 import { el } from "../dom.js";
-import { duration, plural, time, when } from "../format.js";
+import { duration, plural, published, time } from "../format.js";
+import { ruling } from "./disputes.js";
 import { finding } from "./evidence.js";
 import { objection } from "./report.js";
 import { effort, stages } from "./stages.js";
-import { kept } from "./state.js";
+import { kept, waitsFor } from "./state.js";
 
 const PLACES = [["Papers: ", "journal articles"], ["Your documents: ", "your documents"], ["", "the web"]];
 
@@ -66,8 +67,8 @@ function evidence(run, lane) {
   if (!lane.findings) return lane.state === "todo" && el("p", { class: "quiet-text" }, "Waiting to start");
   if (!lane.findings.length) return el("p", {}, `${lane.note || "Found nothing usable"}.`);
   const good = kept(run, lane), out = lane.findings.length - good;
-  return el("details", { open: run.report === null, "data-key": "evidence" },
-    el("summary", {}, `${plural(good, "quote")} kept${out ? `, ${out} thrown out` : ""}`),
+  return el("details", { open: run.report === null && run.status !== "waiting", "data-key": "evidence" },
+    el("summary", {}, `${plural(good, "quote")} kept${out ? `, ${out} left out` : ""}`),
     el("ul", {}, lane.findings.map((f) => finding(run, f))));
 }
 
@@ -76,8 +77,12 @@ const part = (id, title, side, ...content) =>
     el("div", { class: "row" }, el("h3", { dir: "auto" }, title), side && el("p", { class: "side" }, side)),
     content);
 
-/** The server marks a question that the reader changed in the plan. */
-const reason = (why) => (why === "Edited by the user" ? "You wrote this question" : why);
+/** How the server marks questions that came from the reader, and how the page says it. */
+const REASONS = {
+  "Edited by the user": "You wrote this question",
+  "Added by the user": "You added this question",
+  "Asked for by the user": "You asked for this before the report was written",
+};
 
 /** How each kind of stage is told. Kinds without an entry only appear in the thread. */
 const PARTS = {
@@ -85,17 +90,27 @@ const PARTS = {
     : part("plan-part", "Planner", null,
       stage.state !== "done" && el("p", {}, `${stage.note}. Each question goes to its own researcher.`),
       memories(run))),
-  round: (run, stage) => stage.lanes.filter(Boolean).map((lane) => part(`q${lane.id}`, lane.question, `Researcher ${lane.id}`,
-    lane.why && el("p", { class: "quiet-text", dir: "auto" }, reason(lane.why)),
+  round: (run, stage) => stage.lanes.filter(Boolean).map((lane) => part(`q${lane.id}`, lane.question,
+    stage.reused ? "From the earlier version" : `Researcher ${lane.id}`,
+    lane.why && el("p", { class: "quiet-text", dir: "auto" }, REASONS[lane.why] ?? lane.why),
     lane.state === "failed" && el("p", { class: "objection" }, "Failed. Continue to try this one again."),
     log(lane), evidence(run, lane))),
   review: (run, stage) => part(stage.id, "Reviewer", null,
     stage.review ? el("p", { dir: "auto" }, stage.review.assessment) : el("p", {}, `${stage.note}.`),
     stage.review && el("p", { class: "quiet-text" }, `${stage.note}.`),
     stage.review?.gaps.length > 0 && [
-      el("p", {}, stage.more ? "New questions for the team:" : "Left open:"),
+      el("p", {}, stage.asks ? "New questions for the team:" : "Left open:"),
       el("ul", { class: "bullets" }, stage.review.gaps.map((gap) => el("li", { dir: "auto" }, gap.question))),
     ]),
+  judge(run, stage) {
+    const missing = stage.sent ? "A researcher was sent to look into it"
+      : stage.state === "done" ? "Not judged" : "Not judged yet";
+    return part(stage.id, "Judge", null,
+      el("p", {}, `${stage.note}.`),
+      stage.cases.length > 0 && el("ul", {}, stage.cases.map((item) => el("li", { class: "row finding" },
+        el("p", { dir: "auto" }, item.about),
+        el("p", { class: "side", dir: "auto" }, `${ruling(item, missing)}. ${item.reason}`)))));
+  },
   check: (run, stage) => part(stage.id, "Fact checker", null,
     el("p", {}, `${stage.note}.`),
     stage.draft.problems && el("ul", {}, stage.draft.problems.map(objection).map(({ statement, reason }) =>
@@ -109,10 +124,10 @@ export const memories = (run) => run.memories.length > 0 && el("details", { "dat
   el("ul", { class: "plain" }, run.memories.map((memory) => el("li", {},
     el("p", { dir: "auto" }, el("strong", {}, memory.question)),
     el("p", { dir: "auto" }, memory.summary),
-    memory.date && el("p", { class: "quiet-text" }, when(`${memory.date}T12:00`).replace(/ at .*/, ""))))));
+    memory.date && el("p", { class: "quiet-text" }, published(memory.date))))));
 
 export function work(run) {
-  if (run.status === "waiting") return null;
+  if (waitsFor(run) === "plan") return null;
   const list = stages(run).filter((stage) => stage.state !== "todo" && PARTS[stage.kind]);
   return [
     el("h2", {}, run.report === null ? "The team at work" : "How it was researched"),

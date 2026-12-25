@@ -188,7 +188,7 @@ def test_choosing_evidence_through_the_api(open_client):
         for bad in ({"9-9": "drop"}, {"1-1": "burn"}, {e: "drop" for e in ("1-1", "2-1", "3-1")}):
             assert client.post(f"{url}/evidence", json={"choices": bad}).status_code == 422
     with open_client() as client:  # the server was restarted while the run waited
-        assert client.get("/api/runs").json()[0]["status"] == "waiting"
+        assert client.get("/api/runs").json()[0]["waits_for"] == "evidence"
         dropped = next(e for e in events if e["type"] == "evidence")["sources"][0]
         answer = {"choices": {dropped["url"]: "drop"}}
         codes = [client.post(f"{url}/evidence", json=answer).status_code for _ in range(2)]
@@ -197,6 +197,7 @@ def test_choosing_evidence_through_the_api(open_client):
         report = next(e for e in events if e["type"] == "report")
         used = [s["url"] for s in report["sources"]]
         assert dropped["url"] not in used and len(used) == 2
+        assert client.get("/api/runs").json()[0]["waits_for"] is None
         listed = client.get(f"{url}/report.md").text.split("## Evidence left out by hand\n")[1]
         assert listed == f"- {dropped['evidence'][0]['claim']} ({dropped['title']})\n"
 
