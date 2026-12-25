@@ -1,0 +1,129 @@
+/** The report: text on the left, and in the margin where each part comes from. */
+
+import { el } from "../dom.js";
+import { plural } from "../format.js";
+import { note, origin, sourceList } from "./evidence.js";
+import { blocks, write } from "./markdown.js";
+
+/** Markdown as rows of text and margin.
+ *
+ *  `scope` names the text, so that a note opened in one text stays out of the others. `doubts` are
+ *  marked in the text, with the fact checker's reason beside them. */
+export function prose(run, view, scope, text, { doubts = [], from = 0, className = "" } = {}) {
+  const ids = new Map(doubts.map((doubt, i) => [doubt.statement, `${scope}-doubt-${i}`]));
+
+  function row(key, tag, content, props = {}) {
+    const cited = new Set();
+    const cite = (n, statement) => {
+      cited.add(n);
+      const open = view.note?.scope === scope && view.note.row === key && view.note.n === n;
+      return el("button", { type: "button", class: "cite", "aria-label": `Source ${n}, show the quotes`,
+        "aria-expanded": String(open), "aria-controls": open && "note",
+        onclick: () => view.toggleNote({ scope, row: key, n, statement }) }, n);
+    };
+    const cell = Array.isArray(content) ? table(content, cite)
+      : write(el(tag, { dir: "auto", ...props }), content, cite, ids);
+    const marks = [...cell.querySelectorAll(".doubt")];
+    const objections = doubts.filter((_, i) => marks.some((mark) => mark.id === `${scope}-doubt-${i}`));
+    const open = view.note?.scope === scope && view.note.row === key;
+    return el("div", { class: `row ${className}`, "data-key": key },
+      cell,
+      open && note(run, view.note, () => view.toggleNote(null)),
+      el("div", { class: "side" },
+        objections.length > 0 && el("div", { class: "reasons" },
+          objections.map(({ reason }) => el("p", { class: "objection" }, reason))),
+        // The same as the citations in the text, for the eye and the mouse. Keyboards and screen
+        // readers already have those, so these stay out of their way.
+        el("ul", { class: "refs", "aria-hidden": "true" }, [...cited].sort((a, b) => a - b).map((n) => {
+          const source = run.sources.find((s) => s.n === n);
+          return source && el("li", {}, el("button", { type: "button", tabindex: "-1",
+            onclick: () => view.toggleNote({ scope, row: key, n, statement: content.toString() }) },
+          el("b", {}, n), " ", origin(source)));
+        }))));
+  }
+
+  const list = (key, { tag, start, items }) => el(tag,
+    { class: className || null, "data-key": key, start: tag === "ol" && start },
+    items.map((item, i) => el("li", { "data-key": `${key}.${i}` },
+      row(`${key}.${i}`, "div", item.text),
+      item.list && list(`${key}.${i}l`, item.list))));
+
+  return blocks(text).map((block, i) => {
+    const key = `${scope}-${i}`;
+    if (i < from) return null;
+    if (block.tag === "hr") return el("hr", { class: className || null, "data-key": key });
+    if (block.items) return list(key, block);
+    if (block.rows) return row(key, "table", block.rows);
+    if (block.tag === "pre") return el("pre", { class: className || null, tabindex: "0", "data-key": key }, block.text);
+    return row(key, block.tag, block.text, /^h/.test(block.tag) ? { id: key, tabindex: "-1" } : {});
+  });
+}
+
+// Tables and code scroll sideways if they are wider than the text, so the keyboard must be able to reach them.
+const table = ([head, ...rows], cite) => el("div",
+  { class: "table", role: "group", "aria-label": "Table", tabindex: "0" },
+  el("table", {},
+    el("thead", {}, el("tr", {}, head.map((cell) => write(el("th", { scope: "col" }), cell, cite)))),
+    el("tbody", {}, rows.map((cells) => el("tr", {}, cells.map((cell) => write(el("td"), cell, cite)))))));
+
+/** The headings of the report, as [{ id, text, deep }]. */
+export const headings = (run) => blocks(run.report ?? "").flatMap((block, i) =>
+  (/^h/.test(block.tag) ? [{ id: `text-${i}`, text: block.text, deep: block.tag === "h3" }] : []));
+
+/** An objection of the fact checker, which arrives as `"statement": reason`. */
+export function objection(problem) {
+  const [, statement, reason] = problem.match(/^"(.*)": (.*)$/s) ?? [null, problem, ""];
+  return { statement, reason };
+}
+
+export function report(run, view) {
+  if (run.report !== null) {
+    const rows = el("div", { class: "prose", "data-key": "prose" },
+      prose(run, view, "text", run.report, { doubts: run.doubts }));
+    return [
+      run.warnings.length > 0 && el("p", { class: "warnings" }, `Read with care. ${run.warnings.join(". ")}.`),
+      doubtList(run, "text", run.doubts, rows),
+      rows,
+      run.sources.length > 0 && el("section", { id: "sources", tabindex: "-1", "data-key": "sources" },
+        el("h2", {}, "Sources"), sourceList(run.sources)),
+    ];
+  }
+  if (!run.text && !run.before) return null;
+  const [sentBack] = run.drafts.filter((draft) => draft.problems).slice(-1);
+  const marks = { doubts: (sentBack?.problems ?? []).map(objection) };
+  // A new draft goes over the old one from the top, so the page keeps its length while you read.
+  const written = blocks(run.text).length;
+  return [
+    el("p", { class: "draft-note", "data-key": "draft-note" }, state(run)),
+    el("div", { class: "prose draft", "data-key": "prose" },
+      prose(run, view, "text", run.text, run.drafts.at(-1)?.problems ? marks : {}),
+      run.before && prose(run, view, "text", run.before, { ...marks, from: written, className: "old" })),
+  ];
+}
+
+function state(run) {
+  const draft = run.drafts.at(-1);
+  if (draft?.problems) {
+    return `The fact checker sent this draft back with ${plural(draft.problems.length, "objection")}. `
+      + "The writer is correcting it.";
+  }
+  if (draft?.count) {
+    return `This is a draft. The fact checker is comparing ${plural(draft.count, "statement")} with the quotes they cite.`;
+  }
+  if (run.before) return "The writer is going over the draft again. Nothing here is checked yet.";
+  return "This is a draft. Nothing in it is checked yet.";
+}
+
+/** The statements to double-check, each with a way to its place in `rows`. With `onlyLost`, just those
+ *  that could not be marked in the text. */
+export function doubtList(run, scope, doubts, rows, onlyLost = false) {
+  const list = doubts.map((doubt, i) => ({ ...doubt, place: rows.querySelector(`#${scope}-doubt-${i}`) }))
+    .filter(({ place }) => !onlyLost || !place);
+  return list.length > 0 && el("details",
+    { class: "doubts", open: matchMedia("(min-width: 48em)").matches, "data-key": `${scope}-doubts` },
+    el("summary", {}, `Double-check ${plural(list.length, "statement")}`),
+    el("ul", {}, list.map(({ statement, reason, place }) => el("li", { class: "row" },
+      el("p", { dir: "auto" }, statement, " ",
+        place && el("a", { href: `#${run.id}/${place.id}` }, "Show it in the text")),
+      el("p", { class: "side objection" }, reason)))));
+}

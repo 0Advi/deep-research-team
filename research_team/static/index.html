@@ -3,98 +3,155 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>Research team</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect y='4' width='16' height='8' fill='%23ffe45c'/><path d='M2 8h12' stroke='%2316283a' stroke-width='2'/></svg>">
-<link rel="stylesheet" href="/static/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect y='4' width='16' height='8' fill='%23ffec45'/><path d='M2 8h12' stroke='%2314283a' stroke-width='2'/></svg>">
+<script src="/static/theme.js"></script>
+<!-- "v=2" because a browser may still hold the first version of these two files. -->
+<link rel="stylesheet" href="/static/style.css?v=2">
+<link rel="stylesheet" href="/static/run.css">
+<script type="module" src="/static/app.js?v=2"></script>
 </head>
-<body class="locked">
-<form id="sign-in" hidden>
-  <p class="name"><mark>Research team</mark></p>
-  <h1 id="sign-in-title"></h1>
-  <p id="sign-in-note" class="note"></p>
-  <input id="username" autocomplete="username" value="owner" hidden>
-  <label for="password">Password</label>
-  <input id="password" type="password" maxlength="200" required>
-  <button class="primary" id="sign-in-button"></button>
-  <p id="sign-in-error" class="error" role="alert"></p>
-</form>
-<aside>
-  <p class="name"><mark>Research team</mark></p>
-  <button id="new" class="primary">New question</button>
-  <section>
-    <h2>Past runs</h2>
-    <ul id="runs"></ul>
-  </section>
-  <section>
-    <h2>Your documents</h2>
-    <ul id="documents"></ul>
-    <label class="upload">Add a PDF or text file
-      <input id="file" type="file" accept=".pdf,.txt,.md,.csv">
-    </label>
-    <p id="upload-note" class="note" role="status"></p>
-  </section>
-  <p id="model" class="note"></p>
-  <button id="sign-out">Sign out</button>
-</aside>
+<body>
+<button type="button" id="skip">Skip to the content</button>
 
-<main>
-  <form id="ask">
-    <h1><label for="question">What do you want to find out?</label></h1>
-    <textarea id="question" rows="3" minlength="3" maxlength="1000" required
-      placeholder="Do heat pumps save money in cold climates?"></textarea>
+<header id="bar" hidden>
+  <a class="brand" href="#"><mark>Research team</mark></a>
+  <nav aria-label="Main">
+    <a id="nav-ask" href="#">Ask</a>
+    <a href="#research">Research <span id="waiting" hidden><b id="waiting-count"></b><span> for you</span></span></a>
+    <button type="button" popovertarget="settings">Settings</button>
+  </nav>
+</header>
+
+<main id="sign-in" hidden>
+  <p class="brand"><mark>Research team</mark></p>
+  <div class="sheet">
     <div class="row">
-      <button class="primary">Plan the research</button>
-      <label><input id="auto" type="checkbox"> Start without asking me to approve the plan</label>
-    </div>
-    <p id="demo-note" class="note" hidden>Demo mode is on: searches are real, but simple rules
-      stand in for the AI model, so reports are only copied sentences. To use a real model, set
-      LLM_PROVIDER in your .env file and restart.</p>
-  </form>
-
-  <article id="run" hidden>
-    <header>
-      <h1 id="title"></h1>
-      <div class="row">
-        <p id="status" role="status"></p>
-        <button id="stop">Stop</button>
-        <button id="resume" class="primary">Continue</button>
-        <a id="download" class="button">Download report</a>
-        <button id="delete">Delete run</button>
-      </div>
-      <p id="error" class="error" role="alert"></p>
-    </header>
-    <div id="memories"></div>
-    <form id="approval" hidden>
-      <h2>Check the plan</h2>
-      <p class="note">Each question goes to its own researcher. Edit them here, or clear one to
-        drop it.</p>
-      <ol id="plan"></ol>
-      <button class="primary">Start research</button>
-      <div class="revise">
-        <label for="feedback">Or say what to change and get a new plan</label>
-        <div class="row">
-          <input id="feedback" maxlength="1000" placeholder="Focus on Europe since 2020">
-          <button type="button" id="revise">Plan again</button>
+      <form id="sign-in-form">
+        <h1 id="sign-in-title" tabindex="-1"></h1>
+        <p id="sign-in-note"></p>
+        <input id="username" autocomplete="username" value="owner" hidden>
+        <label for="password">Password</label>
+        <div class="join">
+          <input id="password" type="password" maxlength="200" required aria-describedby="sign-in-note">
+          <button type="button" id="reveal">Show<span class="sr"> password</span></button>
         </div>
-      </div>
-    </form>
-    <section id="report"></section>
-    <section id="follow" hidden>
-      <h2>Ask about this report</h2>
-      <div id="answers"></div>
-      <form id="follow-form">
-        <label for="follow-up">Your question</label>
-        <textarea id="follow-up" rows="2" minlength="3" maxlength="1000" required></textarea>
-        <div class="row">
-          <button class="primary">Answer from this evidence</button>
-          <button type="button" id="dig">Start new research</button>
-        </div>
-        <p id="follow-note" class="note" role="status"></p>
+        <button class="primary" id="sign-in-button"></button>
+        <p id="sign-in-error" class="error" role="alert"></p>
       </form>
-    </section>
-    <section id="flow" aria-label="Research progress"></section>
+      <div class="side">
+        <p>A team of AI agents reads the web and your documents for you, and writes a report.</p>
+        <blockquote><mark>Every claim in it opens the words it came from, marked like these.</mark></blockquote>
+      </div>
+    </div>
+  </div>
+</main>
+
+<main id="trouble" hidden>
+  <p class="brand"><mark>Research team</mark></p>
+  <div class="sheet">
+    <h1 tabindex="-1">The app could not start</h1>
+    <p id="trouble-text" role="alert"></p>
+    <button type="button" class="primary" id="retry">Try again</button>
+  </div>
+</main>
+
+<main id="home" hidden>
+  <div class="sheet">
+    <div class="row">
+      <form id="ask">
+        <h1 tabindex="-1"><label for="question">What do you want to find out?</label></h1>
+        <textarea id="question" rows="3" minlength="3" maxlength="1000" required dir="auto" enterkeyhint="go"
+          placeholder="Does working from home make people more productive?"></textarea>
+        <p id="left" class="quiet-text" role="status"></p>
+        <div class="actions">
+          <button class="primary" id="start">Plan the research</button>
+          <label class="check"><input id="auto" type="checkbox"> Start without asking me to approve the plan</label>
+        </div>
+        <p id="ask-error" class="error" role="alert"></p>
+        <p id="demo-note" class="quiet-text" hidden>Demo mode is on: searches are real, but simple rules
+          stand in for the AI model, so reports are only copied sentences. To use a real model, set
+          LLM_PROVIDER in your .env file and restart.</p>
+        <div id="examples" hidden></div>
+      </form>
+      <section class="side" aria-labelledby="documents-title">
+        <h2 id="documents-title">Where the team looks</h2>
+        <p>The web, journal articles, and documents that you add here.</p>
+        <ul id="documents"></ul>
+        <label class="button add-files">Add files
+          <input id="files" type="file" multiple accept=".pdf,.txt,.md,.csv">
+        </label>
+        <p>PDF or text, up to 20 MB each. You can also drop files anywhere on this page.</p>
+        <p id="documents-error" class="error" role="alert"></p>
+      </section>
+    </div>
+  </div>
+  <section id="research" aria-labelledby="research-title" tabindex="-1">
+    <div class="head">
+      <h2 id="research-title">Your research</h2>
+      <label id="find-box" hidden>Find <input id="find" type="search" autocomplete="off"></label>
+    </div>
+    <ul id="runs"></ul>
+    <p id="runs-note" class="quiet-text" role="status"></p>
+  </section>
+  <section class="rail" aria-labelledby="team-title">
+    <h2 id="team-title">Who works on it</h2>
+    <ol id="team" class="thread"></ol>
+  </section>
+</main>
+
+<main id="run" hidden>
+  <div class="rail" id="rail">
+    <div class="rail-head">
+      <p id="status" role="status"></p>
+      <p id="elapsed"></p>
+      <button type="button" id="rail-toggle" aria-expanded="false" aria-controls="rail-body"></button>
+    </div>
+    <div id="rail-body">
+      <nav id="contents" aria-labelledby="contents-title" hidden>
+        <h2 id="contents-title">Contents</h2>
+        <ol id="contents-list"></ol>
+      </nav>
+      <section aria-labelledby="thread-title">
+        <h2 id="thread-title">The team</h2>
+        <ol id="thread" class="thread"></ol>
+      </section>
+    </div>
+  </div>
+  <article class="sheet" id="sheet">
+    <header class="row">
+      <div>
+        <h1 id="title" tabindex="-1" dir="auto"></h1>
+        <p id="byline"></p>
+        <p id="run-error" class="error" role="alert"></p>
+      </div>
+      <div id="actions" class="side"></div>
+    </header>
   </article>
 </main>
-<script type="module" src="/static/app.js"></script>
+
+<div id="settings" popover aria-labelledby="settings-title">
+  <h2 id="settings-title">Settings</h2>
+  <fieldset>
+    <legend>Theme</legend>
+    <label class="check"><input type="radio" name="theme" value=""> Same as this device</label>
+    <label class="check"><input type="radio" name="theme" value="light"> Light</label>
+    <label class="check"><input type="radio" name="theme" value="dark"> Dark</label>
+  </fieldset>
+  <fieldset>
+    <legend>Notifications</legend>
+    <label class="check"><input type="checkbox" id="notify" aria-describedby="notify-note"> Tell me when a plan or a report is ready</label>
+    <p id="notify-note" class="quiet-text"></p>
+  </fieldset>
+  <h3>Model</h3>
+  <p id="model"></p>
+  <button type="button" id="sign-out">Sign out</button>
+  <p id="settings-error" class="error" role="alert"></p>
+</div>
+
+<p id="say" role="status"></p>
+<p id="drop" hidden>Drop the files to add them to your documents</p>
+<noscript>This page needs JavaScript. Switch it on in your browser and load the page again.</noscript>
 </body>
 </html>

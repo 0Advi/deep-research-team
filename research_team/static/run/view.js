@@ -1,0 +1,343 @@
+/** The page of one run: its stream of events, and the panels that draw it. */
+
+import { post } from "../api.js";
+import { $, act, el, patch, say, setText } from "../dom.js";
+import { duration, number, plural, when } from "../format.js";
+import { onScreen } from "../notify.js";
+import * as runs from "../runs.js";
+import { actions } from "./actions.js";
+import { follow } from "./follow.js";
+import { plan } from "./plan.js";
+import { headings, report } from "./report.js";
+import { headline, stages } from "./stages.js";
+import { blank, reducers, worked } from "./state.js";
+import { contents, gutter, thread } from "./thread.js";
+import { work } from "./work.js";
+
+/** What the sheet of a run shows below its title, from top to bottom.
+ *
+ *  To add a panel, write a function that takes the run and returns nodes, or null to show nothing,
+ *  and add it here. It is called after every event. Only the differences reach the page, so whatever
+ *  the reader has open, typed or selected stays. A node that a panel keeps between calls and looks
+ *  after itself, such as a form, needs a `data-key` that no other node ever has. */
+const PANELS = { notice, plan, report, follow, work };
+
+const RESTING = new Set(["done", "failed", "stopped"]);
+const QUIET = 400; // ms without a message, after which the past has been told and news begins
+
+let run = null; // what the events say so far
+let source, live, settling, retry; // the stream
+let hold = 0; // draw nothing until this many events are back, after connecting again
+let seen = {}; // event number -> when it reached this tab. The log itself holds no times.
+let target = ""; // the part of the page to go to once it is there
+
+/* ---------- The stream ---------- */
+
+export function openRun(listed, part = "") {
+  if (run?.id === listed.id) return goTo(part);
+  closeRun();
+  run = blank(listed);
+  target = part;
+  seen = JSON.parse(sessionStorage.getItem(`seen-${run.id}`) ?? "{}");
+  runs.setStreaming(run.id);
+  connect(listed);
+  flush();
+  scrollTo(0, 0);
+  if (!part) focusTitle();
+}
+
+export function closeRun() {
+  if (!run) return;
+  disconnect();
+  run = null;
+  hold = 0;
+  view.note = null;
+  view.here = "";
+  toggleRail(false);
+  runs.setStreaming(null);
+  for (const name of Object.keys(PANELS)) patch($(name));
+  setText($("run-error"), "");
+}
+
+function disconnect() {
+  source?.close();
+  clearTimeout(settling);
+  clearTimeout(retry);
+}
+
+function connect(listed) {
+  const mine = run;
+  const settle = () => {
+    clearTimeout(settling);
+    // A run that rests has only a past.
+    if (!live && !RESTING.has(listed.status)) settling = setTimeout(caughtUp, QUIET);
+  };
+  live = false;
+  source = new EventSource(`/api/runs/${run.id}/events`);
+  source.onopen = () => {
+    live = false; // what was missed while the connection was gone comes first
+    if (mine.offline) setText($("run-error"), ""); // which most likely said that the server is gone
+    mine.offline = false;
+    settle();
+    draw();
+  };
+  source.onmessage = ({ data, lastEventId }) => {
+    const event = JSON.parse(data);
+    if (event.type === "draft") {
+      reducers.draft(mine, event);
+      return draw("text");
+    }
+    mine.events = Number(lastEventId);
+    if (live) remember(mine.events);
+    reducers[event.type]?.(mine, event, seen[mine.events]);
+    if (live && event.type === "status") runs.setStatus(mine.id, mine.status);
+    settle();
+    draw();
+  };
+  source.addEventListener("end", async () => {
+    source.close();
+    if (!RESTING.has(mine.status)) {
+      // The server went down in the middle of the work, so the log has no ending.
+      try {
+        await runs.refresh();
+      } catch {
+        return again(mine);
+      }
+      if (run !== mine) return;
+      reducers.status(mine, { status: runs.find(mine.id)?.status ?? "stopped" });
+      mine.cut = mine.status === "stopped";
+    }
+    caughtUp();
+    draw();
+  });
+  source.onerror = () => {
+    mine.offline = true;
+    draw();
+    if (source.readyState === EventSource.CLOSED) again(mine);
+  };
+}
+
+/** The past has been told. From here on, events are news. */
+function caughtUp() {
+  clearTimeout(settling);
+  live = true;
+  hold = 0;
+  runs.setStatus(run.id, run.status);
+  if (target) setTimeout(() => { goTo(target); target = ""; }, 60);
+}
+
+function remember(event) {
+  seen[event] = Date.now();
+  sessionStorage.setItem(`seen-${run.id}`, JSON.stringify(seen));
+}
+
+/** Start the stream over. The page stays as it is until the events are back to where they were. */
+function reconnect() {
+  const listed = runs.find(run.id);
+  disconnect();
+  hold = run.events;
+  // The same object, because the forms on the page hold on to it.
+  Object.assign(run, blank(listed), { asking: run.asking });
+  connect(listed);
+}
+
+/** The server refused the stream. The session may be over, the run may be gone, or the server may
+ *  have trouble. Asking for the list tells which, and signs out if it is the first. */
+function again(mine) {
+  clearTimeout(retry);
+  retry = setTimeout(async () => {
+    try {
+      await runs.refresh();
+    } catch {
+      return again(mine);
+    }
+    if (run === mine && runs.find(mine.id)) reconnect();
+  }, 2000);
+}
+
+/** Follow what happens to this run elsewhere: in the list, or in another tab. */
+function keepUp() {
+  if (!run) return;
+  const listed = runs.find(run.id);
+  if (!listed) {
+    location.hash = "";
+    say("The research was deleted.");
+  } else if (live && RESTING.has(run.status) && !RESTING.has(listed.status)) {
+    reconnect(); // the work goes on, and the stream had ended with it
+  }
+}
+
+/* ---------- Drawing ---------- */
+
+/** What panels can use besides the run itself. */
+const view = {
+  note: null, // the open citation: { scope, row, n, statement }
+  here: "", // the part of the report in view
+  draw: () => { draw(); flush(); },
+  /** Open the note of a citation. The same again, or null, closes it. */
+  toggleNote(note) {
+    const last = view.note;
+    const cite = document.querySelector(".cite[aria-expanded=true]");
+    const same = note && last && ["scope", "row", "n"].every((key) => note[key] === last[key]);
+    view.note = same ? null : note;
+    draw();
+    flush();
+    if (!note) cite?.focus({ preventScroll: true });
+  },
+};
+
+let timer, everything;
+
+/** Draw soon. New draft text comes many times a second, and only the report shows it. */
+function draw(what) {
+  everything ||= what !== "text";
+  timer ??= setTimeout(flush, 60);
+}
+
+function flush() {
+  clearTimeout(timer);
+  timer = null;
+  if (!run || run.events < hold) return;
+  hold = 0;
+  const focused = document.activeElement;
+  const names = everything ? Object.keys(PANELS) : ["report"];
+  if (everything) header();
+  everything = false;
+  rail();
+  steadily(() => names.forEach((name) => {
+    let nodes = null;
+    try {
+      nodes = PANELS[name](run, view);
+    } catch (error) {
+      reportError(error); // to the console, while the other panels go on
+    }
+    $(name).hidden = !nodes;
+    patch($(name), nodes ?? []);
+  }));
+  follows();
+  // What had the focus may be gone, such as the button that started the next step.
+  if (!focused.isConnected) focusTitle();
+}
+
+const focusTitle = () => $("title").focus({ preventScroll: true });
+
+/** Keep what the reader looks at in place while something above it grows. Most browsers do this on
+ *  their own; Safari does not. */
+function steadily(change) {
+  const spot = !CSS.supports("overflow-anchor", "auto") && scrollY > 0
+    && document.elementFromPoint(innerWidth / 2, innerHeight / 3)?.closest("[data-key]");
+  const before = spot && spot.getBoundingClientRect().top;
+  change();
+  if (spot && spot.isConnected) scrollBy(0, spot.getBoundingClientRect().top - before);
+}
+
+function header() {
+  const { question } = run;
+  setText($("title"), question);
+  $("title").dataset.size = question.length < 90 ? "large" : question.length < 220 ? "medium" : "small";
+  setText($("byline"), byline());
+  patch($("actions"), actions(run, $("run-error")));
+  const news = run.status === "done" ? "" : `${headline(run).split(/[:,]/)[0]}: `;
+  onScreen(run.id, `${news}${question.slice(0, 120)} – Research team`);
+}
+
+function byline() {
+  const [provider, model] = run.model.split(": ");
+  const how = provider === "demo" ? "in demo mode" : `with ${model}`;
+  const date = when(run.created);
+  const asked = `Asked ${/day at /.test(date) ? date[0].toLowerCase() + date.slice(1) : `on ${date}`}, ${how}.`;
+  if (run.status !== "done") return asked;
+  const facts = [
+    run.sources.length > 0 && plural(run.sources.length, "source"),
+    run.seconds > 0 && `${duration(run.seconds)} of work`,
+    run.tokens > 0 && `${number(run.tokens)} tokens`,
+  ].filter(Boolean);
+  return facts.length ? `${asked} ${facts.join(", ")}.` : asked;
+}
+
+function rail() {
+  const list = stages(run);
+  setText($("status"), run.offline ? "Connection lost. Trying again" : headline(run));
+  $("status").dataset.state = run.offline ? "offline" : run.status;
+  const seconds = worked(run);
+  patch($("elapsed"), run.status === "done" ? "" : run.status !== "running" ? (seconds > 0 ? `${duration(seconds)} of work` : "")
+    : seconds === null ? ["Asked ", el("time", { "data-since": Date.parse(run.created), "data-short": true },
+      duration((Date.now() - Date.parse(run.created)) / 1000)), " ago"]
+      : el("time", { "data-since": Math.round(Date.now() - seconds * 1000) }, duration(seconds, true)));
+  const parts = contents(run, view.here);
+  $("contents").hidden = !parts;
+  patch($("contents-list"), parts ?? []);
+  setText($("rail-toggle"), parts ? "Contents" : "The team");
+  $("thread").style.setProperty("--gutter", `${gutter(list)}px`);
+  patch($("thread"), thread(run, list));
+}
+
+/** Why the run rests, and the way to go on. */
+function notice() {
+  if (run.status !== "stopped" && run.status !== "failed") return null;
+  const error = el("p", { class: "error", role: "alert" });
+  const failed = run.status === "failed";
+  return el("div", { class: failed ? "notice failed" : "notice", "data-key": run.status },
+    el("h2", {}, failed ? "The research stopped because of a problem"
+      : run.cut ? "This research was cut off" : "You stopped this research"),
+    failed && el("p", { dir: "auto" }, run.error || "The server gave no reason."),
+    run.cut && el("p", {}, "The server was shut down while the team was at work."),
+    el("p", {}, "Everything found so far is kept. Continue picks up where it left off."),
+    el("div", { class: "actions" }, el("button", { type: "button", class: "primary",
+      onclick: ({ currentTarget }) => act(currentTarget, error, async () => {
+        await post(`runs/${run.id}/resume`);
+        remember(run.events + 1); // the server's word that the work goes on
+        runs.setStatus(run.id, "running");
+      }) }, "Continue")),
+    error);
+}
+
+/* ---------- Moving around ---------- */
+
+function goTo(part) {
+  if (!part) return scrollTo(0, 0);
+  const place = $(part);
+  if (!place) return;
+  toggleRail(false);
+  for (let box = place.closest("details"); box; box = box.parentElement.closest("details")) box.open = true;
+  place.scrollIntoView();
+  place.focus({ preventScroll: true });
+}
+
+function toggleRail(open) {
+  $("rail-toggle").ariaExpanded = String(open);
+  if (open) $("rail").scrollIntoView(); // what it opens is as high as the window below this bar
+}
+
+/** Mark the part of the report that is in view in the list of contents. */
+function follows() {
+  if (!run?.report) return;
+  const parts = [...headings(run).map(({ id }) => id), "sources", "follow", "work"];
+  const passed = parts.filter((id) => $(id)?.getBoundingClientRect().top < innerHeight / 3);
+  const here = passed.at(-1) ?? parts[0];
+  if (here === view.here) return;
+  view.here = here;
+  patch($("contents-list"), contents(run, here));
+}
+
+export function startRunPage() {
+  for (const name of Object.keys(PANELS)) {
+    $("sheet").append(el("section", { id: name, class: "panel", tabindex: "-1", hidden: true }));
+  }
+  runs.watch(keepUp);
+  $("rail-toggle").onclick = () => toggleRail($("rail-toggle").ariaExpanded !== "true");
+  $("sheet").onclick = () => toggleRail(false);
+  let waiting;
+  addEventListener("scroll", () => {
+    waiting ??= setTimeout(() => { waiting = null; follows(); }, 100);
+  }, { passive: true });
+  addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    if ($("rail-toggle").ariaExpanded === "true") {
+      toggleRail(false);
+      $("rail-toggle").focus();
+    } else if (view.note) {
+      view.toggleNote(null);
+    }
+  });
+}
