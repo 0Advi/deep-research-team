@@ -70,7 +70,7 @@
 
 /* ---------- Ground rules ---------- */
 
-* { box-sizing: border-box; }
+*, ::before, ::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html { background: var(--room); }
 /* The room is behind everything, so no seam can show between two parts of it. */
@@ -185,7 +185,7 @@ button[aria-disabled="true"] .icon path { visibility: hidden; }
 summary { display: flex; align-items: baseline; gap: .65rem; width: fit-content; max-width: 100%; padding-block: .25rem; cursor: pointer; font-weight: 500; border-radius: 4px; list-style: none; }
 summary::-webkit-details-marker { display: none; }
 summary::before {
-  content: ""; flex: none; width: .5em; height: .5em; border: solid var(--action); border-width: 0 2px 2px 0; border-radius: 1px;
+  content: ""; flex: none; width: .62em; height: .62em; border: solid var(--action); border-width: 0 2px 2px 0; border-radius: 1px;
   translate: 0 -.1em; rotate: -45deg; transition: rotate .15s;
 }
 details[open] > summary::before { translate: 0 -.25em; rotate: 45deg; }

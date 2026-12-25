@@ -81,7 +81,7 @@ function evidence(run, lane) {
 
 /** What one of the team did. The line goes on from its sign, down beside the words. */
 const part = ({ id, kind, state, number }, title, ...content) =>
-  el("section", { class: `part by-${kind}${number ? " lane" : ""}`, id, tabindex: "-1", "data-key": id },
+  el("section", { class: `part by-${kind} ${state}${number ? " lane" : ""}`, id, tabindex: "-1", "data-key": id },
     sign(kind, state, number), el("h3", { dir: "auto" }, title), content);
 
 /** How the server marks questions that came from the reader, and how the page says it. */
