@@ -31,7 +31,10 @@ ARTICLE = (
     [
         ("doc://ab12/3", "document"),
         ("https://doi.org/10.1234/x", "paper"),
-        ("https://www.tandfonline.com/doi/full/10.1080/0144.2020.1", "paper"),
+        ("https://journals.sagepub.com/doi/10.1177/0144.2020.1", "paper"),
+        ("https://www.mdpi.com/2071-1050/15/3/2131", "paper"),
+        ("https://www.nature.com/articles/s41586-021-03819-2", "paper"),
+        ("https://www.nature.com/articles/d41586-021-02025-4", "website"),  # news
         ("https://www.energy.gov/news", "official"),
         ("https://www.gov.uk/guidance", "official"),
         ("https://www.who.int/news", "official"),
@@ -79,6 +82,7 @@ def test_sources_point_at_the_one_they_repeat():
     urls = ["https://nordic.example/a", "https://news.nordic.example/b", "https://x.example/c"]
     urls += ["doc://d1/1", "doc://d1/2", "https://reddit.com/1", "https://reddit.com/2"]
     urls += ["https://prnewswire.com/1", "https://prnewswire.com/2"]
+    urls += ["https://mdpi.com/1", "https://mdpi.com/2"]
     prints = {urls[1]: fingerprint(RELEASE), urls[2]: fingerprint(COPY)}
     found = describe([source(n, u) for n, u in enumerate(urls, 1)], prints)
     assert [(s["same_as"], s["why"]) for s in found] == [
@@ -87,7 +91,7 @@ def test_sources_point_at_the_one_they_repeat():
         (2, "text"),  # the one it repeats, although 1 has the same publisher
         (None, ""),
         (4, "document"),
-        *[(None, "")] * 4,  # different people and companies write on one site
+        *[(None, "")] * 6,  # different people and companies write on one site
     ]
     assert notes(found[2]) == ["same text as source 2"]
     assert only_copies({"cited": [2, 3]}, found) == (

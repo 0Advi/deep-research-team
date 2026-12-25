@@ -18,17 +18,33 @@ PLACES = 2**15  # bits in a fingerprint
 COPIED, FEWEST = 0.5, 8  # with fewer phrases than this, a text is too short to judge
 
 PAPERS = (
+    "academic.oup.com",
     "arxiv.org",
     "biorxiv.org",
+    "cell.com",
+    "dl.acm.org",
     "doi.org",
     "europepmc.org",
+    "frontiersin.org",
+    "ieeexplore.ieee.org",
+    "jamanetwork.com",
+    "journals.plos.org",
     "jstor.org",
+    "link.springer.com",
+    "mdpi.com",
     "medrxiv.org",
+    "nejm.org",
+    "onlinelibrary.wiley.com",
     "pmc.ncbi.nlm.nih.gov",
+    "pnas.org",
     "pubmed.ncbi.nlm.nih.gov",
     "sciencedirect.com",
     "ssrn.com",
+    "tandfonline.com",
+    "thelancet.com",
 )
+# A DOI in the address, or a paper in Nature, which has its news under "articles" too.
+PAPER = re.compile(r"\b10\.\d{4,9}/|\bnature\.com/articles/s\d")
 PUBLIC_BODIES = ("europa.eu", "gc.ca", "iea.org", "imf.org", "oecd.org", "un.org", "worldbank.org")
 OPEN_TO_ALL = (
     "blogspot.com",
@@ -75,7 +91,7 @@ def kind(url: str) -> str:
     if url.startswith("doc://"):
         return "document"
     name = host(url)
-    if within(name, PAPERS) or re.search(r"\b10\.\d{4,9}/", url):  # a DOI in the address
+    if within(name, PAPERS) or PAPER.search(url):
         return "paper"
     if within(name, PUBLIC_BODIES) or re.search(
         r"(^|\.)(gov|mil|govt|gouv|gob|gub)(\.[a-z]{2})?$|\.int$|\.go\.[a-z]{2}$|(^|\.)gc\.ca$",
