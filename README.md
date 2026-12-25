@@ -148,9 +148,10 @@ at `research`, `review`, `compare`, `choose` or `write`, with what it reuses alr
 (`branch.py`).
 
 Small models often stop at the search results, and a search result is only a sentence or two of a page. So
-`open_pages` makes sure that each researcher reads at least `MIN_PAGES` web pages in full, 3 by default. If its
-model opened fewer, the app tries up to ten of the search results itself and keeps the pages that mention most
-of what the question asks about, at most one from each publisher. With `MIN_PAGES=0` it is up to the model.
+`open_pages` has each researcher read at least `MIN_PAGES` web pages in full, 3 by default, as long as that many
+can be opened. If its model opened fewer, the app tries up to ten of the search results itself and keeps the
+pages that mention most of what the question asks about, at most one from each publisher. With `MIN_PAGES=0` it
+is up to the model.
 
 | LangGraph feature | Used for | Where |
 |---|---|---|
