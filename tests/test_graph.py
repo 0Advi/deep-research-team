@@ -315,6 +315,7 @@ async def test_scoring_a_run(deps):
     graph = build_graph(InMemorySaver(), InMemoryStore())
     row = await run_one(graph, deps, case, 0)
     assert (row["topics"], row["quotes_real"], row["statements_ok"]) == (0.5, 1.0, 1.0)
+    assert row["read_in_full"] == 1.0
 
     async def fail(*_):
         raise RuntimeError("out of credit")

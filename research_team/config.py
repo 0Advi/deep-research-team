@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     max_questions: int = 4  # sub-questions in a plan, so parallel researchers
     max_rounds: int = 2  # research rounds, counting the first
     max_steps: int = 5  # model turns each researcher may spend on tools
+    min_pages: int = 3  # read in full by each researcher; the app opens those the model didn't
     max_tokens: int = 1_000_000  # a run pauses after this many; 0 means no limit
     max_findings: int = 6  # kept from each researcher
     data_dir: Path = Path("data")
@@ -43,7 +44,7 @@ class Settings(BaseSettings):
         return self.llm_model or DEFAULT_MODELS[self.llm_provider]
 
     @property
-    def page_chars(self) -> int:
+    def page_bytes(self) -> int:
         """How much of a page a researcher sees. Local models have small context windows."""
         return 3_000 if self.llm_provider == "ollama" else 15_000
 

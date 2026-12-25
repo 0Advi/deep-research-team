@@ -47,17 +47,25 @@ def split_words(text: str) -> list[str]:
     return [" ".join(tokens[i : i + CHUNK_WORDS]) for i in range(0, last, step)] if tokens else []
 
 
+def size(text: str) -> int:
+    """Length in bytes. A model has room for far fewer characters of Hindi than of English."""
+    return len(text.encode())
+
+
 def relevant_parts(text: str, question: str, limit: int) -> str:
-    """Shorten a long page to its opening and the parts that share most with the question."""
-    if len(text) <= limit:
+    """Shorten a long page to its opening and the parts that share most with the question. `limit`
+    is in bytes."""
+    if size(text) <= limit:
         return text
+    limit = limit * len(text) // size(text)  # in characters of this text
     blocks, block = [], ""
     for line in text.splitlines():
         block += line + "\n"
         if len(block) >= 400:
             blocks.append(block)
             block = ""
-    blocks = [b[i : i + 1500] for b in [*blocks, block] for i in range(0, len(b), 1500)]
+    longest = min(1500, limit // 2)
+    blocks = [b[i : i + longest] for b in [*blocks, block] for i in range(0, len(b), longest)]
     found = [set(terms(b)) for b in blocks]
     # A word that is on every part of the page says little about where the answer is.
     weight = {
