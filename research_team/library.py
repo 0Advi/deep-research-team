@@ -1,18 +1,27 @@
-"""The user's own documents, searchable with SQLite full-text search (BM25 ranking).
+"""The user's own documents, in SQLite.
 
-BM25 needs no embedding model, so it behaves the same with every LLM provider.
+Search matches words (BM25). With an embedding model it also matches meaning, and the two
+rankings are merged. If that model can't be reached, matching words still works.
 """
 
 import hashlib
 import io
+import logging
 import math
 import re
 import sqlite3
 import uuid
 from contextlib import closing
 from pathlib import Path
+from typing import Protocol
 
+import sqlite_vec
 from pypdf import PdfReader
+
+from .config import Settings
+
+log = logging.getLogger(__name__)
+CANDIDATES, EMBED_BATCH = 12, 32
 
 CHUNK_WORDS, OVERLAP_WORDS = 220, 40
 STOPWORDS = set(
@@ -67,9 +76,40 @@ def relevant_parts(text: str, question: str, limit: int) -> str:
     return out
 
 
+class Embedder(Protocol):
+    def embed_documents(self, texts: list[str]) -> list[list[float]]: ...
+    def embed_query(self, text: str) -> list[float]: ...
+
+
+def build_embedder(settings: Settings) -> Embedder | None:
+    if not settings.embed_model:
+        return None
+    provider, _, model = settings.embed_model.partition(":")
+    if provider == "ollama" and model:
+        from langchain_ollama import OllamaEmbeddings
+
+        return OllamaEmbeddings(model=model)
+    if provider == "openai" and model:
+        from langchain_openai import OpenAIEmbeddings
+
+        return OpenAIEmbeddings(model=model)
+    raise ValueError("EMBED_MODEL must look like ollama:NAME or openai:NAME")
+
+
+def merge_rankings(*rankings: list[int]) -> list[int]:
+    """Reciprocal rank fusion: being high in either list counts, being in both counts double."""
+    scores: dict[int, float] = {}
+    for ranking in rankings:
+        for place, item in enumerate(ranking):
+            scores[item] = scores.get(item, 0) + 1 / (60 + place)
+    return sorted(scores, key=lambda item: -scores[item])
+
+
 class Library:
-    def __init__(self, path: Path):
-        self.path = path
+    def __init__(self, path: Path, embedder: Embedder | None = None):
+        self.path, self.embedder = path, embedder
+        # Vectors from different models can't be compared, so each is stored with its model.
+        self.model = str(getattr(embedder, "model", type(embedder).__name__))
         with closing(self._connect()) as db, db:
             db.execute(
                 "create table if not exists docs (id text primary key, name text, parts int)"
@@ -80,10 +120,18 @@ class Library:
             )
             if "digest" not in {r["name"] for r in db.execute("pragma table_info(docs)")}:
                 db.execute("alter table docs add column digest text")
+            db.execute(
+                "create table if not exists vectors"
+                "(chunk integer, model text, vector blob, primary key (chunk, model))"
+            )
 
     def _connect(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path, timeout=10)
         db.row_factory = sqlite3.Row
+        if self.embedder:
+            db.enable_load_extension(True)
+            sqlite_vec.load(db)
+            db.enable_load_extension(False)
         return db
 
     def add(self, name: str, data: bytes) -> dict:
@@ -115,7 +163,65 @@ class Library:
             db.executemany(
                 "insert into chunks values (?, ?, ?)", [(c, label, doc_id) for c, label in chunks]
             )
+        self._add_vectors()
         return {"id": doc_id, "name": name, "parts": len(chunks)}
+
+    def _add_vectors(self) -> bool:
+        """Embed every passage that has no vector yet, including ones added before the embedding
+        model was chosen. False if meaning can't be searched right now."""
+        if not self.embedder:
+            return False
+        with closing(self._connect()) as db:
+            rows = db.execute(
+                "select rowid as n, text from chunks where rowid not in "
+                "(select chunk from vectors where model = ?)",
+                (self.model,),
+            ).fetchall()
+            try:
+                for i in range(0, len(rows), EMBED_BATCH):
+                    batch = rows[i : i + EMBED_BATCH]
+                    vectors = self.embedder.embed_documents([r["text"] for r in batch])
+                    with db:
+                        db.executemany(
+                            # A passage deleted in the meantime must not leave a vector behind.
+                            "insert or replace into vectors select ?1, ?2, ?3 "
+                            "where exists (select 1 from chunks where rowid = ?1)",
+                            [
+                                (r["n"], self.model, sqlite_vec.serialize_float32(v))
+                                for r, v in zip(batch, vectors, strict=True)
+                            ],
+                        )
+            except Exception:
+                log.warning("The embedding model failed, so only words are matched", exc_info=True)
+                return False
+        return True
+
+    def _by_meaning(self, query: str) -> list[int]:
+        if not self._add_vectors():
+            return []
+        try:
+            vector = sqlite_vec.serialize_float32(self.embedder.embed_query(query))
+        except Exception:
+            log.warning("The embedding model failed, so only words are matched", exc_info=True)
+            return []
+        with closing(self._connect()) as db:
+            rows = db.execute(
+                "select chunk from vectors where model = ? "
+                "order by vec_distance_cosine(vector, ?) limit ?",
+                (self.model, vector, CANDIDATES),
+            )
+            return [r["chunk"] for r in rows]
+
+    def _by_words(self, query: str) -> list[int]:
+        match = " OR ".join(f'"{t}"' for t in terms(query))
+        if not match:
+            return []
+        with closing(self._connect()) as db:
+            rows = db.execute(
+                "select rowid as n from chunks where chunks match ? order by bm25(chunks) limit ?",
+                (match, CANDIDATES),
+            )
+            return [r["n"] for r in rows]
 
     def all(self) -> list[dict]:
         with closing(self._connect()) as db:
@@ -123,24 +229,31 @@ class Library:
 
     def delete(self, doc_id: str) -> None:
         with closing(self._connect()) as db, db:
+            db.execute(
+                "delete from vectors where chunk in (select rowid from chunks where doc_id = ?)",
+                (doc_id,),
+            )
             db.execute("delete from chunks where doc_id = ?", (doc_id,))
             db.execute("delete from docs where id = ?", (doc_id,))
 
     def search(self, query: str, limit: int = 4) -> list[dict]:
-        match = " OR ".join(f'"{t}"' for t in terms(query))
-        if not match:
-            return []
+        best = merge_rankings(self._by_words(query), self._by_meaning(query))[:limit]
+        marks = ",".join("?" * len(best))
         with closing(self._connect()) as db:
-            rows = db.execute(
-                "select chunks.rowid as n, text, label, name, doc_id from chunks "
-                "join docs on docs.id = doc_id where chunks match ? order by bm25(chunks) limit ?",
-                (match, limit),
-            ).fetchall()
+            rows = {
+                r["n"]: r
+                for r in db.execute(
+                    "select chunks.rowid as n, text, label, name, doc_id from chunks "
+                    f"join docs on docs.id = doc_id where chunks.rowid in ({marks})",
+                    best,
+                )
+            }
         return [
             {
-                "url": f"doc://{r['doc_id']}/{r['n']}",
+                "url": f"doc://{r['doc_id']}/{n}",
                 "title": f"{r['name']}, {r['label']}",
                 "text": r["text"],
             }
-            for r in rows
+            for n in best
+            if (r := rows.get(n))
         ]

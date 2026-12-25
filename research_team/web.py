@@ -6,7 +6,9 @@ re-resolved to something private between the check and the request.
 """
 
 import asyncio
+import html
 import ipaddress
+import re
 import socket
 import textwrap
 
@@ -92,6 +94,37 @@ async def fetch_page(link: str) -> str:
     if not text or not text.strip():
         raise FetchError("The page has no readable text. It may need JavaScript or a login")
     return text
+
+
+def paper(item: dict) -> dict:
+    """One Crossref record as a search result. Abstracts arrive as XML."""
+    abstract = html.unescape(re.sub(r"<[^>]+>", " ", item["abstract"]))
+    year = (item.get("issued", {}).get("date-parts") or [[None]])[0][0]
+    details = ", ".join(str(d) for d in [*item.get("container-title", [])[:1], year] if d)
+    title = textwrap.shorten(html.unescape(item["title"][0]), 110)
+    return {
+        "url": f"https://doi.org/{item['DOI']}",
+        "title": f"{title} ({details})" if details else title,
+        "text": re.sub(r"\s+", " ", abstract).strip()[:2500],
+    }
+
+
+async def search_papers(query: str, limit: int = 5) -> list[dict]:
+    """Return [{url, title, text}] of journal articles, with abstracts, from Crossref."""
+    params = {
+        "query.bibliographic": query,
+        "rows": limit,
+        "filter": "has-abstract:true,type:journal-article",
+        "select": "DOI,title,abstract,issued,container-title",
+    }
+    try:
+        async with httpx.AsyncClient(timeout=30) as client:
+            response = await client.get("https://api.crossref.org/works", params=params)
+            response.raise_for_status()
+            items = response.json()["message"]["items"]
+    except (httpx.HTTPError, ValueError, KeyError) as e:
+        raise FetchError(f"The search for papers failed ({type(e).__name__})") from e
+    return [paper(i) for i in items if i.get("title") and i.get("abstract")]
 
 
 async def search_web(query: str, tavily_key: str | None = None, limit: int = 6) -> list[dict]:

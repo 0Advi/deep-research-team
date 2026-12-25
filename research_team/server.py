@@ -20,8 +20,9 @@ from .auth import COOKIE, LOCAL, MIN_PASSWORD, SESSION_SECONDS, Auth, RequireSes
 from .config import Settings, load_settings
 from .errors import explain
 from .graph import build_graph
-from .library import Library
+from .library import Library, build_embedder
 from .llm import build_llm, build_research_llm
+from .report import report_markdown
 from .researcher import Deps
 from .runs import END_STATES, Conflict, RunManager
 
@@ -57,7 +58,7 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        library = Library(config.data_dir / "library.db")
+        library = Library(config.data_dir / "library.db", build_embedder(config))
         app.state.deps = deps or Deps(
             config, build_llm(config), library, build_research_llm(config)
         )
@@ -208,26 +209,11 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
 
     @app.get("/api/runs/{run_id}/report.md")
     async def download(run_id: RunId, manager: Runs):
-        reports = [e for e in manager.events[run_id] if e["type"] == "report"]
-        if not reports:
+        text = report_markdown(manager.runs[run_id]["question"], manager.events[run_id])
+        if text is None:
             raise HTTPException(404, "This run has no report yet.")
-        report = reports[-1]
-        lines = [f"# {manager.runs[run_id]['question']}", "", report["report"], "", "## Sources"]
-        lines += [
-            f"{s['n']}. {s['title']}" + ("" if s["url"].startswith("doc:") else f" <{s['url']}>")
-            for s in report["sources"]
-        ]
-        if report.get("doubts"):
-            lines += ["", "## Statements to double-check"]
-            lines += [f"- {d['statement']} ({d['reason']})" for d in report["doubts"]]
-        answers = [e for e in manager.events[run_id] if e["type"] == "answer"]
-        if answers:
-            lines += ["", "## Follow-up questions"]
-            for a in answers:
-                lines += ["", f"### {a['question']}", "", a["text"]]
-                lines += [f"\nDouble-check: {d['reason']}" for d in a["doubts"]]
         return Response(
-            "\n".join(lines) + "\n",
+            text,
             media_type="text/markdown",
             headers={"Content-Disposition": 'attachment; filename="report.md"'},
         )

@@ -21,7 +21,7 @@ from .library import Library, relevant_parts
 from .llm import LLM
 from .schemas import Extraction, ResearcherState
 from .verify import CITATION, quote_in_text, tidy_findings
-from .web import FetchError, fetch_page, search_web
+from .web import FetchError, fetch_page, search_papers, search_web
 
 
 @dataclass
@@ -34,6 +34,7 @@ class Deps:
     research_llm: LLM | None = None  # None means the researchers share `llm`
     search = staticmethod(search_web)
     fetch = staticmethod(fetch_page)
+    papers = staticmethod(search_papers)
 
     @property
     def researcher(self) -> LLM:
@@ -54,12 +55,19 @@ def read_page(url: str) -> str:
 
 
 @tool
+def search_academic_papers(query: str) -> str:
+    """Search journal articles. Returns titles, years and abstracts."""
+    raise NotImplementedError
+
+
+@tool
 def search_documents(query: str) -> str:
     """Search the user's own uploaded documents. Returns matching passages."""
     raise NotImplementedError
 
 
-TOOLS = [web_search, read_page, search_documents]
+TOOLS = [web_search, read_page, search_academic_papers, search_documents]
+PREVIEWS = ("web_search", "search_academic_papers")  # these return less than the full source
 
 
 def progress(task: dict, stage: str, detail: str = "") -> None:
@@ -106,6 +114,9 @@ async def run_tool(call: dict, state: ResearcherState, deps: Deps) -> tuple[str,
         if name == "web_search":
             progress(task, "searching", query)
             results = await deps.search(query, deps.settings.tavily_api_key)
+        elif name == "search_academic_papers":
+            progress(task, "searching", f"Papers: {query}")
+            results = await deps.papers(query)
         elif name == "search_documents":
             results = await asyncio.to_thread(deps.library.search, query)
             if results:
@@ -119,7 +130,7 @@ async def run_tool(call: dict, state: ResearcherState, deps: Deps) -> tuple[str,
     blocks = [prompts.source_block(r["url"], r["title"], r["url"], r["text"]) for r in results]
     # A snippet must not replace a page that was already read in full.
     fresh = {
-        r["url"]: {"title": r["title"], "text": r["text"], "preview": name == "web_search"}
+        r["url"]: {"title": r["title"], "text": r["text"], "preview": name in PREVIEWS}
         for r in results
         if r["url"] not in known
     }
