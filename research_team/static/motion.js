@@ -2,6 +2,7 @@
  *  change simply happens. */
 
 const GLIDE = { duration: 280, easing: "cubic-bezier(.2, .7, .3, 1)" }; // --glide and --ease in style.css
+const PATIENCE = 100; // ms that a change may wait for the browser to be ready to show it
 
 const still = () => document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -17,17 +18,21 @@ function name(node, called) {
  *  stands still, so it must not take long. `slowly` is for a moment that may be noticed. */
 export async function cross(change, { from = null, to = () => null, slowly = false } = {}) {
   if (!document.startViewTransition || still()) return change();
-  let same;
+  let same, late;
   const root = document.documentElement;
   root.classList.toggle("slowly", slowly);
   name(from, "same");
-  const { ready, finished } = document.startViewTransition(async () => {
+  const crossing = document.startViewTransition(async () => {
+    clearTimeout(late);
     name(from);
     await change();
     name(same = to(), "same");
   });
-  ready.catch(() => {}); // skipped, because the next one has begun. The change is made all the same.
-  await finished;
+  // It begins with the next frame. On a very busy computer, or in a window that nobody sees, that may take
+  // long, and then the change is made without it.
+  late = setTimeout(() => crossing.skipTransition(), PATIENCE);
+  crossing.ready.catch(() => {}); // skipped, or the next one has begun. The change is made all the same.
+  await crossing.finished;
   name(same);
   root.classList.remove("slowly");
 }

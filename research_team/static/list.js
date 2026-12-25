@@ -76,9 +76,9 @@ export function gist(file, question) {
 async function read({ id, question }) {
   if (reports.has(id)) return;
   reports.set(id, null);
-  const response = await fetch(`/api/runs/${id}/report.md`).catch(() => null);
-  if (!response?.ok) return;
-  reports.set(id, gist(await response.text(), question));
+  const file = await fetch(`/api/runs/${id}/report.md`).then((response) => response.ok && response.text(), () => null);
+  if (!file) return reports.delete(id); // the next time the list is drawn, it is asked for again
+  reports.set(id, gist(file, question));
   drawRuns();
 }
 
@@ -144,7 +144,11 @@ function entry(run, i) {
  *  so. If you asked for something else to be shown, that is `asked`: with words, and then it has to be there
  *  at once, or by choosing a group. */
 export function drawRuns({ asked = "", news = "" } = {}) {
-  const list = runs.all(), here = !$("home").hidden && !document.hidden;
+  const list = runs.all(), long = list.length > FEW, here = !$("home").hidden && !document.hidden;
+  if (!long) { // what narrows the list down is not there, so it must not do so
+    $("find").value = "";
+    group = "all";
+  }
   const { shown, counts, wanted } = arrange(list, $("find").value, group);
   const papers = shown.slice(0, PAPERS);
 
@@ -152,7 +156,6 @@ export function drawRuns({ asked = "", news = "" } = {}) {
   $("waiting").hidden = !waiting;
   setText($("waiting-count"), String(waiting));
 
-  const long = list.length > FEW;
   $("research").classList.toggle("long", long);
   $("find-box").hidden = !long;
   $("filters").hidden = !long || counts.length < 3; // "All" and only one other are the same
@@ -190,7 +193,8 @@ function drawWork() {
 
 /** Tint the words that were searched for, where the browser can do it without touching the page. */
 function tint(words) {
-  if (!globalThis.CSS?.highlights) return;
+  if (!CSS.highlights) return;
+  if (!words.length) return CSS.highlights.delete("found");
   const ranges = [];
   for (const { firstChild: text } of $("runs").querySelectorAll(".question a")) {
     const all = text.data.toLowerCase();

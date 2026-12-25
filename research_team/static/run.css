@@ -23,14 +23,14 @@
 .thread .at { position: absolute; inset: 3px auto auto calc(var(--x) - 11px); --size: 22px; }
 .thread .at .sign { position: relative; }
 .thread a { border-radius: 6px; }
-.thread :is(a, .way circle) { transition: background-color var(--quick), fill var(--calm); }
+.news .way circle { transition: fill var(--calm), stroke var(--calm); }
 .thread .who { text-decoration: underline 1px transparent; text-underline-offset: .2em; transition: text-decoration-color var(--quick); }
 .thread a:hover .who { text-decoration-color: currentColor; }
 /* Somebody in the line and their part of the page answer to each other. */
 .thread .kin:not(.fork) .sign:not(.by-you), .part:has(> h3.kin) > .sign:not(.by-you) { box-shadow: 0 0 0 3px var(--ground), 0 0 0 6px color-mix(in srgb, var(--role) 45%, transparent); }
 .thread .kin .who, .part h3.kin { text-decoration: underline 1px; text-underline-offset: .2em; }
 .way circle.kin { fill: var(--round); stroke: var(--round); }
-/* News in the line comes in softly: ink that has just been drawn, words that have just changed. */
+/* News in the line comes in softly, like ink that has just been drawn. */
 .news .thread .ink { transition: opacity var(--glide); }
 @starting-style { .news .thread .ink { opacity: 0; } }
 .thread .what { -webkit-line-clamp: 2; font-size: 1rem; }
@@ -63,7 +63,7 @@
 .stop:is(button, :hover) { display: block; padding: 0 0 .3rem; color: inherit; font: inherit; text-align: start; }
 .stop:focus-visible { outline: none; }
 .stop:focus-visible .who { outline: 3px solid var(--action); outline-offset: 3px; border-radius: 3px; }
-.route .sign { position: absolute; inset: 20px auto auto 0; --size: 2rem; transition: scale var(--calm) var(--ease); }
+.route .sign { position: absolute; inset: 20px auto auto 0; --size: 2rem; }
 .route .sign, .route .sign.by-you::before { transition: scale var(--calm) var(--ease), background-color var(--calm), border-color var(--calm), color var(--calm), box-shadow var(--calm); }
 .route > .by-round { padding-inline-start: 1.25rem; }
 .route > .by-round .sign { --size: 20px; inset: -4px auto auto 38%; }
@@ -95,8 +95,6 @@
 /* It draws itself once, from the question to the report. */
 .route[data-draw] { animation: draw-line 1.1s cubic-bezier(.3, 0, .2, 1); }
 @keyframes draw-line { from { clip-path: inset(-1rem 100% -1rem -1rem); } to { clip-path: inset(-1rem -1rem -1rem -1rem); } }
-.stage.new { animation: arrive .45s cubic-bezier(.2, .8, .3, 1.2); }
-@keyframes arrive { from { opacity: 0; scale: .85; } }
 
 /* ---------- The room beside the papers ---------- */
 
@@ -154,6 +152,7 @@
 /* Where a paper will be, if the log of a run takes a while */
 #blank { display: none; gap: 1rem; padding-block: 2rem 3rem; }
 .loading #blank { display: grid; animation: appear var(--calm) .15s both; }
+.loading :is(#who-now, #rail-body, #progress) { visibility: hidden; } /* nobody knows yet how far it is */
 #blank i { height: .8rem; border-radius: 4px; background: var(--line); }
 #blank i:nth-child(4n + 1) { width: 38%; height: 1.2rem; }
 #blank i:nth-child(4n) { width: 72%; margin-bottom: .75rem; }
