@@ -4,6 +4,8 @@ import re
 from difflib import SequenceMatcher
 
 CITATION = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
+# "Source 3" or "sources 3, 4 and 5" in a sentence. "Source 3, 24 percent" names only the first.
+NAMED = re.compile(r"\bsource \d+|\bsources \d+(?:(?:, \d+)*,? (?:and|or) \d+)?", re.I)
 MAX_SKIPPED = 0.15  # share of a quote's length that may be left out of the source's wording
 NEGATIONS = {"not", "no", "never", "without", "nor", "none", "neither", "hardly", "rarely"}
 # Chinese and Japanese put no spaces between words, so each character counts as one.
@@ -126,7 +128,9 @@ def unsupported_numbers(statement: dict, sources: list[dict], allowed: str = "")
     if not cited:
         return None  # citation_problems reports citations that point nowhere
     quotes = " ".join(e["quote"] for s in cited for e in s["evidence"])
-    missing = numbers(statement["text"]) - numbers(quotes) - numbers(allowed)
+    known = {str(s["n"]) for s in sources}
+    stated = NAMED.sub(lambda m: "" if numbers(m[0]) <= known else m[0], statement["text"])
+    missing = numbers(stated) - numbers(quotes) - numbers(allowed)
     if not missing:
         return None
     listed = ", ".join(sorted(missing))

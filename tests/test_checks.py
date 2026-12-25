@@ -254,6 +254,20 @@ def test_cited_statements_are_split_and_figures_checked():
     assert "28000" in reasons[0] and reasons[1:] == [None, None, None]
 
 
+@pytest.mark.parametrize(
+    ("text", "missing"),
+    [
+        ("Source 1 found that homes saved 24 percent.", None),
+        ("Homes saved 24 percent, and sources 1 and 2 agree.", None),
+        ("According to source 1, 31 percent of the homes saved money.", "31"),
+        ("Of the sources 31 percent agree.", "31"),
+    ],
+)
+def test_the_number_of_a_source_is_no_figure_to_check(text, missing):
+    reason = unsupported_numbers({"text": text, "cited": [2]}, SOURCES)
+    assert reason == (missing and f"The cited quotes do not contain this figure: {missing}")
+
+
 def test_repeated_quotes_are_dropped_and_findings_capped():
     def finding(quote, source="E1"):
         return {"quote": quote, "source": source, "claim": f"{source} says {quote}"}
