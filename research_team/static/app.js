@@ -135,6 +135,20 @@ function tick() {
 
 /* ---------- Signing in ---------- */
 
+/** Sign in, or save the `first` password. If that was done in another window in the meantime, the same password
+ *  signs in here too. For any other one, this becomes the form to sign in with. */
+async function signIn(password, first) {
+  try {
+    await post(first ? "setup" : "session", { password });
+  } catch (problem) {
+    if (!first || !(await api("session")).has_password) throw problem;
+    await post("session", { password }).catch(() => {
+      askToSignIn({ has_password: true });
+      throw problem;
+    });
+  }
+}
+
 function askToSignIn({ can_set_up: first, has_password: ready }) {
   patch($("cast"), line(team({}).filter(({ off }) => !off), true));
   setText($("sign-in-title"), first ? "Choose a password" : "Sign in");
@@ -143,7 +157,7 @@ function askToSignIn({ can_set_up: first, has_password: ready }) {
     : ready ? "" : "No password is set yet. Set one on the server: python -m research_team.password");
   const field = $("password");
   field.autocomplete = first ? "new-password" : "current-password";
-  if (first) field.minLength = 12;
+  field.minLength = first ? 12 : 0;
   const reveal = (visible) => {
     field.type = visible ? "text" : "password";
     setText($("reveal").querySelector("span"), visible ? "Hide" : "Show");
@@ -155,7 +169,7 @@ function askToSignIn({ can_set_up: first, has_password: ready }) {
   $("sign-in-form").onsubmit = (event) => {
     event.preventDefault();
     act($("sign-in-button"), $("sign-in-error"), async () => {
-      await post(first ? "setup" : "session", { password: field.value });
+      await signIn(field.value, first);
       field.value = "";
       reveal(false);
       await enter();
