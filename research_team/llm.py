@@ -17,13 +17,16 @@ from pydantic import BaseModel
 from .config import Settings
 from .errors import ModelCutOffError, ModelOutputError, ModelRefusedError
 from .library import terms
-from .schemas import Draft, Ruling
+from .schemas import Ruling
+
+LAST_THOUGHTS = 6_000  # characters. They often end in a draft of the answer
 
 
 class LLM(Protocol):
     async def decide(self, schema: type[BaseModel], system: str, user: str, data: dict) -> dict: ...
     async def act(self, messages: list[AnyMessage], tools: list, data: dict) -> AIMessage: ...
-    def write(self, system: str, user: str, data: dict) -> AsyncIterator[str]: ...
+    def write(self, system: str, user: str, data: dict) -> AsyncIterator[str | None]:
+        """Yields a text in pieces. None means that it starts over."""
 
 
 def check_stop(message: AIMessage) -> None:
@@ -72,20 +75,27 @@ class ChatLLM:
         return reply
 
     async def write(self, system, user, data):
-        full = None
-        async for chunk in self.free_model.astream([SystemMessage(system), HumanMessage(user)]):
-            full = chunk if full is None else full + chunk
-            if chunk.text:
-                yield chunk.text
-        if full is None:
-            raise ModelOutputError("The model returned nothing.")
-        try:
-            check_stop(full)
-        except ModelCutOffError:
-            if full.text.strip() or self.free_model is self.model:
-                raise
-            # A local model spent all its room on thinking. A schema makes it answer directly.
-            yield (await self.decide(Draft, system, user, data))["text"]
+        messages = [SystemMessage(system), HumanMessage(user)]
+        while True:
+            full = None
+            async for chunk in self.free_model.astream(messages):
+                full = chunk if full is None else full + chunk
+                if chunk.text:
+                    yield chunk.text
+            if full is None:
+                raise ModelOutputError("The model returned nothing.")
+            try:
+                check_stop(full)
+                return
+            except ModelCutOffError:
+                thoughts = full.additional_kwargs.get("reasoning_content", "")
+                if not thoughts or len(messages) > 2:
+                    raise
+            # A local model used up its room on thinking, and at temperature 0 it would do so again.
+            # It goes on where the last message ends: behind its own thoughts, so it has to write.
+            last = {"reasoning_content": thoughts[-LAST_THOUGHTS:]}
+            messages.append(AIMessage("", additional_kwargs=last))
+            yield None
 
 
 def build_chat_model(settings: Settings):
@@ -160,10 +170,12 @@ class DemoLLM:
         }
 
     def _review(self, data):
-        seen, weak = set(), []
+        seen, judged = set(), []
         for f in data["findings"]:
-            if f["claim"] in seen:
-                weak.append({"finding_id": f["id"], "reason": "Repeats another finding"})
+            reason, verdict = "Repeats another finding", "leave_out"
+            if f["claim"] not in seen:
+                reason, verdict = "Says something new", "use"
+            judged.append({"finding_id": f["id"], "reason": reason, "verdict": verdict})
             seen.add(f["claim"])
         answered = {f["question_id"] for f in data["findings"]}
         gaps = [
@@ -172,8 +184,8 @@ class DemoLLM:
             if q["id"] not in answered
         ]
         return {
+            "findings": judged,
             "assessment": f"{len(answered)} of {len(data['questions'])} questions have evidence.",
-            "weak_findings": weak,
             "gaps": gaps,
         }
 
@@ -187,7 +199,8 @@ class DemoLLM:
             if all(figures) and figures[0].isdisjoint(figures[1]) and len(shared) >= 4:
                 about = " ".join(sorted(shared, key=one["claim"].lower().index)[:4])
                 pair = {"first_id": one["id"], "second_id": other["id"], "about": about}
-                pairs.append(pair | {"question": f"{about}: which figures are right"})
+                pair |= {"question": f"{about}: which figures are right"}
+                pairs.append(pair | {"reason": "Other figures.", "verdict": "contradiction"})
         return {"contradictions": pairs}
 
     def _ruling(self, data):

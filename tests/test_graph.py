@@ -1,8 +1,10 @@
+import pytest
+from conftest import PAGE
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.store.memory import InMemoryStore
 from langgraph.types import Command
 
-from research_team.errors import ModelOutputError, ModelRefusedError
+from research_team.errors import ModelCutOffError, ModelOutputError, ModelRefusedError
 from research_team.graph import MEMORY, build_graph
 from research_team.web import FetchError
 
@@ -140,7 +142,7 @@ async def test_bad_citations_are_sent_back_once_then_removed(deps):
     s = Session(deps)
     state = (await s.run(start())).values
     assert len(drafts) == 2 and "[42]" in drafts[1]
-    assert state["report"] == "Prices fell [1]. Nobody knows why ."
+    assert state["report"] == "Prices fell [1]. Nobody knows why."
 
 
 async def test_bad_model_output_is_retried(deps):
@@ -155,6 +157,52 @@ async def test_bad_model_output_is_retried(deps):
     deps.llm.decide = decide
     assert (await Session(deps).run(start())).values["report"]
     assert attempts.count("Plan") == 2
+
+
+async def test_a_reply_without_an_end_is_not_asked_for_again(deps):
+    attempts = []
+
+    async def decide(schema, system, user, data):
+        attempts.append(schema.__name__)
+        raise ModelCutOffError("The model ran out of room before it finished.")
+
+    deps.llm.decide = decide
+    with pytest.raises(ModelCutOffError):
+        await Session(deps).run(start())
+    assert attempts == ["Plan"]
+
+
+async def test_a_text_that_starts_over_replaces_what_came_before(deps):
+    async def write(system, user, data):
+        for part in ("Prices ro", None, "Prices ", "fell [1]."):
+            yield part
+
+    deps.llm.write = write
+    s = Session(deps)
+    assert (await s.run(start())).values["report"] == "Prices fell [1]."
+    drafts = [e.get("text") for e in s.events if e["type"] in ("draft_start", "draft")]
+    assert drafts == [None, "Prices ro", None, "Prices ", "fell [1]."]
+
+
+async def test_a_researcher_that_is_lost_in_thought_goes_on_with_what_it_has(deps):
+    asked, normal = [], deps.search
+
+    async def act(messages, tools, data):
+        asked.append(data["question"])
+        raise ModelCutOffError("The model ran out of room before it finished.")
+
+    async def search(query, key):
+        [result] = await normal(query, key)
+        return [result | {"text": PAGE}]
+
+    deps.llm.act, deps.search = act, search
+    deps.settings.max_questions = deps.settings.max_rounds = 1
+    s = Session(deps)
+    state = (await s.run(start())).values
+    [question] = [q["question"] for q in state["plan"]]
+    assert asked == [question] * 2  # before and after the search
+    assert [e["detail"] for e in s.seen("progress") if e["stage"] == "searching"] == [question]
+    assert not any(state["failures"].values()) and "[1]" in state["report"]
 
 
 async def test_researcher_only_reads_pages_it_found_and_stops_at_its_limit(deps):

@@ -4,11 +4,18 @@ import asyncio
 import time
 
 import pytest
+from conftest import reviewed
 from langgraph.types import Command
 from test_api import follow
 from test_graph import QUESTION, Session, start
 
-from research_team.choices import LEFT_OUT, apply_choices, sources_to_avoid
+from research_team.choices import (
+    LEFT_OUT,
+    apply_choices,
+    leaves_out,
+    sources_to_avoid,
+    usable,
+)
 from research_team.report import report_markdown
 
 RUN = {"question": QUESTION, "auto_approve": True, "choose_evidence": True}
@@ -47,8 +54,23 @@ def test_only_sources_that_were_left_out_completely_are_avoided():
     assert sources_to_avoid(findings, dropped["rejected"], []) == ["https://b.example"]
 
 
-def spy(deps, weak=()):
-    """Record what the writer is told. The reviewer always objects to the `weak` findings."""
+def test_if_nothing_passes_the_reviewer_everything_counts_again():
+    findings = [finding("1-1"), finding("1-2"), finding("2-1"), finding("2-2", verified=False)]
+    first, second, third = findings[:3]
+    weak = {"1-1": "Old", "1-2": "Off topic"}
+    assert usable(findings, weak) == [third]
+    assert not leaves_out(findings, weak, weak | {"1-1": LEFT_OUT})
+    weak["2-1"] = "Promotional"
+    assert usable(findings, weak) == [first, second, third]
+    less = weak | {"1-1": LEFT_OUT}
+    assert usable(findings, less) == [second, third] and leaves_out(findings, weak, less)
+    assert usable(findings, weak | {"1-1": None}) == [first]  # the user took back only this one
+    assert usable(findings, dict.fromkeys(weak, LEFT_OUT)) == []
+
+
+def spy(deps, weak=(), gaps=()):
+    """Record what the writer is told. The reviewer always objects to the `weak` findings, and
+    always asks for the `gaps`."""
     told, write, decide = [], deps.llm.write, deps.llm.decide
 
     async def spied_write(system, user, data):
@@ -59,11 +81,31 @@ def spy(deps, weak=()):
     async def spied_decide(schema, system, user, data):
         if schema.__name__ != "Review":
             return await decide(schema, system, user, data)
-        weak_findings = [{"finding_id": i, "reason": ""} for i in weak]
-        return {"assessment": "Acme is right.", "weak_findings": weak_findings, "gaps": []}
+        return reviewed(weak, assessment="Acme is right.", gaps=gaps)
 
     deps.llm.write, deps.llm.decide = spied_write, spied_decide
     return told
+
+
+def used(sources):
+    return [e["id"] for source in sources for e in source["evidence"]]
+
+
+async def test_a_report_from_weak_evidence_says_so(deps):
+    told, s = spy(deps, weak=["1-1", "2-1", "3-1"]), Session(deps)
+    state = (await s.run(start())).values
+    assert used(state["sources"]) == ["1-1", "2-1", "3-1"] and "[1]" in state["report"]
+    assert "Say in the short answer how weak the evidence is" in told[0]
+    assert told[0].count("Reviewer's doubt: The reviewer set this aside") == 3
+    [warning] = s.seen("report")[0]["warnings"]
+    assert warning == "The reviewer found all the evidence weak, but there was nothing better"
+
+
+async def test_better_evidence_replaces_the_weak(deps):
+    told, s = spy(deps, weak=["1-1", "2-1", "3-1"], gaps=["What does a pump cost?"]), Session(deps)
+    state = (await s.run(start())).values
+    assert used(state["sources"]) == ["4-1"] and state["warnings"] == []
+    assert "weak" not in told[0] and "doubt" not in told[0]
 
 
 async def test_the_report_uses_what_the_user_chose(deps):
@@ -200,6 +242,19 @@ def test_choosing_evidence_through_the_api(open_client):
         assert client.get("/api/runs").json()[0]["waits_for"] is None
         listed = client.get(f"{url}/report.md").text.split("## Evidence left out by hand\n")[1]
         assert listed == f"- {dropped['evidence'][0]['claim']} ({dropped['title']})\n"
+
+
+def test_only_what_the_user_takes_back_counts(open_client, deps):
+    spy(deps, weak=["1-1", "2-1", "3-1"])
+    with open_client() as client:
+        url = begin(client)
+        paused(client, url)
+        nothing = client.post(f"{url}/evidence", json={"choices": {"1-1": "drop"}})
+        assert nothing.status_code == 422 and "Keep at least one" in nothing.json()["detail"]
+        assert client.post(f"{url}/evidence", json={"choices": {"2-1": "use"}}).status_code == 202
+        events = follow(client, url.split("/")[-1], "done")
+        report = next(e for e in events if e["type"] == "report")
+        assert used(report["sources"]) == ["2-1"] and report["warnings"] == []
 
 
 def test_what_was_left_out_is_listed_once():

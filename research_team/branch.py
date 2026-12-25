@@ -6,10 +6,9 @@ stays as it is, and either one can be continued or deleted without the other.
 
 from langgraph.types import Send
 
-from .choices import LEFT_OUT, Choice, apply_choices, leaves_out, sources_to_avoid
+from .choices import LEFT_OUT, Choice, apply_choices, leaves_out, sources_to_avoid, usable
 from .disagreements import current, listed, without_research
 from .graph import fan_out, numbered
-from .verify import usable
 
 MOST_ADDED = 8
 
@@ -40,7 +39,7 @@ def carry_over(
     findings = [f for f in state["findings"] if f["question_id"] in {q["id"] for q in kept}]
     ids, urls = {f["id"] for f in findings}, {f["url"] for f in findings}
     rejected = {i: reason for i, reason in chosen["rejected"].items() if i in ids}
-    fewer = len(known) < len(old) or leaves_out(before, rejected)
+    fewer = len(known) < len(old) or leaves_out(findings, before, rejected)
     if fewer:
         # What the reviewer set aside may have repeated something that is gone, and counts again.
         rejected = {i: reason for i, reason in rejected.items() if reason in (None, LEFT_OUT)}

@@ -157,7 +157,7 @@ def test_bad_requests(open_client):
         assert [d["name"] for d in client.get("/api/documents").json()] == ["a.txt"]
 
 
-def test_follow_up_answers_and_follow_up_research(open_client):
+def test_follow_up_answers_and_follow_up_research(open_client, deps):
     with open_client() as client:
         question = {"question": "Do heat pumps save money?", "auto_approve": True}
         run = client.post("/api/runs", json=question).json()
@@ -172,6 +172,14 @@ def test_follow_up_answers_and_follow_up_research(open_client):
         assert "### Which bills" in file.text
         name = file.headers["content-disposition"].split("UTF-8''")[1]
         assert name == "Do%20heat%20pumps%20save%20money.md"
+
+        async def write(*_):
+            for part in ("Bills ro", None, "Bills fell [1]."):  # None: the text starts over
+                yield part
+
+        deps.llm.write = write
+        answer = client.post(f"{url}/ask", json={"question": "What happened to bills?"})
+        assert answer.json()["text"] == "Bills fell [1]."
 
         missing = {"question": "What about Norway?", "follows": "nope"}
         assert client.post("/api/runs", json=missing).status_code == 404

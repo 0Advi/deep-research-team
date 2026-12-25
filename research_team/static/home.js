@@ -87,6 +87,7 @@ export function startHome(info) {
     patch($("team"), thread(null, stages));
   };
   $("question").oninput = size;
+  $("question").parentNode.dataset.example = $("question").placeholder;
   $("options").onchange = show;
   size();
   show();

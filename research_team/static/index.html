@@ -62,8 +62,10 @@
     <div class="row">
       <form id="ask">
         <h1 tabindex="-1"><label for="question">What do you want to find out?</label></h1>
-        <textarea id="question" rows="3" minlength="3" maxlength="1000" required dir="auto" enterkeyhint="go"
-          placeholder="For example: does working from home make people more productive?"></textarea>
+        <div class="room">
+          <textarea id="question" rows="3" minlength="3" maxlength="1000" required dir="auto" enterkeyhint="go"
+            placeholder="For example: does working from home make people more productive?"></textarea>
+        </div>
         <p id="left" class="quiet-text" role="status"></p>
         <fieldset id="options">
           <legend class="sr">Options</legend>

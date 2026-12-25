@@ -82,9 +82,9 @@ export const sourceList = (sources) => el("ol", { class: "sources" }, sources.ma
       el("summary", {}, source.evidence.length === 1 ? "1 quote used" : `${source.evidence.length} quotes used`),
       source.evidence.map((item) => quote(item.quote))))));
 
-/** One thing a researcher found: the claim, the quote, and why it was thrown out if it was. */
+/** One thing a researcher found: the claim, the quote, and what speaks against it, if anything. */
 export function finding(run, f) {
-  const out = thrownOut(run, f);
+  const out = thrownOut(run, f), doubt = out || run.rejected[f.id];
   const yours = out === LEFT_OUT ? "You left this out" : run.pinned.includes(f.id) ? "You insisted on this one"
     : run.rejected[f.id] === null && "You took this back in";
   return el("li", { class: `row finding${out ? " out" : ""}`, "data-key": f.id },
@@ -92,7 +92,8 @@ export function finding(run, f) {
       f.claim !== f.quote && el("p", { dir: "auto" }, f.claim),
       out ? el("blockquote", { dir: "auto" }, el("s", {}, f.quote)) : quote(f.quote)),
     el("div", { class: "side" },
-      yours ? el("p", { class: "yours" }, yours) : out && el("p", { class: "objection" }, `Thrown out. ${out}`),
+      yours ? el("p", { class: "yours" }, yours)
+        : doubt && el("p", { class: "objection" }, `${out ? "Thrown out" : "Doubted"}. ${doubt}`),
       f.url && [el("p", {}, sourceLink(f)), about(f)],
       f.preview && el("p", {}, "From a search result or abstract. The full text was not read"),
       f.confidence === "low" && !out && el("p", {}, "The researcher was not sure about this one")));

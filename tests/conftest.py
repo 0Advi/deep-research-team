@@ -16,6 +16,15 @@ PAGE = (
 )
 
 
+def reviewed(out=(), reason="", assessment="Fine.", gaps=()):
+    """What a reviewer says that leaves out these findings and asks these questions."""
+    return {
+        "findings": [{"finding_id": i, "reason": reason, "verdict": "leave_out"} for i in out],
+        "assessment": assessment,
+        "gaps": [{"question": question, "why": "Missing"} for question in gaps],
+    }
+
+
 @pytest.fixture
 def deps(tmp_path):
     """The real graph and tools, with a rule-based model and a fake internet."""

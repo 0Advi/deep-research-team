@@ -1,11 +1,14 @@
+import json
 import socket
 
 import httpx
 import pytest
-from langchain_core.messages import AIMessage, AIMessageChunk
+from langchain_core.messages import AIMessage
+from ollama import AsyncClient
 
 from research_team import web
 from research_team.config import Settings
+from research_team.errors import ModelCutOffError
 from research_team.library import Library, relevant_parts
 from research_team.llm import ChatLLM
 from research_team.schemas import FactCheck, Review, Ruling
@@ -45,7 +48,7 @@ def test_citations():
     assert citation_problems("Bad [3] and [1].", 2) == ["These citations point to no source: [3]"]
     assert citation_problems("None.", 2) == ["The report cites no sources"]
     assert citation_problems(f"Ok [1].\n\n{'word ' * 60}", 2) == ["1 paragraph has no citation"]
-    assert strip_unknown_citations("A [1, 9] b [9].", 2) == "A [1] b ."
+    assert strip_unknown_citations("A [1, 9] b [9].", 2) == "A [1] b."
 
 
 def test_library_search_and_delete(tmp_path):
@@ -243,18 +246,48 @@ def test_repeated_quotes_are_dropped_and_findings_capped():
     assert tidy_findings([finding(f"fact number {n}") for n in range(9)], 6)[-1]["quote"][-1] == "5"
 
 
-async def test_local_model_that_only_thinks_is_asked_again_with_a_schema():
-    llm = ChatLLM(Settings(_env_file=None, llm_provider="ollama"))
+def fake_ollama(*replies):
+    """A local model that gives these replies, and a list of the requests it gets. Each reply has
+    parts, with why it ended in the last one."""
+    llm, asked, replies = ChatLLM(Settings(_env_file=None, llm_provider="ollama")), [], [*replies]
 
-    class Thinker:
-        async def astream(self, _):
-            yield AIMessageChunk("", response_metadata={"done_reason": "length"})
+    def answer(request):
+        asked.append(json.loads(request.content))
+        *parts, ends = replies.pop(0)
+        lines = [{"message": {"role": "assistant", "content": "", **part}} for part in parts]
+        lines.append({"message": {"role": "assistant", "content": ""}, "done": True})
+        lines[-1]["done_reason"] = ends
+        return httpx.Response(200, text="\n".join(map(json.dumps, lines)))
 
-    async def decide(schema, *_):
-        return {"text": "The answer [1]."}
+    llm.free_model._async_client = AsyncClient(transport=httpx.MockTransport(answer))
+    return llm, asked
 
-    llm.free_model, llm.decide = Thinker(), decide
-    assert [t async for t in llm.write("", "", {})] == ["The answer [1]."]
+
+THOUGHTS = {"thinking": "Hmm. " * 2000}
+
+
+@pytest.mark.parametrize("so_far", [[], ["The answ"]])
+async def test_a_local_model_that_is_lost_in_thought_has_to_write(so_far):
+    llm, asked = fake_ollama(
+        [THOUGHTS, *({"content": text} for text in so_far), "length"],
+        [{"content": "The answer "}, {"content": "[1]."}, "stop"],
+    )
+    # None: forget what came before
+    assert [t async for t in llm.write("s", "u", {})] == [*so_far, None, "The answer ", "[1]."]
+    first, second = (body["messages"] for body in asked)
+    assert [m["role"] for m in first] == ["system", "user"] and second[:2] == first
+    [thoughts] = second[2:]
+    assert thoughts["role"] == "assistant" and not thoughts.get("content")
+    assert 0 < len(thoughts["thinking"]) < 10_000 and thoughts["thinking"].endswith("Hmm. ")
+    assert all(body["think"] for body in asked)
+
+
+@pytest.mark.parametrize("replies", [[[THOUGHTS, "length"]] * 2, [[{"content": "a"}, "length"]]])
+async def test_a_text_without_an_end_is_an_error(replies):
+    llm, asked = fake_ollama(*replies)
+    with pytest.raises(ModelCutOffError):
+        [_ async for _ in llm.write("s", "u", {})]
+    assert len(asked) == len(replies)
 
 
 @pytest.mark.parametrize("negated", ["do not", "don't", "don’t", "never"])

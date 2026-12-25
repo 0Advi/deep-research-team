@@ -46,17 +46,20 @@ class Extraction(BaseModel):
     findings: list[ExtractedFinding]
 
 
-class WeakFinding(BaseModel):
+class Judgement(BaseModel):
     finding_id: str
-    reason: Comment = Field(description="Why it should not be used, in one short sentence")
+    # Before the verdict, because models that do not think beforehand judge better after writing it.
+    reason: Comment = Field(description="What speaks for or against it, in one short sentence")
+    verdict: Literal["use", "leave_out"]
 
 
 class Review(BaseModel):
-    # First, because models that do not think beforehand judge the findings better after writing it.
+    # Not a list of the weak ones only: a small model puts everything on it.
+    findings: list[Judgement] = Field(description="Every finding, each with a verdict")
     assessment: Comment = Field(
-        description="How well the evidence answers the question, 1-2 sentences"
+        description="For a reader who does not know the ids: how well the evidence answers the "
+        "question, in 1-2 sentences"
     )
-    weak_findings: list[WeakFinding]
     gaps: list[PlannedQuestion] = Field(description="Follow-up questions; empty if none matter")
 
 
@@ -75,6 +78,12 @@ class Contradiction(BaseModel):
     second_id: str = Field(description="Id of the finding that contradicts it")
     about: Comment = Field(description="What they disagree about, in a few words")
     question: str = Field(description="A question whose answer would show which side is right")
+    # A small model names a pair whether or not there is one. If it also has to judge the pair, it
+    # takes the wrong ones back.
+    reason: Comment = Field(
+        description="Why they contradict or can both be true, in one short sentence"
+    )
+    verdict: Literal["contradiction", "both can be true"]
 
 
 class Comparison(BaseModel):
@@ -87,10 +96,6 @@ class Ruling(BaseModel):
         description="The fact that decides it, in one or two short sentences for a reader who has "
         "not seen these instructions. Call each source by its title, not first or second"
     )
-
-
-class Draft(BaseModel):
-    text: str = Field(description="The complete text that was asked for, in Markdown")
 
 
 class Question(TypedDict):

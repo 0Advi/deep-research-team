@@ -23,6 +23,7 @@ export function blank({ id, question, model, created, status, branch_of }) {
     rounds: [],
     lanes: {}, // question id -> { steps: [{ stage, detail, at }], findings, note }
     rejected: {}, // finding id -> the reviewer's reason, or LEFT_OUT, or null if it was taken back
+    weak: false, // the report uses what the reviewer threw out, because there was nothing better
     pinned: [], // ids of the findings that the reader insisted on
     asked: null, // the evidence that waits, or waited, for a choice: { sources, rejected, pinned }
     asks: 0, // how many times it did
@@ -121,6 +122,7 @@ export const reducers = {
     run.before = run.text || run.before;
     run.text = "";
     run.sources = sources;
+    run.weak = sources.some(({ evidence }) => evidence.some(({ id }) => run.rejected[id]));
   },
   draft(run, { text, replace }) {
     run.text = replace ? text : run.text + text;
@@ -159,9 +161,12 @@ export function laneState(run, lane) {
   return run.status === "running" ? "live" : "paused";
 }
 
-/** Why a finding was thrown out, or "" if it was kept. */
-export const thrownOut = (run, finding) =>
-  !finding.verified ? "The quote is not in the source" : run.rejected[finding.id] ?? "";
+/** Why the report can't use a finding, or "" if it can. */
+export function thrownOut(run, finding) {
+  if (!finding.verified) return "The quote is not in the source";
+  const why = run.rejected[finding.id] ?? "";
+  return run.weak && why !== LEFT_OUT ? "" : why;
+}
 
 export const kept = (run, lane) => (lane.findings ?? []).filter((f) => !thrownOut(run, f)).length;
 

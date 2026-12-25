@@ -1,12 +1,24 @@
-"""The user's own say over the evidence: leave it out, allow it, or insist on it.
+"""Which evidence the report may use.
 
-It outranks the reviewer's opinion, but not the check that a quote is real.
+A quote has to be real. Then the reviewer gives an opinion, and the user has the last word: leave it
+out, allow it, or insist on it.
 """
 
 from typing import Literal
 
 Choice = Literal["use", "drop", "pin"]
 LEFT_OUT = "You left this out"
+
+
+def usable(findings: list[dict], rejected: dict[str, str | None]) -> list[dict]:
+    """The findings that the report may use.
+
+    If the reviewer set aside every one of them, they all count again, except what the user left
+    out: a report that says how weak its evidence is helps more than none.
+    """
+    real = [f for f in findings if f["verified"]]
+    kept = [f for f in real if rejected.get(f["id"]) is None]
+    return kept or [f for f in real if rejected[f["id"]] != LEFT_OUT]
 
 
 def sources_to_avoid(findings: list[dict], rejected: dict, before: list[str]) -> list[str]:
@@ -19,9 +31,9 @@ def sources_to_avoid(findings: list[dict], rejected: dict, before: list[str]) ->
     return sorted(left_out - kept | set(before) - {f["url"] for f in findings})
 
 
-def leaves_out(before: dict, after: dict) -> bool:
-    """True if evidence that could be used `before` is now rejected."""
-    return any(why and not before.get(i) for i, why in after.items())
+def leaves_out(findings: list[dict], before: dict, after: dict) -> bool:
+    """True if the user left out evidence that could be used `before`."""
+    return any(after.get(f["id"]) == LEFT_OUT for f in usable(findings, before))
 
 
 def apply_choices(

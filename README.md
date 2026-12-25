@@ -37,9 +37,9 @@ Claude Opus 5.6 requires 30-day data retention; if your organization has zero da
 `claude-opus-5-5`. If Claude's safety system declines a request, the API retries it on a fallback
 model.
 
-Local models are slow and make more mistakes. On an M1 Mac with 8 GB of memory, one `qwen3:4b` report
-took 62 minutes with `MAX_QUESTIONS=2`, `MAX_ROUNDS=1` and `MAX_STEPS=3`. Check its claims against the
-quotes behind each citation.
+Local models are slow and make more mistakes. On an M1 Mac with 8 GB of memory, `qwen3:4b` took between
+24 and 62 minutes per report with `MAX_QUESTIONS=2`, `MAX_ROUNDS=1` and `MAX_STEPS=3`. Check its claims
+against the quotes behind each citation.
 
 When a report is done, you can ask questions about it. **Answer from this evidence** uses only what was
 already found; **Start new research** plans a new run that knows about the first.
@@ -182,9 +182,12 @@ Then a fact-checking agent compares each cited statement with its quotes. Doubtf
 to the writer once, and any that remain are listed above the report under "Double-check".
 
 This proves a quote exists, not that its source is right or that the claim interprets it well. The
-reviewer and the fact checker judge that, and they can be wrong. A source's kind is judged from its
-address, its date is what the page says about itself, and two articles that retell one study in their own
-words still count as two sources. So can a copy of which the agent only saw a short search preview.
+reviewer and the fact checker judge that, and they can be wrong. If the reviewer throws out everything,
+the report is written from it all the same, and a warning above it says that the evidence is weak.
+
+A source's kind is judged from its address, its date is what the page says about itself, and two articles
+that retell one study in their own words still count as two sources. So can a copy of which the agent only
+saw a short search preview.
 
 ### Security
 

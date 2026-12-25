@@ -59,6 +59,7 @@
 .panel { scroll-margin-top: 1rem; }
 .panel:not([hidden]) ~ .panel { margin-top: 3.25rem; }
 .panel > h2 { font-size: 1.625rem; line-height: 1.2; margin-bottom: 1rem; }
+.panel > p, .memories { max-width: var(--column); }
 #sheet [id] { scroll-margin-top: 1.25rem; }
 
 .notice { display: grid; gap: .6rem; padding: 1.1rem 1.25rem; background: var(--wash); border-radius: 2px; max-width: var(--column); }

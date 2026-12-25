@@ -83,7 +83,7 @@ export function stages(run) {
       stage(`review${i + 1}`, "review", "Reviewer", Boolean(round.review), {
         todo: "Throws out weak evidence",
         live: "Judging the evidence",
-        done: round.review && verdict(round.review, lanes, asks),
+        done: round.review && verdict(run, round.review, lanes, asks),
       }, { review: round.review, asks });
     }
     const cases = round.cases ?? [];
@@ -134,9 +134,9 @@ function choice({ out, back, pinned, more }) {
   return did ? did[0].toUpperCase() + did.slice(1) : "Kept the reviewer’s choice";
 }
 
-function verdict(review, lanes, asks) {
+function verdict(run, review, lanes, asks) {
   const out = Object.values(review.rejected).filter(Boolean).length;
-  const text = out ? `Threw out ${plural(out, "finding")}`
+  const text = out ? `${run.weak ? "Doubts" : "Threw out"} ${plural(out, "finding")}`
     : lanes.some((lane) => lane.findings?.length) ? "Kept every finding" : "Had no evidence to judge";
   return asks ? `${text}, asked for more` : text;
 }
@@ -177,6 +177,7 @@ export function effort(run) {
   return (reused ? `This version reuses the research on ${plural(reused, "question")}. ` : "")
     + (sent ? `${plural(sent, reused ? "new researcher" : "researcher")} made `
       + `${plural(count("searching"), "search", "searches")} and opened ${plural(count("reading"), "page")}. ` : "")
-    + `${plural(good, "quote")} passed the checks`
-    + (out ? ` and ${number(out)} ${out === 1 ? "was" : "were"} left out.` : ".");
+    + `${plural(good, "quote")} ${run.weak ? "came back" : "passed the checks"}`
+    + (out ? ` and ${number(out)} ${out === 1 ? "was" : "were"} left out.` : ".")
+    + (run.weak ? ` The reviewer found ${good === 1 ? "it" : "them"} weak.` : "");
 }

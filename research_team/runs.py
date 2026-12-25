@@ -20,11 +20,11 @@ from langgraph.types import Command
 
 from . import prompts
 from .branch import carry_over, first_step, history
-from .choices import Choice, apply_choices
+from .choices import Choice, apply_choices, usable
 from .errors import ModelOutputError, TokenLimitError, explain
 from .graph import MEMORY
 from .researcher import Deps
-from .verify import cited_statements, strip_unknown_citations, unsupported_numbers, usable
+from .verify import cited_statements, strip_unknown_citations, unsupported_numbers
 
 log = logging.getLogger(__name__)
 LIVE_ONLY = {"draft"}  # one event per few words: streamed, not stored
@@ -160,20 +160,21 @@ class RunManager:
         sources = state.get("sources")
         if not sources:
             raise Conflict("This report has no evidence to answer from.")
-        findings = usable(state["findings"], state.get("rejected", {}))
+        rejected = state.get("rejected", {})
+        findings = usable(state["findings"], rejected)
         user = (
             f"Follow-up question: {question}\n\nOriginal question: {state['question']}\n\n"
             f"Report:\n{state['report']}\n\n"
             f"Findings (the source id is the number to cite):\n"
-            f"{prompts.findings_block(findings, sources)}"
+            f"{prompts.findings_block(findings, sources, rejected)}"
         )
         data = {"follow_up": question, "findings": findings, "sources": sources}
         started = time.monotonic()
+        text = ""
         with get_usage_metadata_callback() as usage:
-            parts = [
-                t async for t in self.deps.llm.write(prompts.system(prompts.ANSWER), user, data)
-            ]
-        text = strip_unknown_citations("".join(parts), len(sources)).strip()
+            async for part in self.deps.llm.write(prompts.system(prompts.ANSWER), user, data):
+                text = "" if part is None else text + part
+        text = strip_unknown_citations(text, len(sources)).strip()
         if not text:
             raise ModelOutputError("The model returned an empty answer.")
         doubts = [
@@ -228,7 +229,8 @@ class RunManager:
             for e in s["evidence"]
         ]
         chosen = apply_choices(findings, asked["rejected"], asked["pinned"], choices)
-        if choices and not questions and not usable(findings, chosen["rejected"]):
+        nothing = all(chosen["rejected"].get(f["id"]) for f in findings)
+        if choices and not questions and nothing:
             raise ValueError("Keep at least one piece of evidence, or ask another question.")
         self._launch(run_id, Command(resume={"choices": choices, "questions": questions}))
 

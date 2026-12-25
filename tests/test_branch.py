@@ -4,6 +4,7 @@ import asyncio
 import time
 
 import pytest
+from conftest import reviewed
 from langgraph.store.memory import InMemoryStore
 from test_api import follow, follow_until_rest
 from test_graph import Session, start
@@ -123,6 +124,30 @@ def test_what_repeated_a_removed_finding_counts_again(open_client, deps, asked):
         _, events = branch(client, url, choices={"1-1": "drop", "2-1": "drop"})
         [source] = last(events, "report")["sources"]
         assert [e["id"] for e in source["evidence"]] == ["3-1"]
+
+
+def test_weak_evidence_can_be_used_again_and_left_out(open_client, deps):
+    normal, seen = deps.llm.decide, []
+
+    async def decide(schema, system, user, data):
+        if schema.__name__ != "Review":
+            return await normal(schema, system, user, data)
+        seen.append([f["id"] for f in data["findings"]])
+        return reviewed(seen[-1], "Old", "All old.")
+
+    deps.llm.decide = decide
+    with open_client() as client:
+        url, before = begin(client)
+        first, *rest = [s["url"] for s in last(before, "report")["sources"]]
+        assert seen == [["1-1", "2-1", "3-1"]] and len(rest) == 2
+        _, same = branch(client, url)
+        assert len(seen) == 1  # nothing is different for the reviewer
+        _, less = branch(client, url, choices={first: "drop"})
+        assert seen[1:] == [["2-1", "3-1"]]
+        for events, urls in ((same, [first, *rest]), (less, rest)):
+            report = last(events, "report")
+            assert [s["url"] for s in report["sources"]] == urls
+            assert "all the evidence weak" in report["warnings"][0]
 
 
 def test_a_removed_question_is_not_an_open_one(open_client, deps):
