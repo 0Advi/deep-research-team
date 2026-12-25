@@ -32,11 +32,13 @@ const { effort, headline, stages } = await load("run/stages");
 const { work } = await load("run/work");
 const { blocks, write } = await load("run/markdown");
 const { lines } = await load("run/questions");
-const { about } = await load("run/evidence");
+const { about, origin, quote, sourceLink } = await load("run/evidence");
+const { changed, nextLook } = await load("run/again");
+const { script } = await load("run/listen");
 const { citedIn } = await load("run/report");
 const { icon } = await load("icons");
 const { duration, published } = await load("format");
-const { stateOf } = await load("runs");
+const { inLine, stateOf } = await load("runs");
 const { arrange, gist } = await load("list");
 const { team } = await load("home");
 const { pieces, route } = await load("run/thread");
@@ -327,4 +329,41 @@ test("models are named as people say them, and the chosen one is never missing",
 test("a run that goes on with another model names both", () => {
   const run = after(["model", { model: "groq: gpt", before: "ollama: qwen3:4b" }]);
   assert.deepEqual([run.model, run.earlier], ["groq: gpt", ["ollama: qwen3:4b"]]);
+});
+
+test("runs in line come after those at work, in their order", () => {
+  const list = [["1", "done"], ["2", "queued", 2], ["3", "queued", 1], ["4", "running"], ["5", "waiting"]]
+    .map(([id, status, place]) => ({ id, status, place, question: "?", created: `2026-12-0${id}T10:00:00Z` }));
+  assert.equal(arrange(list).shown.map(({ id }) => id).join(""), "54321");
+  assert.equal(arrange(list, "", "running").shown.map(({ id }) => id).join(""), "432");
+  assert.deepEqual([1, 3, 4].map((place) => inLine({ place })), ["In line, next", "In line, third", "In line, 4th"]);
+  const run = after(["status", { status: "queued" }]);
+  assert.equal(headline(run), "In line");
+  assert.ok(stages(run).every(({ state }) => state === "todo"));
+  assert.equal(work(run), null);
+});
+
+test("a report tells what is new since the last look at its question", () => {
+  const source = { url: "https://new.example/a", title: "New" };
+  const run = after(["options", { again: "old" }], ["changes", { since: "2026-12-01T10:00:00Z", new: [{ ...source, n: 2 }], gone: [], same: 3, answer: "Yes." }]);
+  const text = changed(run).toString().replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+  assert.match(text, /What changed since .*1 source is new: 2 New 3 sources stayed\. The short answer then Yes\./);
+  assert.equal(run.again, "old");
+  assert.equal(changed(after(RUNNING)), null);
+  assert.match(nextLook({ again: { next: "2099-01-05T10:00:00Z" } }), /^Looks again on /);
+  assert.ok(!nextLook({ again: null }));
+});
+
+test("a voice is chosen by the letters of a text", () => {
+  assert.deepEqual(["Heat pumps", "यह ताप पंप है", "東京の調査", "热泵", "Тепловой"].map(script), ["", "hi", "ja", "zh", "ru"]);
+});
+
+test("a quote shows what stands around it, and a kept page leads to its address", () => {
+  const text = quote("It saves 24%", { before: "We saw:", after: ", on average." }).toString();
+  assert.match(text, /<span\.around>We saw:<\/span> <mark>It saves 24%<\/mark><span\.around>, on average\.<\/span>/);
+  assert.doesNotMatch(quote("It saves 24%").toString(), /around/);
+  const kept = { url: "doc://1/2", link: "https://a.example/x", title: "A page, part 1" };
+  assert.match(sourceLink(kept).toString(), /^<a/);
+  assert.equal(origin(kept), "a.example");
+  assert.match(about({ ...kept, url: "https://b.example", link: "", copy: "https://web.archive.org/web/20260503101112/https://b.example" }).toString(), /archived copy.*May/);
 });

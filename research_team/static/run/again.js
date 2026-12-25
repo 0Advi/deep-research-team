@@ -12,7 +12,7 @@ const OFTEN = { 0: "Not on its own", 1: "Every day", 7: "Every week", 30: "Every
 const lower = (text) => text.replace(/^(Today|Yesterday)/, (word) => word.toLowerCase());
 
 /** When the team looks again at a run in the list, or nothing. */
-export const nextLook = ({ again }) => again && `Looks again ${lower(when(again.next)).replace(/^(?=\d)/, "on ")}`;
+export const nextLook = ({ again }) => again && `Looks again ${lower(when(again.next)).replace(/^(?!today)/, "on ")}`;
 
 export function again(run, view) {
   if (run.status !== "done") return null;
