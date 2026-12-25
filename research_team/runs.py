@@ -241,7 +241,8 @@ class RunManager:
         state = await self.graph.aget_state(self._config(run_id))
         if not state.values:  # it was cut off before its first step was saved
             chosen = next((e for e in self.events[run_id] if e["type"] == "options"), {})
-            graph_input = self._input(run, {k: v for k, v in chosen.items() if k != "type"})
+            chosen = {k: v for k, v in chosen.items() if k not in ("type", "at")}
+            graph_input = self._input(run, chosen)
         elif any("failed" in pause.value for pause in state.interrupts):
             graph_input = Command(resume=True)  # answers the pause in `collect`
         else:
