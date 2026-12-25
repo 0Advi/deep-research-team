@@ -17,7 +17,7 @@ from pydantic import BaseModel
 from .config import Settings
 from .errors import ModelCutOffError, ModelOutputError, ModelRefusedError
 from .library import terms
-from .schemas import Draft
+from .schemas import Draft, Ruling
 
 
 class LLM(Protocol):
@@ -49,7 +49,17 @@ class ChatLLM:
             self.free_model = self.model.model_copy(update={"reasoning": True})
 
     async def decide(self, schema, system, user, data):
-        runnable = self.model.with_structured_output(schema, method="json_schema", include_raw=True)
+        # Thinking takes a local model minutes. Rulings on contradictions are wrong without it, but
+        # reviews and fact checks get no better.
+        if schema is Ruling and self.free_model is not self.model:
+            try:
+                return await self._fill_in(self.free_model, schema, system, user)
+            except ModelOutputError:
+                pass  # it spent all its room on thinking, so it has to answer directly
+        return await self._fill_in(self.model, schema, system, user)
+
+    async def _fill_in(self, model, schema, system, user):
+        runnable = model.with_structured_output(schema, method="json_schema", include_raw=True)
         result = await runnable.ainvoke([SystemMessage(system), HumanMessage(user)])
         check_stop(result["raw"])
         if result["parsed"] is None:

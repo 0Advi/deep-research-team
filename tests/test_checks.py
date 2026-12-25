@@ -2,12 +2,13 @@ import socket
 
 import httpx
 import pytest
-from langchain_core.messages import AIMessageChunk
+from langchain_core.messages import AIMessage, AIMessageChunk
 
 from research_team import web
 from research_team.config import Settings
 from research_team.library import Library, relevant_parts
 from research_team.llm import ChatLLM
+from research_team.schemas import FactCheck, Review, Ruling
 from research_team.verify import (
     citation_problems,
     cited_statements,
@@ -138,11 +139,75 @@ async def test_flaky_search_is_retried(monkeypatch):
     assert answers == [] and len(result["title"]) <= 110
 
 
-def test_ollama_thinks_only_where_no_schema_applies():
+def test_ollama_keeps_thoughts_out_of_free_text():
     # With thinking off, qwen3 writes its thoughts into the answer itself.
     llm = ChatLLM(Settings(llm_provider="ollama"))
     assert llm.model.reasoning is False
     assert llm.free_model.reasoning is True
+
+
+class Thinkers:
+    """A local model with and without thinking. `asked` tells which of the two had to answer."""
+
+    def __init__(self, ends="stop", **answer):
+        self.llm, self.asked = ChatLLM(Settings(_env_file=None, llm_provider="ollama")), []
+
+        class Model:
+            def __init__(self, thinks):
+                self.thinks = thinks
+
+            def with_structured_output(self, schema, **_):
+                self.schema = schema
+                return self
+
+            async def ainvoke(model, _):
+                self.asked.append((model.schema.__name__, model.thinks))
+                raw = AIMessage(
+                    "", response_metadata={"done_reason": ends if model.thinks else "stop"}
+                )
+                return {"raw": raw, "parsed": model.schema.model_construct(**answer)}
+
+        self.llm.model, self.llm.free_model = Model(False), Model(True)
+
+
+async def test_a_local_model_thinks_before_it_rules_and_only_then():
+    local = Thinkers()
+    for schema in (Ruling, Review, FactCheck):
+        await local.llm.decide(schema, "", "", {})
+    assert local.asked == [("Ruling", True), ("Review", False), ("FactCheck", False)]
+
+
+async def test_a_ruling_that_gets_lost_in_thought_is_asked_for_again():
+    local = Thinkers(ends="length", verdict="both", reason="Different homes.")
+    ruling = await local.llm.decide(Ruling, "", "", {})
+    assert ruling == {"verdict": "both", "reason": "Different homes."}
+    assert local.asked == [("Ruling", True), ("Ruling", False)]
+
+
+# What qwen3:4b really wrote when it was asked for one or two short sentences.
+CENSUS = (
+    "The second source (Census 2021 results published 2022) is newer (2022 vs 2009), represents "
+    "original official data (census) rather than a retelling or advertising (traveler's guide), "
+    "and provides a more precise figure (1,612,000) than the older estimate (1.2 million)."
+)
+RAMBLING = (
+    f"{CENSUS} The instructions prioritize newer figures and sources with nothing to sell over "
+    "advertising, making the second side better supported."
+)
+NO_END = "Yes. " + "and so on " * 50
+
+
+@pytest.mark.parametrize(
+    ("written", "shown"),
+    [
+        ("Different homes.", "Different homes."),
+        (RAMBLING, CENSUS),
+        ("東京の調査が新しい。" * 50, "東京の調査が新しい。" * 40),
+        (NO_END, NO_END[:399] + "…"),
+    ],
+)
+def test_long_comments_are_cut_after_a_sentence(written, shown):
+    assert Ruling(verdict="both", reason=written).reason == shown
 
 
 SOURCES = [

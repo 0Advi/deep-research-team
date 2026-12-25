@@ -5,15 +5,30 @@ the first and can silently empty the second.
 """
 
 import operator
+import re
 from typing import Annotated, Literal, TypedDict
 
 from langgraph.graph.message import add_messages
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
+
+LONGEST_COMMENT = 400
+
+
+def shorten(text: str) -> str:
+    """Asked for one sentence, a small model may write down all its thoughts. Keep the start."""
+    if len(text) <= LONGEST_COMMENT:
+        return text
+    ends = re.finditer(r"[.!?](?=\s+[^a-z\s])|[。！？]", text[:LONGEST_COMMENT])
+    end = max((m.end() for m in ends), default=0)
+    return text[:end] if end > LONGEST_COMMENT / 4 else text[: LONGEST_COMMENT - 1] + "…"
+
+
+Comment = Annotated[str, AfterValidator(shorten)]  # what a model tells the reader
 
 
 class PlannedQuestion(BaseModel):
     question: str = Field(description="One specific question that can be answered with sources")
-    why: str = Field(description="What it adds to the overall answer, in one short sentence")
+    why: Comment = Field(description="What it adds to the overall answer, in one short sentence")
 
 
 class Plan(BaseModel):
@@ -33,18 +48,21 @@ class Extraction(BaseModel):
 
 class WeakFinding(BaseModel):
     finding_id: str
-    reason: str = Field(description="Why it should not be used, in one short sentence")
+    reason: Comment = Field(description="Why it should not be used, in one short sentence")
 
 
 class Review(BaseModel):
-    assessment: str = Field(description="How well the evidence answers the question, 1-2 sentences")
+    # First, because models that do not think beforehand judge the findings better after writing it.
+    assessment: Comment = Field(
+        description="How well the evidence answers the question, 1-2 sentences"
+    )
     weak_findings: list[WeakFinding]
     gaps: list[PlannedQuestion] = Field(description="Follow-up questions; empty if none matter")
 
 
 class StatementCheck(BaseModel):
     statement: int = Field(description="Number of the statement")
-    reason: str = Field(description="What the quotes do or do not say, in one short sentence")
+    reason: Comment = Field(description="What the quotes do or do not say, in one short sentence")
     verdict: Literal["supported", "goes_too_far", "not_supported"]
 
 
@@ -55,7 +73,7 @@ class FactCheck(BaseModel):
 class Contradiction(BaseModel):
     first_id: str = Field(description="Id of one finding")
     second_id: str = Field(description="Id of the finding that contradicts it")
-    about: str = Field(description="What they disagree about, in a few words")
+    about: Comment = Field(description="What they disagree about, in a few words")
     question: str = Field(description="A question whose answer would show which side is right")
 
 
@@ -64,11 +82,11 @@ class Comparison(BaseModel):
 
 
 class Ruling(BaseModel):
-    # The reader sees this reason, but not which side was called the first.
-    reason: str = Field(
-        description="What decides it, in one or two short sentences. Call a source by its title"
-    )
     verdict: Literal["first", "second", "both", "unclear"]
+    reason: Comment = Field(
+        description="The fact that decides it, in one or two short sentences for a reader who has "
+        "not seen these instructions. Call each source by its title, not first or second"
+    )
 
 
 class Draft(BaseModel):

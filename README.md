@@ -74,8 +74,9 @@ the evidence doesn't settle it. The report lists every case with both sides, the
 
 This costs more, so it is off by default: one call to compare the findings of each round, up to three more
 researchers in the next one, and one call to judge each case. Once `MAX_ROUNDS` is used up, cases are judged
-without more research. If a step of it fails, the report is written without it. You can also ask for it in a
-new version of a finished report. A ruling is a model's opinion, so read both quotes.
+without more research. A local model can take a few minutes to judge one case. If a step of it fails, the
+report is written without it. You can also ask for it in a new version of a finished report. A ruling is a
+model's opinion, so read both quotes.
 
 ### Find documents by meaning
 
