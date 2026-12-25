@@ -43,7 +43,11 @@ def deps(tmp_path):
     async def fetch(url):
         return f"{PAGE} This page is about heat pumps and was found at the address {url} today."
 
+    async def no_copy(_):
+        return None
+
     deps.search, deps.fetch = search, fetch
+    deps.open_copy = deps.archived_copy = no_copy
     return deps
 
 

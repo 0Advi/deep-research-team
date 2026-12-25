@@ -28,11 +28,21 @@ from .llm import LLM
 from .schemas import Evidence, Extraction, ResearcherState
 from .sources import fingerprint, host, kind, same_publisher, within
 from .verify import around, quote_in_text, tidy_findings, without_citations
-from .web import LINK, FetchError, fetch_page, published, search_papers, search_web
+from .web import (
+    DOI,
+    LINK,
+    FetchError,
+    archived_copy,
+    fetch_page,
+    open_copy,
+    published,
+    search_papers,
+    search_web,
+)
 
 log = logging.getLogger(__name__)
 FULL_PAGES = 5  # as many pages as `extract` has room for
-MOST_TRIED, PATIENCE = 10, 10  # pages that `open_pages` tries at once, and seconds for each
+MOST_TRIED, PATIENCE = 10, 15  # pages that `open_pages` tries at once, and seconds for each
 MOST_RESULTS = 6  # of one search
 MOST_NAMED = 3  # pages whose addresses are in the question
 
@@ -50,6 +60,8 @@ class Deps:
     search = staticmethod(search_web)
     fetch = staticmethod(fetch_page)
     papers = staticmethod(search_papers)
+    open_copy = staticmethod(open_copy)
+    archived_copy = staticmethod(archived_copy)
 
     @property
     def may_search_documents(self) -> bool:
@@ -218,13 +230,35 @@ def mentions(text: str, state: ResearcherState) -> int:
 
 
 async def read_in_full(url: str, state: ResearcherState, deps: Deps) -> Evidence:
-    """What the page itself says, to replace what a search said about it."""
-    page, known = await deps.fetch(url), state["evidence"][url]
-    text = relevant_parts(page, state["task"]["question"], deps.page_bytes)
-    # An error or a login page mentions next to nothing of what its search result did.
-    if 3 * mentions(text, state) < mentions(f"{known['title']} {known['text']}", state):
-        raise FetchError("The site shows something else there, such as an error or a login page")
+    """What the page itself says, to replace what a search said about it. For a paper, that is a
+    free copy of it if there is one, and for a page that is closed, what an archive kept."""
+    known, copy = state["evidence"][url], ""
+
+    def fitting(page: str) -> str:
+        text = relevant_parts(page, state["task"]["question"], deps.page_bytes)
+        # An error or a login page mentions next to nothing of what its search result did.
+        if 3 * mentions(text, state) < mentions(f"{known['title']} {known['text']}", state):
+            raise FetchError(
+                "The site shows something else there, such as an error or a login page"
+            )
+        return text
+
+    paper = DOI.match(url)
+    if paper and (found := await deps.open_copy(paper[1])):
+        page, copy = found
+        text = fitting(page)
+    else:
+        try:
+            page = await deps.fetch(url)
+            text = fitting(page)
+        except FetchError:
+            found = await deps.archived_copy(url)
+            if not found:
+                raise
+            page, copy = found
+            text = fitting(page)
     return known | {
+        "copy": copy,
         "text": text,
         "preview": False,
         "date": published(page) or known.get("date", ""),
@@ -410,6 +444,7 @@ async def extract(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
                 "kind": kind(source["url"] if source else ""),
                 "date": source.get("date", "") if source else "",
                 "link": source.get("link", "") if source else "",
+                "copy": source.get("copy", "") if source else "",
                 "authors": source.get("authors", "") if source else "",
                 "before": before,
                 "after": after,

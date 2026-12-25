@@ -111,6 +111,15 @@ def plain_text(name: str, data: bytes) -> str:
         raise ValueError("This is not a PDF, a Word file, a web page or a text file.") from e
 
 
+def safe_xml(data: bytes):
+    """Parse XML so that whoever wrote it can't make this program load anything else."""
+    parser = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False)
+    try:
+        return etree.fromstring(data, parser)
+    except etree.XMLSyntaxError as e:
+        raise ValueError("This is not XML") from e
+
+
 def docx_text(data: bytes) -> str:
     """The paragraphs of a Word file, which is a ZIP archive of XML."""
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
@@ -118,10 +127,7 @@ def docx_text(data: bytes) -> str:
         if main.file_size > MOST_XML:  # a small archive can unpack to more than there is memory
             raise ValueError("too large")
         xml = archive.read(main)
-    # Whoever wrote the file must not make this program load anything else.
-    parser = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False)
-    root = etree.fromstring(xml, parser)
-    paragraphs = []
+    root, paragraphs = safe_xml(xml), []
     for paragraph in root.iter(f"{WORD_XML}p"):
         parts = {f"{WORD_XML}t": None, f"{WORD_XML}tab": " ", f"{WORD_XML}br": "\n"}
         text = "".join(parts[n.tag] or n.text or "" for n in paragraph.iter(*parts))

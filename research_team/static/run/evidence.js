@@ -31,11 +31,14 @@ export function origin(source) {
 export const place = (source) => (isWeb(address(source)) ? origin(source) : "Your document");
 
 /** The lines about a source: where it is from, what it is, and whether it stands alone. */
-export function about({ url, link, title, kind, date, same_as, why }) {
+export function about({ url, link, copy, title, kind, date, same_as, why }) {
   const from = place({ url, link, title });
   const dated = date && !from.includes(date.slice(0, 4)); // a journal comes with its year
   return el("p", { class: "about" },
     el("span", { class: "from" }, icon(isWeb(address({ url, link })) ? "web" : "file"), el("span", {}, dated ? `${from}, ${published(date)}` : from)),
+    copy && el("span", { class: "from" }, icon("shut"), el("span", {}, /^https:\/\/web\.archive\.org\/web\/\d{8}/.test(copy)
+      ? ["Read in an ", el("a", { href: copy, target: "_blank", rel: "noopener noreferrer" }, "archived copy"), ` of ${published(copy.slice(28, 36).replace(/(....)(..)(..)/, "$1-$2-$3"))}`]
+      : ["Full text from a ", el("a", { href: copy, target: "_blank", rel: "noopener noreferrer" }, "free copy")])),
     KINDS[kind] && el("span", { class: `badge${WEAK.includes(kind) ? " weak" : ""}` }, icon(kind), KINDS[kind]),
     same_as && el("span", {}, `Same ${why} as source ${same_as}`));
 }

@@ -131,6 +131,7 @@ class Finding(TypedDict):
     before: str  # what stands around the quote in the source
     after: str
     link: str  # where a page is on the web, if the user added it to the documents
+    copy: str  # where the text was read, if not at the source itself
     authors: str
 
 
@@ -140,6 +141,7 @@ class Evidence(TypedDict):
     preview: bool
     date: str
     link: str
+    copy: str
     authors: str
     print: bytes  # fingerprint of the whole text; `text` may be only a part of it
 

@@ -120,6 +120,7 @@ def number_sources(findings: list[dict]) -> list[dict]:
                 "title": f["title"],
                 "date": f.get("date", ""),  # runs saved by an older version lack it
                 "link": f.get("link", ""),
+                "copy": f.get("copy", ""),
                 "authors": f.get("authors", ""),
                 "evidence": [],
             },

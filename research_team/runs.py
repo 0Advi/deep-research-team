@@ -341,7 +341,8 @@ class RunManager:
             async with turn:
                 try:
                     async with asyncio.timeout(40):
-                        text = await self.deps.fetch(source.get("link") or source["url"])
+                        where = source.get("copy") or source.get("link") or source["url"]
+                        text = await self.deps.fetch(where)
                 except (FetchError, TimeoutError):
                     return "closed"
             there = [await asyncio.to_thread(quote_in_text, quote, text) for quote in quotes]
