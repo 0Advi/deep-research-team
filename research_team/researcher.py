@@ -17,7 +17,7 @@ from langgraph.runtime import Runtime
 from . import prompts
 from .config import Settings
 from .errors import RETRY
-from .library import Library
+from .library import Library, relevant_parts
 from .llm import LLM
 from .schemas import Extraction, ResearcherState
 from .verify import CITATION, quote_in_text, tidy_findings
@@ -95,9 +95,7 @@ async def run_tool(call: dict, state: ResearcherState, deps: Deps) -> tuple[str,
             title = known[url]["title"]
             progress(task, "reading", title)
             text = await deps.fetch(url)
-            limit = deps.settings.page_chars
-            if len(text) > limit:
-                text = text[:limit] + "\n[The rest of this page was cut off]"
+            text = relevant_parts(text, task["question"], deps.settings.page_chars)
             return prompts.source_block(url, title, url, text), {
                 url: {"title": title, "text": text, "preview": False}
             }

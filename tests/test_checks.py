@@ -6,7 +6,7 @@ from langchain_core.messages import AIMessageChunk
 
 from research_team import web
 from research_team.config import Settings
-from research_team.library import Library
+from research_team.library import Library, relevant_parts
 from research_team.llm import ChatLLM
 from research_team.verify import (
     citation_problems,
@@ -25,7 +25,9 @@ TEXT = 'The study, run in 2023, found "savings of 24 percent" across 77 homes in
     ("quote", "expected"),
     [
         ("found savings of 24 percent across 77 homes", True),  # punctuation differs
-        ("The study run in 2023 found savings of 24 percent across 77 houses in Norway", True),
+        ("The study run in 2023 found savings of 24 percent across 77 homes in Norwai", True),
+        ("The study in 2023 found savings of 24 percent across 77 homes in Norway", True),
+        ("The study run in 2023 found savings of 24 percent across 77 houses in Norway", False),
         ("The study run in 2023 found savings of 42 percent across 77 homes in Norway", False),
         ("Heat pumps always pay for themselves within two years", False),
         ("24 percent", False),  # too short to prove anything
@@ -188,3 +190,40 @@ async def test_local_model_that_only_thinks_is_asked_again_with_a_schema():
 
     llm.free_model, llm.decide = Thinker(), decide
     assert [t async for t in llm.write("", "", {})] == ["The answer [1]."]
+
+
+@pytest.mark.parametrize("negated", ["do not", "don't", "don’t", "never"])
+def test_a_quote_may_not_drop_a_negation(negated):
+    source = f"Tests show that heat pumps {negated} save money in very cold and windy places today."
+    assert quote_in_text(source, source)
+    assert not quote_in_text(
+        "Tests show that heat pumps do save money in very cold and windy places today", source
+    )
+    assert not quote_in_text(
+        "Tests show that heat pumps save money in very cold and windy places today", source
+    )
+
+
+def test_languages_without_spaces(tmp_path):
+    assert quote_in_text("東京は日本の首都です", "ご存知の通り、東京は日本の首都です。")
+    assert not quote_in_text("京都は日本の首都です", "ご存知の通り、東京は日本の首都です。")
+    assert (
+        Library(tmp_path / "l.db").add("a.txt", ("東京は日本の首都です。" * 200).encode())["parts"]
+        > 3
+    )
+
+
+def test_long_pages_are_cut_to_the_relevant_parts():
+    filler = [f"Paragraph {n} is about the weather and other small talk. " * 9 for n in range(30)]
+    answer = "The measured savings on electricity were 24 percent over the winter. " * 6
+    page = "\n".join(["An introduction to the page. " * 15, *filler, answer, *filler])
+    short = relevant_parts(page, "How large were the savings on electricity?", 3000)
+    assert len(short) < 3200 and short.startswith("An introduction") and "24 percent" in short
+    assert "left out here" in short
+    assert relevant_parts("Short page", "Anything?", 3000) == "Short page"
+
+
+def test_the_same_file_is_added_once(tmp_path):
+    library = Library(tmp_path / "l.db")
+    first = library.add("a.txt", b"Some useful words here")
+    assert library.add("b.txt", b"Some useful words here") == first and len(library.all()) == 1

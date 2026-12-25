@@ -31,7 +31,8 @@ simple rules stand in for the model, so reports are only copied sentences. For r
 | `ollama` | `ollama serve` running and `ollama pull qwen3:4b` | `qwen3:4b` |
 
 Set `LLM_MODEL` to use another model, and `RESEARCH_MODEL` to give the researchers a cheaper one from
-the same provider: they use most of the tokens. `MAX_QUESTIONS`, `MAX_ROUNDS` and `MAX_STEPS` limit cost.
+the same provider: they use most of the tokens. `MAX_QUESTIONS`, `MAX_ROUNDS` and `MAX_STEPS` limit cost,
+and a run pauses when it reaches `MAX_TOKENS`.
 Claude Opus 5.6 requires 30-day data retention; if your organization has zero data retention, use
 `claude-opus-5-5`. If Claude's safety system declines a request, the API retries it on a fallback
 model.
@@ -98,8 +99,8 @@ graph TD
 
 Plain code, not a model, does these checks (`verify.py`):
 
-- Each finding needs a quote that really appears in the page the agent read. Others are thrown out,
-  and shown struck through.
+- Each finding needs a quote that really appears in the page the agent read. It may skip a few words, but
+  never a "not", and it may not swap words. Others are thrown out, and shown struck through.
 - Every figure in a cited statement must appear in the quotes it cites, or in your question.
 - Each citation must point to a real source. A draft with problems goes back once. Anything still
   wrong is removed or shown as a warning.

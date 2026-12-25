@@ -154,3 +154,18 @@ def test_follow_up_answers_and_follow_up_research(open_client):
         assert "Do heat pumps save money?" in plan[0]["question"]
         assert any(e["type"] == "memories" for e in events)
         assert client.post(f"/api/runs/{child['id']}/ask", json=question).status_code == 409
+
+
+def test_token_limit_pauses_the_run_and_can_be_continued(open_client, deps, monkeypatch):
+    from research_team import runs
+
+    spent = iter([0, 0, 0, 0, 0, 0, 5000, 5000])
+    monkeypatch.setattr(runs, "total_tokens", lambda _: next(spent, 0))
+    deps.settings.max_tokens = 1000
+    with open_client() as client:
+        question = {"question": "Do heat pumps save money?", "auto_approve": True}
+        run = client.post("/api/runs", json=question).json()
+        assert "5,000 tokens" in follow(client, run["id"], "failed")[-1]["error"]
+        assert client.post(f"/api/runs/{run['id']}/resume").status_code == 202
+        events = follow(client, run["id"], "done")
+        assert sum(e["type"] == "report" for e in events) == 1
