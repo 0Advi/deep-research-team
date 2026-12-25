@@ -132,3 +132,30 @@ async def test_the_number_of_pages_is_limited(deps, found):
     deps.settings.min_pages = 99
     _, read, _, _ = await research(deps, web, opens=[*web][:7])
     assert len(read) == min(found, 7)  # more than there is room for, so no others are added
+
+
+async def test_the_web_is_searched_if_the_model_looked_only_elsewhere(deps):
+    asked = []
+
+    async def act(messages, tools, data):
+        done = any(isinstance(m, AIMessage) for m in messages)
+        call = {"name": "search_academic_papers", "args": {"query": "savings"}, "id": "1"}
+        return AIMessage("", tool_calls=[] if done else [call])
+
+    async def papers(query):
+        return []
+
+    async def search(query, _key):
+        asked.append(query)
+        return [{"url": BEST, "title": "Heat pumps", "text": SNIPPET}]
+
+    async def fetch(url):
+        return WEB[url]
+
+    deps.llm.act, deps.papers, deps.search, deps.fetch = act, papers, search, fetch
+    graph, start = researcher.build_researcher(), {"overall_question": "", "task": TASK}
+    state = await graph.ainvoke(start, context=deps)
+    assert asked == [TASK["question"]] and not state["evidence"][BEST]["preview"]
+    asked.clear()
+    state = await graph.ainvoke(start | {"look": {"web": False}}, context=deps)
+    assert not asked and not state.get("evidence")

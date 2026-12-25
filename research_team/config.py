@@ -1,17 +1,14 @@
 """Settings, read from the environment or a .env file."""
 
+import json
 from pathlib import Path
 from typing import Literal
 
 from dotenv import load_dotenv
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-DEFAULT_MODELS = {
-    "demo": "rules",
-    "anthropic": "claude-opus-5-6",
-    "openai": "gpt-6.2-sol",
-    "ollama": "qwen3:4b",
-}
+LOCAL_MODEL = "qwen3:4b"  # what this app was tuned with
+CATALOG = json.loads((Path(__file__).parent / "catalog.json").read_text())  # see models.py
 
 
 class Settings(BaseSettings):
@@ -55,7 +52,8 @@ class Settings(BaseSettings):
 
     @property
     def model(self) -> str:
-        return self.llm_model or DEFAULT_MODELS.get(self.llm_provider, "")
+        known = {p["id"]: p.get("models") or [LOCAL_MODEL] for p in CATALOG["providers"]}
+        return self.llm_model or known.get(self.llm_provider, [""])[0]
 
 
 def load_settings() -> Settings:

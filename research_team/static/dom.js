@@ -105,17 +105,27 @@ export function setText(node, text) {
   if (node.textContent !== text) node.textContent = text;
 }
 
+/** Where an error of this button can be seen. A panel that was drawn again shows other nodes than those
+ *  that its buttons know, so then it is the nearest one. */
+function visible(error, button) {
+  for (let box = button.parentElement; box && !error.isConnected; box = box.parentElement) {
+    const found = box.querySelector("[role=alert]");
+    if (found) return found;
+  }
+  return error;
+}
+
 /** Run a button's task. Presses during the task are ignored. An error lands in `error`, and the button
  *  shows for a moment that it was this one.
  *  The button is not `disabled`, because that would take the keyboard focus away from it. */
 export async function act(button, error, task) {
   if (button.ariaDisabled === "true") return;
   button.ariaDisabled = "true";
-  setText(error, "");
+  setText(visible(error, button), "");
   try {
     await task();
   } catch (problem) {
-    setText(error, problem.message);
+    setText(visible(error, button), problem.message);
     button.classList.add("failed");
     setTimeout(() => button.classList.remove("failed"), 4000);
   } finally {

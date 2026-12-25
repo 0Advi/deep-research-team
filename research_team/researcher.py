@@ -364,8 +364,12 @@ async def open_pages(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
     deps, task, known = runtime.context, state["task"], state.get("evidence", {})
     web = {url: item for url, item in known.items() if not url.startswith("doc://")}
     read = [url for url, item in web.items() if not is_preview(item)]
-    others = [url for url in web if url not in read][:MOST_TRIED]
-    if len(read) >= deps.settings.min_pages or not others:
+    if len(read) >= deps.settings.min_pages:
+        return {}
+    found = await search_unasked(state, deps)
+    state = state | {"evidence": known | found}
+    others = [url for url in [*web, *found] if url not in read][: MOST_TRIED + len(found)]
+    if not others:
         return {}
 
     async def attempt(url: str) -> Evidence | None:
@@ -392,7 +396,18 @@ async def open_pages(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
         if not any(same_publisher(url, other) for other in have):
             best[url] = opened[url]
             progress(task, "reading", opened[url]["title"])
-    return {"evidence": best}
+    return {"evidence": found | best}
+
+
+async def search_unasked(state: ResearcherState, deps: Deps) -> dict:
+    """What the web says to the question as it is, if the model never searched there. With few
+    steps, a small one may look only for papers, or only in the user's documents."""
+    asked = {call["name"] for m in state["messages"] for call in getattr(m, "tool_calls", [])}
+    open_ = {tool.name for tool in allowed(state.get("look", {}))}
+    if "web_search" in asked or "web_search" not in open_ or deps.hurry:
+        return {}
+    call = {"name": "web_search", "args": {"query": state["task"]["question"]}}
+    return (await run_tool(call, state, deps))[1]
 
 
 def pick_evidence(evidence: dict, budget: int) -> dict[str, dict]:

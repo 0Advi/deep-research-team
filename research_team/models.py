@@ -23,13 +23,12 @@ from urllib.parse import urlsplit
 import httpx
 import ollama
 
-from .config import Settings
+from .config import CATALOG, Settings
 from .errors import ModelSetupError
 from .llm import LLM, Model, build_llm
 from .researcher import Deps
 
 log = logging.getLogger(__name__)
-CATALOG = json.loads((Path(__file__).parent / "catalog.json").read_text())
 LOCAL, OWN = (
     "ollama",
     "own",
