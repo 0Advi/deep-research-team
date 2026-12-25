@@ -142,14 +142,11 @@ def citation_problems(draft: str, source_count: int) -> list[str]:
     if not cited - set(unknown):
         problems.append("The report cites no sources")
     body = re.split(r"(?mi)^#+\s*open questions.*$", draft)[0]
-    uncited = [
-        p
-        for p in re.split(r"\n\s*\n", body)
-        if len(p) > 200 and not p.lstrip().startswith("#") and not CITATION.search(p)
-    ]
-    if uncited:
-        noun = "paragraph has" if len(uncited) == 1 else "paragraphs have"
-        problems.append(f"{len(uncited)} {noun} no citation")
+    body = re.sub(r"(?m)^#+\s.*$", "\n", body)  # a paragraph may directly follow its heading
+    for paragraph in re.split(r"\n\s*\n", body):
+        if len(paragraph) > 200 and not CITATION.search(paragraph):
+            start = " ".join(paragraph.split()[:6])[:60]
+            problems.append(f'The paragraph that starts with "{start}" has no citation')
     return problems
 
 

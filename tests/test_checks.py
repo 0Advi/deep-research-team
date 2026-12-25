@@ -47,7 +47,10 @@ def test_citations():
     assert citation_problems("Fine [1, 2].", 2) == []
     assert citation_problems("Bad [3] and [1].", 2) == ["These citations point to no source: [3]"]
     assert citation_problems("None.", 2) == ["The report cites no sources"]
-    assert citation_problems(f"Ok [1].\n\n{'word ' * 60}", 2) == ["1 paragraph has no citation"]
+    long, named = "word " * 60, 'The paragraph that starts with "word word word word word word" has'
+    for draft in (f"Ok [1].\n\n{long}", f"## Short answer  \n{long}\n\n## More\nOk [1]."):
+        assert citation_problems(draft, 2) == [f"{named} no citation"]
+    assert citation_problems(f"Ok [1].\n\n## Open questions\n{long}", 2) == []
     assert strip_unknown_citations("A [1, 9] b [9].", 2) == "A [1] b."
 
 
