@@ -140,6 +140,7 @@ export const parts = (run) => [...headings(run),
   run.sources.length > 0 && { id: "sources", text: "Sources" },
   run.sources.length > 0 && { id: "follow", text: "Ask about this report" },
   reusable(run) && { id: "version", text: "Make a new version" },
+  run.status === "done" && { id: "again", text: "Look again" },
   { id: "work", text: "How it was researched" }].filter(Boolean);
 
 /** Links to them. */

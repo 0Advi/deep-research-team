@@ -349,6 +349,11 @@ thead { border-bottom: 2px solid var(--edge); }
 .note-card mark { background: linear-gradient(var(--marker), var(--marker)) no-repeat 0 0 / 100% 100%; animation: draw .45s ease-out; }
 @keyframes draw { from { background-size: 0 100%; } }
 
+.changed { margin-bottom: 1.5rem; padding: 1rem 1.15rem 1.1rem; border-radius: 10px; background: var(--tint); }
+#report .changed h2 { font-size: 1.1875rem; margin-bottom: .5rem; }
+.changed .bullets { display: grid; gap: .3rem; padding: .35rem 0 .35rem .15rem; }
+#again > * + * { margin-top: .75rem; }
+#again > h2 { margin-bottom: 0; }
 .warnings, .doubts { margin-bottom: 1.5rem; background: var(--red-tint); }
 .warnings { display: flex; gap: .75rem; color: var(--red); font-weight: 500; }
 .warnings .icon { margin-top: .1em; }

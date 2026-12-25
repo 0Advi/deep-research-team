@@ -7,7 +7,7 @@ import { number, plural } from "../format.js";
 import { kept, laneState, thrownOut, waitsFor } from "./state.js";
 
 /** What the first unfinished stage is doing, by the status of the run. */
-const NOW = { running: "live", waiting: "yours", stopped: "paused", failed: "failed", done: "done" };
+const NOW = { running: "live", queued: "todo", waiting: "yours", stopped: "paused", failed: "failed", done: "done" };
 
 /** Returns [{ id, kind, name, state, note, to, ... }]. `state` is "todo", "live", "yours" (waiting for
  *  the reader), "paused", "failed" or "done". `to` is the part of the page that shows the stage, if that
@@ -149,6 +149,7 @@ function outcome(run, draft) {
 /** The run in a few words, for the status line and the tab's title. */
 export function headline(run) {
   if (run.status === "stopped") return "Stopped";
+  if (run.status === "queued") return "In line";
   if (run.status === "failed") return "Stopped by a problem";
   if (run.status === "done") return "Report ready";
   if (run.status === "waiting") return `Your turn: ${waitsFor(run) === "plan" ? "check the plan" : "choose the evidence"}`;

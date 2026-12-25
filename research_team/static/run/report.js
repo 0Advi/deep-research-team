@@ -5,6 +5,7 @@ import { act, el } from "../dom.js";
 import { plural, when } from "../format.js";
 import { icon, sign } from "../icons.js";
 import { start } from "../runs.js";
+import { changed } from "./again.js";
 import { disputes } from "./disputes.js";
 import { note, origin, sourceList } from "./evidence.js";
 import { blocks, write } from "./markdown.js";
@@ -106,6 +107,7 @@ export function report(run, view) {
       prose(run, view, "text", run.report, { doubts: run.doubts }));
     return [
       run.options.depth === "quick" && quickly(run),
+      changed(run),
       run.warnings.length > 0 && el("div", { class: "warnings" }, icon("alert"),
         el("p", {}, `Read with care. ${run.warnings.join(". ")}.`)),
       doubtList(run, "text", run.doubts, rows),

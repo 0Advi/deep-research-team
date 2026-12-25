@@ -6,6 +6,7 @@ import { duration, number, plural, shorten, when } from "./format.js";
 import { icon, sign } from "./icons.js";
 import { heard, listen } from "./live.js";
 import { exchange, glide } from "./motion.js";
+import { nextLook } from "./run/again.js";
 import { blocks } from "./run/markdown.js";
 import { headline, stages } from "./run/stages.js";
 import { worked } from "./run/state.js";
@@ -21,6 +22,7 @@ const STATUS = {
   plan: ["Plan ready to check", "you", "yours", "Nobody starts before you have looked at it."],
   evidence: ["Evidence ready to choose from", "you", "yours", "The report is written from what you keep."],
   running: ["Working", "round", "live"],
+  queued: ["In line", "rest", "todo", "Begins when the research before it is done."],
   stopped: ["Stopped", "rest", "paused", "Everything found so far is kept, and you can continue."],
   failed: ["Stopped by a problem", "rest", "failed", "Everything found so far is kept, and you can continue."],
   done: ["Report ready", "tick", "done"],
@@ -33,7 +35,7 @@ const GROUPS = {
   done: ["Reports", "No report is ready yet."],
   stopped: ["Stopped", "Nothing is stopped."],
 };
-const groupOf = ({ status }) => (status === "failed" ? "stopped" : status);
+const groupOf = ({ status }) => ({ failed: "stopped", queued: "running" }[status] ?? status);
 
 let group = "all";
 
@@ -43,7 +45,7 @@ export function arrange(list, words = "", chosen = "all") {
   const wanted = words.toLowerCase().split(/\s+/).filter(Boolean);
   const found = list.filter(({ question }) => wanted.every((word) => question.toLowerCase().includes(word)));
   const inGroup = (all, name) => all.filter((run) => name === "all" || groupOf(run) === name);
-  const urgent = ({ status }) => (status === "waiting" ? 0 : status === "running" ? 1 : 2);
+  const urgent = ({ status, place }) => (status === "waiting" ? 0 : status === "running" ? 1 : status === "queued" ? 2 + place / 1000 : 3);
   return {
     wanted,
     shown: inGroup(found, chosen)
@@ -112,7 +114,7 @@ function body(run, means) {
   const report = reports.get(run.id);
   return [
     el("p", { class: "short", dir: "auto", "data-key": report ? "answer" : "short" }, means ?? report?.short),
-    report?.sources > 0 && el("p", { class: "facts", "data-key": "facts" }, plural(report.sources, "source"),
+    report?.sources > 0 && el("p", { class: "facts", "data-key": "facts" }, nextLook(run) || plural(report.sources, "source"),
       report.doubts > 0 && el("span", { class: "objection" }, `${number(report.doubts)} to double-check`)),
   ];
 }
@@ -120,7 +122,8 @@ function body(run, means) {
 /* ---------- The list ---------- */
 
 function entry(run, i) {
-  const [text, kind, shape, means] = STATUS[runs.stateOf(run)] ?? [run.status, "rest", "todo"];
+  const [words, kind, shape, means] = STATUS[runs.stateOf(run)] ?? [run.status, "rest", "todo"];
+  const text = run.status === "queued" ? runs.inLine(run) : words;
   const paper = i < PAPERS, news = run.status === "running" && paper && heard(run.id);
   const now = news && stages(news).find(({ state }) => state === "live");
   const asked = Date.parse(run.created);

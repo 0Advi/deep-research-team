@@ -47,6 +47,8 @@ export function blank({ id, question, model, created, status, branch_of }) {
     offline: false, // the stream is gone for the moment
     cut: false, // the server went down in the middle of the work
     hurried: false, // the reader wants the report now, from what is there
+    again: null, // the run whose question this one looks at again
+    changes: null, // { since, new, gone, same, answer }: what is different from its report
     checkedAgain: null, // { sources, at }: how the pages behind the quotes were found when they were opened again
     asking: null, // { question, since }: the follow-up question that is being answered
   };
@@ -65,6 +67,9 @@ export const reducers = {
       if (!lane.findings && lane.steps.length) lane.steps.push({ stage: "restarted", detail: "", at });
     }
   },
+  changes(run, event) {
+    run.changes = event;
+  },
   hurry(run) {
     run.hurried = true;
   },
@@ -75,8 +80,9 @@ export const reducers = {
     run.earlier.push(before);
     run.model = model;
   },
-  options(run, { choose_evidence, settle_disagreements, follows, depth, look }) {
+  options(run, { choose_evidence, settle_disagreements, follows, depth, look, again }) {
     run.options = { choose_evidence, settle_disagreements, follows, depth: depth || "normal", look: look ?? {} };
+    run.again = again || null;
   },
   branch(run, { reused, added, rejected }) {
     run.branch = { reused, added };

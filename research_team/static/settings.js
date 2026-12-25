@@ -1,6 +1,6 @@
 /** The settings panel: theme, notifications, the model in use, signing out. */
 
-import { signOut } from "./api.js";
+import { api, signOut } from "./api.js";
 import { $, act, setText } from "./dom.js";
 import * as models from "./models.js";
 import { cross } from "./motion.js";
@@ -39,6 +39,13 @@ export function startSettings() {
     drawNotify();
   };
   drawNotify();
+
+  api("settings").then(({ awake, can_stay_awake: possible }) => {
+    $("awake-box").hidden = !possible;
+    $("awake").checked = awake;
+  }).catch(() => {}); // then the choice stays hidden
+  $("awake").onchange = () => act($("awake"), $("settings-error"), () =>
+    api("settings", { method: "PUT", json: { awake: $("awake").checked } }));
 
   $("sign-out").onclick = () => act($("sign-out"), $("settings-error"), signOut);
 }

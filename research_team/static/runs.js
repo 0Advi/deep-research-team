@@ -15,13 +15,16 @@ export const find = (id) => runs.find((run) => run.id === id);
 /** What a run waits for, "plan" or "evidence", or else its status. */
 export const stateOf = (run) => run.waits_for ?? run.status;
 
+/** Which place a run has that waits for others: "In line, next" or "In line, third". */
+export const inLine = (run) => `In line${run?.place ? `, ${["next", "second", "third"][run.place - 1] ?? `${run.place}th`}` : ""}`;
+
 /** Call `watcher(news)` after every change. `news` holds the runs whose state is new. */
 export const watch = (watcher) => watchers.add(watcher);
 
 function changed(news = []) {
   for (const watcher of watchers) watcher(news);
   clearTimeout(timer);
-  if (runs.some((run) => run.status === "running" && run.id !== streaming)) {
+  if (runs.some((run) => ["running", "queued"].includes(run.status) && run.id !== streaming)) {
     timer = setTimeout(() => refresh().catch(() => changed()), POLL);
   }
 }

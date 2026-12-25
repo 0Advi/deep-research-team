@@ -150,7 +150,7 @@ function going(run, { id, kind, name, note, state, round, lanes, finished } = {}
 }
 
 export function work(run) {
-  if (waitsFor(run) === "plan") return null;
+  if (waitsFor(run) === "plan" || (run.status === "queued" && !run.rounds.length)) return null;
   const list = stages(run).filter((stage) => stage.state !== "todo" && PARTS[stage.kind]);
   const last = list.at(-1);
   return [

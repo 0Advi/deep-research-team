@@ -12,6 +12,7 @@ import { onScreen } from "../notify.js";
 import * as runs from "../runs.js";
 import { inWords } from "../scope.js";
 import { actions } from "./actions.js";
+import { again } from "./again.js";
 import { choose } from "./choose.js";
 import { follow } from "./follow.js";
 import { plan } from "./plan.js";
@@ -29,7 +30,7 @@ import { work } from "./work.js";
  *  and add it here. It is called after every event. Only the differences reach the page, so whatever
  *  the reader has open, typed or selected stays. A node that a panel keeps between calls and looks
  *  after itself, such as a form, needs a `data-key` that no other node ever has. */
-const PANELS = { notice, plan, choose, report, follow, version, work };
+const PANELS = { notice, plan, choose, report, follow, version, again, work };
 
 const RESTING = new Set(["done", "failed", "stopped"]);
 const QUIET = 400; // ms without a message, after which the past has been told and news begins
@@ -134,7 +135,7 @@ function connect(listed) {
       try {
         await runs.refresh();
       } catch {
-        return again(mine);
+        return reach(mine);
       }
       if (run !== mine) return;
       reducers.status(mine, { status: runs.find(mine.id)?.status ?? "stopped" });
@@ -146,7 +147,7 @@ function connect(listed) {
   source.onerror = () => {
     mine.offline = true;
     draw();
-    if (source.readyState === EventSource.CLOSED) again(mine);
+    if (source.readyState === EventSource.CLOSED) reach(mine);
   };
 }
 
@@ -173,13 +174,13 @@ function reconnect() {
 
 /** The server refused the stream. The session may be over, the run may be gone, or the server may
  *  have trouble. Asking for the list tells which, and signs out if it is the first. */
-function again(mine) {
+function reach(mine) {
   clearTimeout(retry);
   retry = setTimeout(async () => {
     try {
       await runs.refresh();
     } catch {
-      return again(mine);
+      return reach(mine);
     }
     if (run === mine && runs.find(mine.id)) reconnect();
   }, 2000);
@@ -312,8 +313,8 @@ function byline() {
   const how = names.length === 1 && names[0] === "demo mode" ? "in demo mode" : `with ${names.join(", then ")}`;
   const date = when(run.created);
   const asked = `Asked ${/day at /.test(date) ? date[0].toLowerCase() + date.slice(1) : `on ${date}`}, ${how}. `;
-  const earlier = run.from ?? run.options.follows;
-  const relation = earlier && [run.from ? "A new version of " : "Follows up on ",
+  const earlier = run.from ?? run.again ?? run.options.follows;
+  const relation = earlier && [run.from ? "A new version of " : run.again ? "Looks again at " : "Follows up on ",
     runs.find(earlier) ? el("a", { href: `#${earlier}` }, "earlier research") : "earlier research", ". "];
   const facts = run.status === "done" && [
     run.sources.length > 0 && plural(run.sources.length, "source"),
@@ -343,8 +344,23 @@ function rail() {
   patch($("thread"), thread(run, list));
 }
 
+/** Why the run waits for others, and the way past them. */
+function waits() {
+  const error = el("p", { class: "error", role: "alert" });
+  const press = (name, label, path, props) => el("button", { type: "button", ...props,
+    onclick: ({ currentTarget }) => act(currentTarget, error, () => post(`runs/${run.id}/${path}`)) }, icon(name), label);
+  return el("div", { class: "notice", "data-key": "queued" },
+    sign("rest", "todo"),
+    el("h2", {}, `${runs.inLine(runs.find(run.id))}`),
+    el("p", {}, "The model on this computer does one research at a time, because two would slow each other down. "
+      + "This one begins on its own when those before it are done, or wait for you."),
+    el("div", { class: "actions" }, press("go", "Begin now", "start"), press("cross", "Take it out of the line", "stop", { class: "quiet" })),
+    error);
+}
+
 /** Why the run rests, and the way to go on. */
 function notice() {
+  if (run.status === "queued") return waits();
   if (run.status !== "stopped" && run.status !== "failed") return null;
   const error = el("p", { class: "error", role: "alert" });
   const failed = run.status === "failed";
