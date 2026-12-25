@@ -10,6 +10,7 @@ import logging
 import time
 import uuid
 from collections.abc import AsyncIterator
+from contextlib import aclosing
 from datetime import UTC, datetime
 
 import aiosqlite
@@ -17,7 +18,7 @@ from langchain_core.callbacks import UsageMetadataCallbackHandler, get_usage_met
 from langgraph.types import Command
 
 from . import prompts
-from .errors import ModelOutputError, explain
+from .errors import ModelOutputError, TokenLimitError, explain
 from .graph import MEMORY
 from .researcher import Deps
 from .verify import cited_statements, strip_unknown_citations, unsupported_numbers, usable
@@ -29,6 +30,10 @@ END_STATES = {"done", "failed", "stopped"}
 
 class Conflict(Exception):
     """The run is not in a state that allows this action."""
+
+
+def total_tokens(usage: UsageMetadataCallbackHandler) -> int:
+    return sum(u["total_tokens"] for u in list(usage.usage_metadata.values()))
 
 
 class RunManager:
@@ -226,16 +231,23 @@ class RunManager:
                 subgraphs=True,
             )
             status = "done"
-            async for namespace, mode, data in stream:
-                if mode == "custom":
-                    await self._publish(run_id, data)
-                elif not namespace and "__interrupt__" in data:
-                    pause = data["__interrupt__"][0].value
-                    if "failed" in pause:
-                        status, extra = "failed", {"error": pause["failed"]}
-                    else:
-                        status = "waiting"
-                        await self._publish(run_id, {"type": "approval", **pause})
+            limit = self.deps.settings.max_tokens
+            async with aclosing(stream):
+                async for namespace, mode, data in stream:
+                    if mode == "custom":
+                        await self._publish(run_id, data)
+                    elif not namespace and "__interrupt__" in data:
+                        pause = data["__interrupt__"][0].value
+                        if "failed" in pause:
+                            status, extra = "failed", {"error": pause["failed"]}
+                        else:
+                            status = "waiting"
+                            await self._publish(run_id, {"type": "approval", **pause})
+                    elif limit and total_tokens(usage) >= limit and "remember" not in data:
+                        raise TokenLimitError(
+                            f"Paused after {total_tokens(usage):,} tokens, the limit you set in "
+                            "MAX_TOKENS. Continue to allow as many again."
+                        )
         except asyncio.CancelledError:
             status = "stopped"
         except Exception as error:

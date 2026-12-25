@@ -15,6 +15,10 @@ class ModelRefusedError(Exception):
     """The provider's safety system declined. Trying again won't help."""
 
 
+class TokenLimitError(Exception):
+    """The run used all the tokens it was allowed."""
+
+
 CONNECTION_ERRORS = ("ConnectError", "ConnectionError", "APIConnectionError", "APITimeoutError")
 
 
@@ -36,7 +40,7 @@ RETRY = RetryPolicy(max_attempts=3, retry_on=is_transient)
 def explain(error: Exception) -> str:
     """Turn an error into something the user can act on."""
     status, text = getattr(error, "status_code", None), str(error)
-    if isinstance(error, (ModelOutputError, ModelRefusedError)):
+    if isinstance(error, (ModelOutputError, ModelRefusedError, TokenLimitError)):
         return text
     if status in (401, 403) or "api_key" in text.lower() or "authentication" in text.lower():
         return (

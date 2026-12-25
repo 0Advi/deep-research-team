@@ -4,37 +4,55 @@ import re
 from difflib import SequenceMatcher
 
 CITATION = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
-MATCH_THRESHOLD = 0.85
+MAX_SKIPPED = 0.15  # share of a quote's length that may be left out of the source's wording
+NEGATIONS = {"not", "no", "never", "without", "nor", "none", "neither", "hardly", "rarely"}
+# Chinese and Japanese put no spaces between words, so each character counts as one.
+UNSPACED = "\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff"
+WORD = re.compile(rf"[{UNSPACED}]|[^\W{UNSPACED}]+")
 
 
 def words(text: str) -> list[str]:
-    return re.findall(r"\w+", text.lower())
+    text = text.lower().replace("’", "'").replace("cannot", "can not")
+    return WORD.findall(re.sub(r"n't\b", " not", text))
+
+
+def same_word(a: str, b: str) -> bool:
+    """True for equal words and for small typos in long ones, never for numbers."""
+    if a == b:
+        return True
+    if len(a) < 6 or a[0] != b[0] or any(c.isdigit() for c in a + b):
+        return False
+    return SequenceMatcher(None, a, b, autojunk=False).ratio() >= 0.8
+
+
+def follows(q: list[str], t: list[str], start: int, spare: int) -> bool:
+    """True if q's words appear in t in order from `start`, skipping at most `spare` words of t."""
+    at = start
+    for word in q:
+        while at < len(t) and not same_word(word, t[at]):
+            if spare == 0 or t[at] in NEGATIONS:
+                return False
+            spare, at = spare - 1, at + 1
+        if at == len(t):
+            return False
+        at += 1
+    return True
 
 
 def quote_in_text(quote: str, text: str) -> bool:
-    """True if the quote appears in the text, allowing for small copying slips.
+    """True if the text really says this, allowing for small copying slips.
 
-    Compares words only, so punctuation and spacing don't matter. The fuzzy path needs one
-    window of the text, about as long as the quote, to share 85% of its words in order.
-    Numbers must match exactly: a changed figure is the slip that matters most.
+    Compares words only, so punctuation and spacing don't matter. A quote may leave out a few of
+    the source's words, but never a "not", and it may not add or swap words: one changed word can
+    turn a sentence around.
     """
     q, t = words(quote), words(text)
     if len(q) < 4:
         return False
     if f" {' '.join(q)} " in f" {' '.join(t)} ":
         return True
-    q_set, size = set(q), len(q)
-    numbers = {w for w in q if any(c.isdigit() for c in w)}
-    for start in range(max(1, len(t) - size + 1)):
-        window = t[start : start + size]
-        if len(q_set.intersection(window)) < MATCH_THRESHOLD * len(q_set):
-            continue
-        if not numbers.issubset(window):
-            continue
-        blocks = SequenceMatcher(None, q, window, autojunk=False).get_matching_blocks()
-        if sum(b.size for b in blocks) >= MATCH_THRESHOLD * size:
-            return True
-    return False
+    spare = int(len(q) * MAX_SKIPPED)
+    return any(same_word(q[0], w) and follows(q, t, n, spare) for n, w in enumerate(t))
 
 
 def tidy_findings(findings: list[dict], limit: int) -> list[dict]:
