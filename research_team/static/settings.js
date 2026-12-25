@@ -1,0 +1,42 @@
+/** The settings panel: theme, notifications, the model in use, signing out. */
+
+import { signOut } from "./api.js";
+import { $, act, setText } from "./dom.js";
+import * as notify from "./notify.js";
+
+const NOTIFY_NOTES = {
+  off: "For when you are in another tab or program.",
+  on: "You will hear when a plan or a report is ready.",
+  blocked: "Your browser blocks them for this page. You can allow them in its settings for this site.",
+  missing: "This browser can’t show them. The tab’s title and icon still change.",
+};
+
+function drawNotify() {
+  const state = notify.state();
+  $("notify").checked = state === "on";
+  $("notify").disabled = state === "blocked" || state === "missing";
+  setText($("notify-note"), NOTIFY_NOTES[state]);
+}
+
+export function startSettings(info) {
+  setText($("model"), info.provider === "demo" ? "Demo mode, no AI model"
+    : info.model + (info.research_model ? `, with ${info.research_model} for the researchers` : ""));
+
+  const theme = localStorage.getItem("theme") ?? "";
+  for (const choice of document.querySelectorAll("[name=theme]")) {
+    choice.checked = choice.value === theme;
+    choice.onchange = () => {
+      if (choice.value) localStorage.setItem("theme", choice.value);
+      else localStorage.removeItem("theme");
+      document.documentElement.dataset.theme = choice.value;
+    };
+  }
+
+  $("notify").onchange = async () => {
+    await notify.turn($("notify").checked);
+    drawNotify();
+  };
+  drawNotify();
+
+  $("sign-out").onclick = () => act($("sign-out"), $("settings-error"), signOut);
+}

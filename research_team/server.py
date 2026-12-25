@@ -29,7 +29,23 @@ from .runs import END_STATES, Conflict, RunManager
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
 MAX_UPLOAD = 20_000_000
+# The page may only load the app's own files. Reports quote the open web, so if a script ever got
+# into one, the browser would refuse to run it.
+PAGE_POLICY = (
+    "default-src 'self'; img-src 'self' data:; object-src 'none'; "
+    "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+)
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=1000)]
+
+
+class CheckedFiles(StaticFiles):
+    """Files that a browser may keep but has to ask about before it uses them again. Otherwise an
+    update could mix old modules with new ones."""
+
+    def file_response(self, *args, **kwargs) -> Response:
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
 
 
 class Password(BaseModel):
@@ -239,7 +255,8 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
 
     @app.get("/")
     async def page():
-        return FileResponse(STATIC / "index.html")
+        headers = {"Cache-Control": "no-cache", "Content-Security-Policy": PAGE_POLICY}
+        return FileResponse(STATIC / "index.html", headers=headers)
 
-    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    app.mount("/static", CheckedFiles(directory=STATIC), name="static")
     return app

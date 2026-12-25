@@ -133,7 +133,8 @@ reviewer and the fact checker judge that, and they can be wrong.
 ### Security
 
 Web pages can contain text that tries to steer an agent. Agents can only open URLs that a search
-returned, and the reader refuses private network addresses, including through redirects.
+returned, and the reader refuses private network addresses, including through redirects. The page shows
+that text as plain text, and its Content-Security-Policy blocks every script that isn't the app's own.
 
 There is one owner with one password (`auth.py`). Everything except the page and the sign-in calls needs a
 session. The password is stored as a scrypt hash, sessions last 30 days and are stored hashed, and five

@@ -1,0 +1,148 @@
+/** Building and updating the page. Strings always become text nodes, never HTML: most of them come
+ *  from the open web or from a model. */
+
+const HANDLERS = ["onclick", "onchange", "oninput", "onkeydown", "onsubmit"];
+
+export const $ = (id) => document.getElementById(id);
+
+function build(node, props, children) {
+  for (const [name, value] of Object.entries(props)) {
+    if (value == null || value === false) continue;
+    if (name.startsWith("on")) node[name] = value;
+    // Never a javascript: or data: link, whoever wrote the address.
+    else if (name === "href" && !/^(https?:\/\/|\/(?!\/)|#)/.test(value)) continue;
+    else node.setAttribute(name, value === true ? "" : value);
+  }
+  node.append(...present(children));
+  return node;
+}
+
+const present = (nodes) => nodes.flat(Infinity).filter((node) => node != null && node !== false);
+
+/** An element. Props are attributes, or handlers if they start with "on". Empty children are skipped. */
+export const el = (tag, props = {}, ...children) =>
+  build(document.createElement(tag), props, children);
+
+export const svg = (tag, props = {}, ...children) =>
+  build(document.createElementNS("http://www.w3.org/2000/svg", tag), props, children);
+
+/** Make `parent` hold exactly `nodes`, changing as little as possible.
+ *
+ *  Whatever is already there stays, so focus, selected text, scroll position, typed text and open
+ *  <details> survive an update. Siblings are matched by `data-key`, or by position without one. */
+export function patch(parent, ...nodes) {
+  const focused = document.activeElement;
+  match(parent, present(nodes).map((node) => (node instanceof Node ? node : new Text(node))));
+  if (focused?.isConnected && focused !== document.activeElement) focused.focus({ preventScroll: true });
+}
+
+function match(parent, nodes) {
+  const byKey = new Map();
+  for (const child of parent.children) {
+    if (child.dataset.key) byKey.set(child.dataset.key, child);
+  }
+  const wanted = new Set(nodes.map((node) => node.dataset?.key));
+  let at = parent.firstChild;
+  const dropGone = () => {
+    while (at?.dataset?.key && !wanted.has(at.dataset.key)) {
+      const gone = at;
+      at = at.nextSibling;
+      gone.remove();
+    }
+  };
+  for (const node of nodes) {
+    dropGone();
+    const key = node.dataset?.key;
+    let old = key ? byKey.get(key) : !at?.dataset?.key && at;
+    if (node.parentNode === parent) old = node; // a node that keeps itself up to date
+    if (!old || old.nodeName !== node.nodeName) {
+      parent.insertBefore(node, at);
+      continue;
+    }
+    if (old === at) at = at.nextSibling;
+    else parent.insertBefore(old, at);
+    if (old !== node) update(old, node);
+  }
+  while (at) {
+    const gone = at;
+    at = at.nextSibling;
+    gone.remove();
+  }
+}
+
+function update(old, fresh) {
+  if (!(old instanceof Element)) {
+    if (old.data === fresh.data) return;
+    // Appending keeps a selection that starts in this text.
+    if (fresh.data.startsWith(old.data)) old.appendData(fresh.data.slice(old.data.length));
+    else old.data = fresh.data;
+    return;
+  }
+  for (const { name, value } of [...fresh.attributes]) {
+    // Once drawn, whether <details> is open is up to the reader.
+    if (name !== "open" && old.getAttribute(name) !== value) old.setAttribute(name, value);
+  }
+  for (const { name } of [...old.attributes]) {
+    if (name !== "open" && !fresh.hasAttribute(name)) old.removeAttribute(name);
+  }
+  for (const name of HANDLERS) old[name] = fresh[name];
+  match(old, [...fresh.childNodes]);
+}
+
+/** Change text only if it is different, so that screen readers don't repeat it. */
+export function setText(node, text) {
+  if (node.textContent !== text) node.textContent = text;
+}
+
+/** Run a button's task. Presses during the task are ignored, and an error lands in `error`.
+ *  The button is not `disabled`, because that would take the keyboard focus away from it. */
+export async function act(button, error, task) {
+  if (button.ariaDisabled === "true") return;
+  button.ariaDisabled = "true";
+  setText(error, "");
+  try {
+    await task();
+  } catch (problem) {
+    setText(error, problem.message);
+  } finally {
+    button.ariaDisabled = null;
+  }
+}
+
+/** A key handler for text fields: Enter sends, Shift+Enter starts a new line. */
+export const onEnter = (send) => (event) => {
+  // While someone composes a character, as in Japanese or Chinese, Enter belongs to that.
+  if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+  event.preventDefault();
+  send();
+};
+
+/** Ask before something that can't be undone. Resolves to true or false. */
+export function confirmed({ title, text, yes, no }) {
+  const dialog = el("dialog", { "aria-labelledby": "confirm-title", "aria-describedby": "confirm-text" },
+    el("form", { method: "dialog" },
+      el("h2", { id: "confirm-title" }, title),
+      el("p", { id: "confirm-text" }, text),
+      el("div", { class: "actions" },
+        el("button", { value: "yes", class: "danger" }, yes),
+        el("button", { value: "no", autofocus: true }, no))));
+  document.body.append(dialog);
+  dialog.showModal();
+  return new Promise((resolve) => {
+    dialog.addEventListener("close", () => {
+      resolve(dialog.returnValue === "yes");
+      dialog.remove();
+    });
+  });
+}
+
+let quiet;
+/** A short message at the foot of the page, for things that happen away from where you look. With
+ *  `inView`, everyone can already see what it is about, so only screen readers get it. */
+export function say(message, inView = false) {
+  clearTimeout(quiet);
+  $("say").className = inView ? "unseen" : "";
+  patch($("say"), message);
+  quiet = setTimeout(() => patch($("say")), 8000);
+  $("say").onclick = () => patch($("say"));
+}
