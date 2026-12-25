@@ -176,17 +176,16 @@ def build_chat_model(model: Model):
     if model.provider == "anthropic":
         from langchain_anthropic import ChatAnthropic
 
-        return ChatAnthropic(
-            model=model.name,
-            **({"api_key": model.key} if model.key else {}),
-            max_tokens=32_000,
-            streaming=True,  # long replies would otherwise risk an HTTP timeout
-            thinking={"type": "adaptive"},
-            output_config={"effort": model.effort or "medium"},
+        more: dict = {"api_key": model.key} if model.key else {}
+        if not re.search(r"claude-3|-4-[0-5]\b", model.name):  # older ones can't think like this
+            more["thinking"] = {"type": "adaptive"}
+            more["output_config"] = {"effort": model.effort or "medium"}
+        if re.match(r"claude-(opus-5|sonnet-5-[56]|fable-5)", model.name):
             # If a safety classifier declines, Anthropic retries on a permitted fallback model.
-            betas=["server-side-fallback-2026-07-01"],
-            model_kwargs={"fallbacks": "default"},
-        )
+            more["betas"] = ["server-side-fallback-2026-07-01"]
+            more["model_kwargs"] = {"fallbacks": "default"}
+        # Without streaming, long replies would risk an HTTP timeout.
+        return ChatAnthropic(model=model.name, max_tokens=32_000, streaming=True, **more)
     if model.provider != "ollama":
         from langchain_openai import ChatOpenAI
 

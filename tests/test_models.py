@@ -434,3 +434,18 @@ def test_replies_with_more_around_them():
     assert shown("<th", "ink>Hm", "m.</thi", "nk>\n\n## Short", " answer") == "## Short answer"
     assert shown("", "## Sh", "ort <think> answer") == "## Short <think> answer"
     assert shown("<b", "old claim") == "<bold claim"
+
+
+def test_a_damaged_file_does_not_keep_the_app_from_starting(tmp_path):
+    (tmp_path / "models.json").write_text('{"team": "ollama:x", "keys": {"openai": "sk')
+    models = Models(Settings(_env_file=None, data_dir=tmp_path))
+    assert models.team == "demo:rules"
+    assert "sk" in (tmp_path / "models.damaged").read_text()
+
+
+def test_each_claude_gets_only_what_it_understands():
+    ask = lambda name: build_llm(Model("anthropic", name, key="k")).model  # noqa: E731
+    opus, haiku, old = map(ask, ("claude-opus-5-6", "claude-haiku-5-5", "claude-haiku-4-5"))
+    assert opus.model_kwargs == {"fallbacks": "default"} and opus.thinking["type"] == "adaptive"
+    assert not haiku.model_kwargs and haiku.thinking["type"] == "adaptive"
+    assert not old.model_kwargs and old.thinking is None

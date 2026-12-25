@@ -122,11 +122,21 @@ class Models:
     def __init__(self, settings: Settings, built: dict[str, LLM] | None = None):
         """`built` are models that are there already, by how they are written."""
         self.settings, self.path = settings, settings.data_dir / "models.json"
-        self.saved: dict = json.loads(self.path.read_text()) if self.path.exists() else {}
+        self.saved = self._load()
         self.providers = {p["id"]: Provider(**p) for p in CATALOG["providers"]}
         self.built: dict = dict(built or {})
         self.able: dict[str, list[str]] = {}  # name in Ollama -> what that model can do
         self.downloads: dict[str, Download] = {}
+
+    def _load(self) -> dict:
+        try:
+            return json.loads(self.path.read_text())
+        except FileNotFoundError:
+            return {}
+        except ValueError:  # the app has to start all the same, and nothing is thrown away
+            log.exception("%s is damaged, so the settings in .env count", self.path)
+            self.path.replace(self.path.with_suffix(".damaged"))
+            return {}
 
     # ---------- What is chosen ----------
 
