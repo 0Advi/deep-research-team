@@ -152,8 +152,10 @@ export function drawRuns({ asked = "", news = "" } = {}) {
   $("waiting").hidden = !waiting;
   setText($("waiting-count"), String(waiting));
 
-  $("find-box").hidden = list.length <= FEW;
-  $("filters").hidden = list.length <= FEW || counts.length < 3; // "All" and only one other are the same
+  const long = list.length > FEW;
+  $("research").classList.toggle("long", long);
+  $("find-box").hidden = !long;
+  $("filters").hidden = !long || counts.length < 3; // "All" and only one other are the same
   $("examples").hidden = list.length > 0;
   $("home").classList.toggle("known", list.length > 0);
   patch($("filters"), counts.map(([name, count]) => el("label", { class: "chip", "data-key": name },

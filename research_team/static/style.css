@@ -357,7 +357,7 @@ input[type="radio"] { border-radius: 50%; }
 
 #home { min-height: calc(100vh - var(--bar)); display: flex; flex-direction: column; }
 #research { flex: 1; padding: 2.25rem var(--side) 4.5rem; background: var(--page); }
-#research:has(#find-box:not([hidden])) { min-height: 100vh; } /* so that the page stays put when a search finds little */
+#research.long { min-height: 100vh; } /* so that the page stays put when a search finds little */
 #research .head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .75rem 1.5rem; margin-bottom: 1rem; }
 #research h2 { font-size: 1.625rem; }
 #find-box { position: relative; flex: 1 1 17rem; }
@@ -388,6 +388,7 @@ input[type="radio"] { border-radius: 50%; }
 .entry .sign:is(.done, .paused, .failed) .icon { stroke-width: 2.6; }
 .entry .sign:is(.paused, .failed) { border-color: transparent; background: color-mix(in srgb, var(--role) 16%, var(--sheet)); }
 .entry .sign.yours::after { animation: none; }
+.entry .sign.live { z-index: 1; pointer-events: none; } /* above the link, so that nothing else is drawn anew as it turns */
 .face { position: relative; height: 100%; display: grid; background: var(--sheet); transition: translate var(--calm) var(--ease), box-shadow var(--calm) var(--ease), background-color var(--quick), border-color var(--quick); }
 .face :is(.status, .facts, time) { color: var(--soft); line-height: 1.4; }
 .face .question {
@@ -442,7 +443,7 @@ input[type="radio"] { border-radius: 50%; }
   grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .1rem 1rem; padding: .75rem 1.1rem;
   border: solid var(--line); border-width: 0 1px 1px;
 }
-.line:nth-child(1 of .line) .face { border-top-width: 1px; border-start-start-radius: 14px; border-start-end-radius: 14px; }
+.leaf + .line .face { border-top-width: 1px; border-start-start-radius: 14px; border-start-end-radius: 14px; }
 .line:last-child .face { border-end-start-radius: 14px; border-end-end-radius: 14px; }
 .line .status { display: contents; }
 .line .sign { grid-area: 1 / 1 / span 3; }
