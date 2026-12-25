@@ -8,6 +8,7 @@ from langgraph.store.memory import InMemoryStore
 from test_api import follow, follow_until_rest
 from test_graph import Session, start
 
+from research_team.choices import LEFT_OUT
 from research_team.graph import MEMORY
 
 RUN = {"question": "Do heat pumps save money?", "auto_approve": True}
@@ -63,12 +64,10 @@ def test_only_new_questions_are_researched(open_client, asked):
         assert set(asked) - {"FactCheck"} == {NEW, "Extraction", "Review"}
         old_id = url.split("/")[-1]
         assert run["branch_of"] == old_id and run["question"] == RUN["question"]
-        assert events[0] == {
-            "type": "branch",
-            "branch_of": old_id,
-            "reused": ["1", "2"],
-            "added": ["4"],
-        }
+        first_event = events[0]
+        assert first_event["type"] == "branch" and first_event["branch_of"] == old_id
+        assert first_event["reused"] == ["1", "2"] and first_event["added"] == ["4"]
+        assert set(first_event["rejected"].values()) == {LEFT_OUT}
         assert questions(events) == [first, second, NEW]
         found = [e["id"] for e in events if e["type"] == "findings"]
         assert found == ["1", "2", "4"]
@@ -100,6 +99,7 @@ def test_the_same_evidence_can_be_written_up_again(open_client, asked):
         _, events = branch(client, url, choices={"1-1": "drop"})
         assert last(before, "review")["assessment"] == "3 of 3 questions have evidence."
         assert last(events, "review")["assessment"] == "2 of 3 questions have evidence."
+        assert sum(e["type"] == "review" for e in events) == 1  # so the old one is not shown
         _, events = branch(client, url, plan=questions(before)[:2])
         assert last(events, "review")["assessment"] == "2 of 2 questions have evidence."
 

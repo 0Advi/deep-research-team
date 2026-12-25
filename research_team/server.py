@@ -3,9 +3,11 @@
 import asyncio
 import json
 import logging
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Literal
+from urllib.parse import quote
 
 import aiosqlite
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, UploadFile
@@ -47,6 +49,14 @@ class CheckedFiles(StaticFiles):
         response = super().file_response(*args, **kwargs)
         response.headers["Cache-Control"] = "no-cache"
         return response
+
+
+def attachment(title: str) -> dict[str, str]:
+    """The header that makes a browser save a Markdown file under this title."""
+    name = " ".join(re.sub(r'[\\/:*?"<>|\x00-\x1f]', " ", title).split())[:80].strip(" .")
+    # A browser that doesn't know the second form takes the first.
+    value = f"attachment; filename=\"report.md\"; filename*=UTF-8''{quote(name or 'report')}.md"
+    return {"Content-Disposition": value}
 
 
 class Password(BaseModel):
@@ -193,7 +203,7 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
 
     @app.get("/api/runs")
     async def list_runs(manager: Runs):
-        return list(reversed(manager.runs.values()))
+        return manager.overview()
 
     @app.post("/api/runs", status_code=201)
     async def create_run(body: NewRun, manager: Runs):
@@ -258,14 +268,11 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
 
     @app.get("/api/runs/{run_id}/report.md")
     async def download(run_id: RunId, manager: Runs):
-        text = report_markdown(manager.runs[run_id]["question"], manager.events[run_id])
+        question = manager.runs[run_id]["question"]
+        text = report_markdown(question, manager.events[run_id])
         if text is None:
             raise HTTPException(404, "This run has no report yet.")
-        return Response(
-            text,
-            media_type="text/markdown",
-            headers={"Content-Disposition": 'attachment; filename="report.md"'},
-        )
+        return Response(text, media_type="text/markdown", headers=attachment(question))
 
     @app.get("/api/documents")
     def list_documents(request: Request):
