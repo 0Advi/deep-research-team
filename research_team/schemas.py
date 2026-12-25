@@ -43,7 +43,9 @@ class ExtractedFinding(BaseModel):
 
 
 class Extraction(BaseModel):
-    findings: list[ExtractedFinding]
+    # The prompt asks for 6, but a small model goes on for as long as it can. Two more leave room
+    # for repeats. A provider may ignore this, so a longer list has to stay valid.
+    findings: list[ExtractedFinding] = Field(json_schema_extra={"maxItems": 8})
 
 
 class Judgement(BaseModel):

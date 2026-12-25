@@ -11,7 +11,7 @@ from research_team.config import Settings
 from research_team.errors import ModelCutOffError
 from research_team.library import Library, relevant_parts
 from research_team.llm import ChatLLM
-from research_team.schemas import FactCheck, Review, Ruling
+from research_team.schemas import Extraction, FactCheck, Review, Ruling
 from research_team.verify import (
     citation_problems,
     cited_statements,
@@ -260,6 +260,12 @@ def test_repeated_quotes_are_dropped_and_findings_capped():
     other = finding("cheap gas it often does not", "E2")
     assert tidy_findings([long, part, other], 6) == [long, other]
     assert tidy_findings([finding(f"fact number {n}") for n in range(9)], 6)[-1]["quote"][-1] == "5"
+
+
+def test_a_list_of_findings_has_a_limit_but_a_longer_one_is_still_valid():
+    one = {"claim": "c", "quote": "q", "source": "E1", "confidence": "high"}
+    assert Extraction.model_json_schema()["properties"]["findings"]["maxItems"] == 8
+    assert len(Extraction(findings=[one] * 9).findings) == 9
 
 
 def test_quotes_that_were_given_the_same_claim_speak_for_themselves():
