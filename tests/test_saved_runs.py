@@ -48,3 +48,22 @@ def test_a_plan_can_still_be_approved(saved):
     assert run["status"] == "waiting"
     assert saved.post(f"/api/runs/{run['id']}/plan", json={"action": "approve"}).status_code == 202
     assert "report" in {e["type"] for e in follow(saved, run["id"], "done")}
+
+
+@pytest.mark.parametrize("stage", ["finished", "failed", "unwritten", "stopped", "crashed"])
+def test_a_new_version_reuses_the_old_research(saved, stage):
+    run = saved.runs[stage]
+    old = [e for e in follow_all(saved, run["id"]) if e["type"] in ("round", "findings")]
+    kept = {e["id"] for e in old if e["type"] == "findings"}
+    plan = [q["question"] for q in old[0]["questions"] if q["id"] in kept]
+    assert len(plan) == (3 if stage in ("finished", "unwritten") else 2)
+    body = {"plan": [*plan, "What does a heat pump cost?"], "choices": {"1-1": "drop"}}
+    new = saved.post(f"/api/runs/{run['id']}/branch", json=body).json()
+    events = follow(saved, new["id"], "done")
+    assert new["branch_of"] == run["id"] and events[0]["added"] == ["4"]
+    cited = {e["id"][0] for s in events[-3]["sources"] for e in s["evidence"]}
+    assert cited == {"2", "3", "4"} & {*kept, "4"}
+
+
+def follow_all(client, run_id):
+    return client.app.state.manager.events[run_id]

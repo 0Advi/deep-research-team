@@ -108,6 +108,7 @@ class ResearchState(TypedDict, total=False):
     memories: list[dict]
     feedback: str
     plan: list[Question]
+    fixed_plan: bool  # in a new version of a run, only the user adds questions
     round: int
     findings: Annotated[list[Finding], operator.add]
     prints: Annotated[dict[str, bytes], fuller]  # url -> fingerprint of its text

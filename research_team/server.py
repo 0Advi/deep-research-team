@@ -77,6 +77,14 @@ class EvidenceDecision(BaseModel):
     questions: list[Text] = Field(default=[], max_length=8)
 
 
+class NewVersion(BaseModel):
+    # Every question of the new version, or null for the same ones. Only those that the run has not
+    # researched yet get a researcher.
+    plan: list[Text] | None = Field(default=None, min_length=1, max_length=50)
+    choices: dict[str, Choice] = Field(default={}, max_length=500)
+    choose_evidence: bool = False
+
+
 def create_app(settings: Settings | None = None, deps: Deps | None = None) -> FastAPI:
     config = settings or load_settings()
     auth = Auth(config.data_dir)
@@ -211,6 +219,13 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
     async def choose_evidence(run_id: RunId, body: EvidenceDecision, manager: Runs):
         try:
             manager.choose_evidence(run_id, body.choices, body.questions)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+
+    @app.post("/api/runs/{run_id}/branch", status_code=201)
+    async def branch_run(run_id: RunId, body: NewVersion, manager: Runs):
+        try:
+            return await manager.branch(run_id, **body.model_dump())
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
 

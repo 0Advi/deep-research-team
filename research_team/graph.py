@@ -60,9 +60,13 @@ async def recall(state: ResearchState, runtime: Runtime[Deps]) -> dict:
     """Long-term memory: earlier reports that share enough words with this question."""
     wanted, scored = set(terms(state["question"])), []
     parent = state.get("follows") and await runtime.store.aget(MEMORY, state["follows"])
-    for item in await runtime.store.asearch(MEMORY, limit=500):
-        if item.key == state.get("follows"):
-            continue
+    items = await runtime.store.asearch(MEMORY, limit=500)
+    items.sort(key=lambda item: item.updated_at)
+    # Versions of one report share its question. Only the newest one counts.
+    newest = {item.value["question"]: item for item in items}
+    if parent:
+        newest.pop(parent.value["question"], None)
+    for item in newest.values():
         shared = len(wanted & set(terms(item.value["question"])))
         if shared >= 2 and shared >= len(wanted) / 3:
             scored.append((shared, item.value))
@@ -186,7 +190,8 @@ async def review(state: ResearchState, runtime: Runtime[Deps]) -> Command:
         if w["finding_id"] in ids
     }
     gaps = numbered(result["gaps"][:3], state["plan"])
-    more = bool(gaps) and round_ < deps.settings.max_rounds
+    # A new version costs no more than the user asked for, so there the gaps are only noted.
+    more = bool(gaps) and round_ < deps.settings.max_rounds and not state.get("fixed_plan")
     emit("review", round=round_, assessment=result["assessment"], rejected=rejected, gaps=gaps)
     update = {"rejected": rejected, "assessment": result["assessment"], "gaps": gaps}
     if not more:

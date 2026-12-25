@@ -1,7 +1,8 @@
 """Runs the graph in the background and keeps an event log that any browser tab can replay.
 
 LangGraph's checkpointer stores where each run is; this file stores what to show. After a
-crash, a stop or an error, `resume` continues from the last checkpoint.
+crash, a stop or an error, `resume` continues from the last checkpoint, and `branch` starts a new
+run from it.
 """
 
 import asyncio
@@ -18,6 +19,7 @@ from langchain_core.callbacks import UsageMetadataCallbackHandler, get_usage_met
 from langgraph.types import Command
 
 from . import prompts
+from .branch import carry_over, first_step, history
 from .choices import Choice, apply_choices
 from .errors import ModelOutputError, TokenLimitError, explain
 from .graph import MEMORY
@@ -32,6 +34,11 @@ PAUSES = {"approval": "the plan", "evidence": "the evidence"}  # events that ask
 
 class Conflict(Exception):
     """The run is not in a state that allows this action."""
+
+
+def noted(options: dict[str, bool]) -> list[dict]:
+    """The event that records which optional steps the user chose, if any."""
+    return [{"type": "options", **options}] if any(options.values()) else []
 
 
 def total_tokens(usage: UsageMetadataCallbackHandler) -> int:
@@ -72,6 +79,8 @@ class RunManager:
             async for run_id, body in rows:
                 if run_id in self.events:
                     self.events[run_id].append(json.loads(body))
+        for run_id, events in self.events.items():
+            self.runs[run_id]["branch_of"] = events[0].get("branch_of") if events else None
 
     async def close(self) -> None:
         await asyncio.gather(*(self._halt(run_id) for run_id in list(self.tasks)))
@@ -80,28 +89,64 @@ class RunManager:
         self, question: str, auto_approve: bool, follows: str = "", **options: bool
     ) -> dict:
         """Start a run. `options` are the optional steps that the user chose for it."""
-        run_id = uuid.uuid4().hex
+        run = self._new_run(question)
+        if follows:
+            # On its own, "What about Norway?" would mean nothing to the agents.
+            question = f"{question} (a follow-up to: {self.runs[follows]['question']})"
+        await self._add(run, noted(options))
+        graph_input = {"run_id": run["id"], "question": question, "auto_approve": auto_approve}
+        self._launch(run["id"], graph_input | {"follows": follows} | options)
+        return run
+
+    async def branch(
+        self, run_id: str, plan: list[str] | None, choices: dict[str, Choice], **options: bool
+    ) -> dict:
+        """Start a new version of a run, from the research it already has. Raises ValueError if
+        the changes would leave nothing to work with."""
+        old = self.runs[run_id]
+        notes = {e["id"]: e["note"] for e in self.events[run_id] if e["type"] == "findings"}
+        if old["status"] == "running":
+            raise Conflict("Stop this run first, or wait until it is finished.")
+        saved = await self.graph.aget_state(self._config(run_id))
+        if not saved.values.get("findings"):
+            raise Conflict("This run has no research to reuse yet.")
+        seed, added, fewer = carry_over(saved.values, plan, choices)
+        reviewed = not fewer and not {"research", "collect", "review"} & set(saved.next)
+        step = first_step(seed, added, reviewed, options.get("choose_evidence", False))
+        run = self._new_run(old["question"], branch_of=run_id)
+        # The state goes first, so that a crash can't leave a run that would start from nothing.
+        await self.graph.aupdate_state(
+            self._config(run["id"]),
+            Command(goto=step, update=seed | options | {"run_id": run["id"]}),
+            as_node="review",
+        )
+        await self._add(run, history(run_id, seed, added, notes) + noted(options))
+        self._launch(run["id"], None)
+        return run
+
+    def _new_run(self, question: str, branch_of: str | None = None) -> dict:
         settings = self.deps.settings
-        run = {
-            "id": run_id,
+        return {
+            "id": uuid.uuid4().hex,
             "question": question,
             "status": "running",
             "model": f"{settings.llm_provider}: {settings.model}",
             "created": datetime.now(UTC).isoformat(),
+            "branch_of": branch_of,  # not a column: it is read back from the first event
         }
-        self.runs[run_id], self.events[run_id] = run, []
+
+    async def _add(self, run: dict, events: list[dict]) -> None:
+        """Save a new run and its first events. The run goes last: events that belong to no run
+        are ignored, but a run without its events would show less than it did."""
+        await self.db.executemany(
+            "insert into events values (?, ?, ?)",
+            [(run["id"], seq, json.dumps(event)) for seq, event in enumerate(events, 1)],
+        )
         await self.db.execute(
             "insert into runs values (:id, :question, :model, :status, :created)", run
         )
         await self.db.commit()
-        if any(options.values()):
-            await self._publish(run_id, {"type": "options", **options})
-        if follows:
-            # On its own, "What about Norway?" would mean nothing to the agents.
-            question = f"{question} (a follow-up to: {self.runs[follows]['question']})"
-        graph_input = {"run_id": run_id, "question": question, "auto_approve": auto_approve}
-        self._launch(run_id, graph_input | {"follows": follows} | options)
-        return run
+        self.runs[run["id"]], self.events[run["id"]] = run, events
 
     async def ask(self, run_id: str, question: str) -> dict:
         """Answer a question about a finished report from the evidence it already has."""

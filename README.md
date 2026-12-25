@@ -54,6 +54,17 @@ researched first, without the sources you left out completely, and then you choo
 Your choice outranks the reviewer's, but a quote that failed the check stays out. If the writer ignores a
 pinned source twice, the report says so. The downloaded report lists what you left out.
 
+### Make a new version of a report
+
+Any run that isn't working can be the start of a new version (`POST /api/runs/{id}/branch`). Change its
+list of questions, leave out or pin evidence, or change nothing and have it written again, for example
+with another model. What was already found is reused, so only new questions get a researcher. If something
+is gone, the reviewer looks at the rest again, but it adds no questions of its own. If one researcher keeps
+failing, a version without its question still gives you a report.
+
+The first run stays as it is, and you can delete either one without the other. Reused quotes are not read
+again, so a page may have changed since.
+
 ### Find documents by meaning
 
 By default, document search only matches words, so "rent" does not find "lease". Set `EMBED_MODEL` in
@@ -111,7 +122,8 @@ graph TD
   check --> remember
 ```
 
-`research` is a subgraph: `agent <-> tools`, then `extract`.
+`research` is a subgraph: `agent <-> tools`, then `extract`. A new version of a run starts at `research`,
+`review`, `choose` or `write`, with what it reuses already in its state (`branch.py`).
 
 | LangGraph feature | Used for | Where |
 |---|---|---|
@@ -121,6 +133,7 @@ graph TD
 | Subgraph | The tool-using researcher | `researcher.py` |
 | Reducers | Merging findings from parallel branches | `schemas.py` |
 | Checkpointer (SQLite) | Continuing after a stop, crash or restart | `runs.py`, `resume` |
+| `aupdate_state` with a `Command` | Starting a new version from another run's checkpoint | `runs.py`, `branch` |
 | Store (SQLite) | Long-term memory across runs | `recall`, `remember` |
 | Custom streaming | Live progress and report text | `emit`, `progress` |
 | Retry policies | Rate limits, dropped connections, malformed output | `errors.py` |
