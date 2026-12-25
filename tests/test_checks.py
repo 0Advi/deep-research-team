@@ -142,6 +142,22 @@ async def test_flaky_search_is_retried(monkeypatch):
     assert answers == [] and len(result["title"]) <= 110
 
 
+def test_a_search_result_only_says_what_its_own_page_says():
+    def result(name, inside=""):  # as in Yahoo's page, where a result can hold those after it
+        title = f"<a href='https://r.example/RU=https%3a%2f%2f{name}.example%2f/RK=2'>On {name}</a>"
+        text = f"<div class='compText'><p>The <b>{name}</b> text.</p></div>"
+        head = f"<div class='compTitle'><h3>{title}</h3></div>"
+        return f"<li><div class='algo relsrch'>{head}{text}{inside}</div>"
+
+    engine = web.Yahoo()
+    page = f"<ol>{result('first')}{result('rich', inside=result('third') + result('last'))}</ol>"
+    results = engine.post_extract_results(engine.extract_results(page))
+    assert [(r.href, r.title, r.body) for r in results] == [
+        (f"https://{name}.example/", f"On {name}", f"The {name} text.")
+        for name in ("first", "rich", "third", "last")
+    ]
+
+
 def test_ollama_keeps_thoughts_out_of_free_text():
     # With thinking off, qwen3 writes its thoughts into the answer itself.
     llm = ChatLLM(Settings(llm_provider="ollama"))

@@ -15,6 +15,7 @@ import textwrap
 import httpx
 import trafilatura
 from ddgs import DDGS
+from ddgs.engines.yahoo import Yahoo
 from ddgs.exceptions import DDGSException
 
 from .library import pdf_pages
@@ -22,6 +23,13 @@ from .library import pdf_pages
 MAX_BYTES, MAX_REDIRECTS, SEARCH_ATTEMPTS = 5_000_000, 5, 3
 USER_AGENT = "Mozilla/5.0 (compatible; research-reader/1.0)"
 PUBLISHED = re.compile(r"Published: (\d{4}-\d\d-\d\d)\n")
+
+# On Yahoo's page, some results contain all the results after them. `ddgs` takes every text inside
+# a result, so without the [1] a quote from one site would be credited to another.
+Yahoo.elements_xpath = Yahoo.elements_xpath | {
+    "title": "(.//div[contains(@class, 'Title')]//h3)[1]//text()",
+    "body": "(.//div[contains(@class, 'Text')])[1]//text()",
+}
 
 
 class FetchError(Exception):
