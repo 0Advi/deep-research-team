@@ -77,6 +77,14 @@ class NewRun(BaseModel):
     settle_disagreements: bool = False  # research and judge contradictions; costs more
 
 
+class Often(BaseModel):
+    days: Literal[0, 1, 7, 30]  # 0: not any more
+
+
+class Preferences(BaseModel):
+    awake: bool  # keep a Mac from falling asleep while the team works
+
+
 class Page(BaseModel):
     address: str = Field(min_length=4, max_length=2000)
 
@@ -130,6 +138,7 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
             await store.setup()
             graph = build_graph(saver, store)
             manager = RunManager(graph, app.state.deps, db, saver, store, models)
+            manager.awake.wanted = models.saved.get("awake", True)
             await manager.start()
             app.state.manager = manager
             try:
@@ -267,6 +276,29 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
     @app.post("/api/runs/{run_id}/resume", status_code=202)
     async def resume_run(run_id: RunId, manager: Runs, body: Continuation | None = None):
         await manager.resume(run_id, body.model if body else "")
+
+    @app.post("/api/runs/{run_id}/start", status_code=202)
+    async def start_now(run_id: RunId, manager: Runs):
+        """Don't wait in line."""
+        await manager.start_now(run_id)
+
+    @app.post("/api/runs/{run_id}/again", status_code=201)
+    async def again(run_id: RunId, manager: Runs):
+        """Research the same question anew, and tell what changed."""
+        return await manager.again(run_id)
+
+    @app.put("/api/runs/{run_id}/again", status_code=204)
+    async def look_again(run_id: RunId, body: Often, manager: Runs):
+        await manager.look_again(run_id, body.days)
+
+    @app.get("/api/settings")
+    async def read_settings(manager: Runs):
+        return {"awake": manager.awake.wanted, "can_stay_awake": manager.awake.possible}
+
+    @app.put("/api/settings", status_code=204)
+    async def change_settings(body: Preferences, manager: Runs):
+        manager.models.save(awake=body.awake)
+        manager.awake.update(wanted=body.awake)
 
     @app.post("/api/runs/{run_id}/hurry", status_code=202)
     async def write_now(run_id: RunId, manager: Runs):

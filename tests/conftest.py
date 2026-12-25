@@ -3,6 +3,7 @@ import asyncio
 import pytest
 from fastapi.testclient import TestClient
 
+from research_team.agenda import Awake
 from research_team.auth import COOKIE, Auth
 from research_team.config import Settings
 from research_team.library import Library
@@ -23,6 +24,12 @@ def reviewed(out=(), reason="", assessment="Fine.", gaps=()):
         "assessment": assessment,
         "gaps": [{"question": question, "why": "Missing"} for question in gaps],
     }
+
+
+@pytest.fixture(autouse=True)
+def asleep(monkeypatch):
+    """Tests don't keep the computer awake."""
+    monkeypatch.setattr(Awake, "possible", False)
 
 
 @pytest.fixture
