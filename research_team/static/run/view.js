@@ -272,7 +272,8 @@ function rail() {
   const now = list.find(({ state }) => state !== "done");
   patch($("who-now"), run.offline ? sign("rest", "failed") : now ? sign(now.kind, now.state) : sign("tick"));
   patch($("progress"), list.map(({ id, kind, state }) => el("i", { class: `by-${kind} ${state}`, "data-key": id })));
-  setText($("status"), run.offline ? "Connection lost. Trying again" : headline(run));
+  setText($("status"), run.offline ? "Connection lost. Trying again"
+    : headline(run).replace(/\d+ of \d+ done/, (count) => count.replaceAll(" ", "\u00a0"))); // stays on one line
   $("status").dataset.state = run.offline ? "offline" : run.status;
   const seconds = worked(run);
   patch($("elapsed"), run.status === "done" ? "" : run.status !== "running" ? (seconds > 0 ? `${duration(seconds)} of work` : "")
