@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>$title</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --page: light-dark(#edf3ef, #141d1a); --sheet: light-dark(#fff, #1f2c27); --line: light-dark(#d4dfd9, #3a4d46);
+    --ink: light-dark(#20302a, #e6efeb); --soft: light-dark(#4d6159, #b4c5be); --action: light-dark(#2b6a58, #9ed6c1);
+    --tint: light-dark(#e1eee8, #2d4139); --marker: light-dark(#fbeaa2, #e6d483); --red: light-dark(#a5443a, #f0a89c);
+  }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 1.125rem/1.62 Charter, "Bitstream Charter", "Sitka Text", Cambria, Georgia, serif; }
+  main { max-width: 46rem; margin: 2rem auto; padding: clamp(1.25rem, 5vw, 3rem); background: var(--sheet); border: 1px solid var(--line); border-radius: 14px; }
+  h1, h2, h3 { font-family: Superclarendon, "Bookman Old Style", Rockwell, Georgia, serif; line-height: 1.25; text-wrap: balance; }
+  h2 { margin-top: 2rem; }
+  a { color: var(--action); }
+  .cite { margin: 0 .1em; padding: .15em .4em; border: 0; border-radius: 4px; background: var(--tint); color: var(--action); font: 700 .7em/1 system-ui, sans-serif; vertical-align: .4em; cursor: pointer; }
+  .cite:hover { background: var(--action); color: var(--sheet); }
+  :focus-visible { outline: 3px solid var(--action); outline-offset: 2px; }
+  mark { background: var(--marker); color: #2a2c22; padding: .1em .15em; }
+  blockquote { margin: .75rem 0; color: var(--soft); font-size: 1rem; }
+  .about, footer { color: var(--soft); font: .9375rem/1.4 system-ui, sans-serif; }
+  .about:empty { display: none; }
+  .warning, em { color: var(--red); font-style: normal; }
+  ol.sources { padding: 0; list-style: none; }
+  ol.sources > li { padding: .5rem 0; border-top: 1px solid var(--line); }
+  [popover] { max-width: min(34rem, calc(100vw - 2rem)); max-height: 80vh; overflow: auto; padding: 1rem 1.5rem; border: 1px solid var(--line); border-radius: 12px; background: var(--sheet); color: var(--ink); box-shadow: 0 1rem 3rem #0004; }
+  ::backdrop { background: #0003; }
+  table { border-collapse: collapse; } td, th { padding: .3rem .8rem .3rem 0; border-top: 1px solid var(--line); text-align: start; vertical-align: top; }
+  @media print { :root { color-scheme: light; } body { background: none; font-size: 11pt; } main { max-width: none; margin: 0; padding: 0; border: 0; } [popover] { display: none; } }
+</style>
+</head>
+<body>
+<main>
+<h1>$title</h1>
+$warnings
+$report
+$doubts
+$answers
+<h2>Sources</h2>
+<ol class="sources">$sources</ol>
+<footer>Press a number in the text to see the words behind it, marked in their place. A team of AI agents wrote this report, so check what matters to you.</footer>
+</main>
+$popovers
+</body>
+</html>

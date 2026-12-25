@@ -1,0 +1,129 @@
+"""The report as a file, writing it before everyone is back, and checking its quotes again."""
+
+import asyncio
+
+from test_api import follow
+
+from research_team.report import bibtex, report_page, report_sources
+from research_team.web import FetchError
+
+QUESTION = "Do heat pumps save money?"
+EVIL = "<script>alert(1)</script>"
+SOURCE = {
+    "n": 1,
+    "url": "https://example.org/a?x=1&y=2",
+    "title": f"Costs {EVIL}",
+    "date": "2025-03-04",
+    "kind": "website",
+    "evidence": [{"quote": f"It saves 24% {EVIL}", "before": "We saw:", "after": "On average."}],
+}
+
+
+def events(**more):
+    text = f"## Short answer\n\nIt saves 24% [1, 7]. {EVIL} [x](javascript:alert(1)) ![i](http://t/i.png)"
+    return [{"type": "report", "report": text, "sources": [SOURCE], "at": 1766700000.0} | more]
+
+
+def test_the_web_page_shows_quotes_and_runs_nothing():
+    page = report_page(f"Pumps? {EVIL}", events(warnings=["Only one source"]))
+    assert "<script" not in page and 'javascript:alert(1)"' not in page and "<img" not in page
+    assert "default-src 'none'" in page
+    # A citation opens the quotes of its source, and one without a source is left out.
+    assert page.count('popovertarget="quotes-1"') == 1 and "quotes-7" not in page
+    assert "<mark>It saves 24%" in page and "We saw:" in page and "On average." in page
+    assert 'href="https://example.org/a?x=1&amp;y=2"' in page and "Only one source." in page
+    assert report_page(QUESTION, []) is None
+
+
+def test_sources_for_a_reference_manager():
+    web = report_sources(QUESTION, events())
+    assert web.startswith("@online{example2025-1,") and "urldate = {2025-12-2" in web
+    assert "url = {https://example.org/a?x=1&y=2}" in web
+    paper = {
+        "n": 2,
+        "url": "https://doi.org/10.1/x_y",
+        "title": "Heat {pumps} & cold (Energy Policy, 2023)",
+        "date": "2023",
+        "authors": "Meyer, Anna and Kim, Bo",
+        "evidence": [],
+    }
+    entry = bibtex(paper, "")
+    assert entry.splitlines()[0] == "@article{meyer2023-2,"
+    assert "title = {Heat (pumps) \\& cold}" in entry and "journal = {Energy Policy}" in entry
+    assert "doi = {10.1/x\\_y}" in entry
+    mine = {"n": 3, "url": "doc://1/2", "title": "notes.pdf, page 3", "evidence": []}
+    assert bibtex(mine, "").startswith("@misc{document-3,")
+
+
+def test_all_kinds_of_files_can_be_downloaded(open_client):
+    with open_client() as client:
+        body = {"question": QUESTION, "auto_approve": True}
+        run = client.post("/api/runs", json=body).json()
+        url = f"/api/runs/{run['id']}/report"
+        follow(client, run["id"], "done")
+        for ending, kind in (("md", "markdown"), ("html", "html"), ("bib", "bibtex")):
+            reply = client.get(f"{url}.{ending}")
+            assert reply.status_code == 200 and kind in reply.headers["content-type"]
+            assert reply.headers["content-disposition"].endswith(f"money%3F.{ending}") or (
+                f"save%20money.{ending}" in reply.headers["content-disposition"]
+            )
+        assert client.get(f"{url}.exe").status_code == 422
+
+
+def test_the_report_can_be_written_before_everyone_is_back(open_client, deps):
+    act, gate = deps.llm.act, asyncio.Event()
+    deps.llm.parallel = 1  # one researcher after another, as on a small computer
+    asked = []
+
+    async def wait(messages, tools, data):
+        asked.append(data["question"])
+        if len({*asked}) == 2:
+            await gate.wait()
+        return await act(messages, tools, data)
+
+    deps.llm.act = wait
+    with open_client() as client:
+        body = {"question": QUESTION, "auto_approve": True}
+        run = client.post("/api/runs", json=body).json()
+        url = f"/api/runs/{run['id']}/hurry"
+        assert "Nobody has come back" in client.post(url).json()["detail"]
+        manager = client.app.state.manager
+        found = lambda: [e for e in manager.events[run["id"]] if e["type"] == "findings"]  # noqa: E731
+        for _ in range(200):
+            if found():
+                break
+            client.get("/api/runs")
+        assert client.post(url).status_code == 202
+        client.portal.call(gate.set)
+        events = follow(client, run["id"], "done")
+        notes = [e["note"] for e in events if e["type"] == "findings"]
+        assert len(notes) == 3 and "you asked for the report" in notes[-1]
+        assert len({*asked}) == 2  # the third one never began
+        review = next(e for e in events if e["type"] == "review")
+        assert any("asked for the report" in gap["why"] for gap in review["gaps"])
+        assert client.post(url).status_code == 409
+
+
+def test_quotes_can_be_checked_again(open_client, deps):
+    fetch = deps.fetch
+    with open_client() as client:
+        body = {"question": QUESTION, "auto_approve": True}
+        run = client.post("/api/runs", json=body).json()
+        follow(client, run["id"], "done")
+        url = f"/api/runs/{run['id']}/recheck"
+        states = client.post(url).json()["sources"]
+        assert states and set(states.values()) == {"same"}
+        first = next(iter(states))
+
+        async def changed(address):
+            if address == first:
+                raise FetchError("The site answered with error 404")
+            return "This page is about something else entirely now."
+
+        deps.fetch = changed
+        states = client.post(url).json()["sources"]
+        assert states.pop(first) == "closed" and set(states.values()) <= {"gone"}
+        deps.fetch = fetch
+        replay = follow(client, run["id"], "done")
+        assert [e["type"] for e in replay].count("recheck") == 0  # they come after the end
+        assert client.app.state.manager.events[run["id"]][-1]["type"] == "recheck"

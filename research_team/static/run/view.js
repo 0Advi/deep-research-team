@@ -19,6 +19,7 @@ import { report } from "./report.js";
 import { headline, stages } from "./stages.js";
 import { blank, reducers, waitsFor, worked } from "./state.js";
 import { contents, parts, pieces, thread } from "./thread.js";
+import { silence } from "./listen.js";
 import { reusable, version } from "./version.js";
 import { work } from "./work.js";
 
@@ -77,6 +78,7 @@ function fresh(listed) {
 export function closeRun() {
   if (!run) return;
   disconnect();
+  silence();
   if (run.status === "running") remember(run); // for its entry in the list
   run = null;
   hold = 0;
@@ -300,7 +302,7 @@ function header() {
   $("title").dataset.size = question.length < 90 ? "large" : question.length < 220 ? "medium" : "small";
   $("run").classList.toggle("ready", run.report !== null);
   patch($("byline"), byline());
-  patch($("actions"), actions(run, $("run-error")));
+  patch($("actions"), actions(run, view, $("run-error")));
   const news = run.status === "done" ? "" : `${headline(run).split(/[:,]/)[0]}: `;
   onScreen(run.id, `${news}${question.slice(0, 120)} – Research team`);
 }

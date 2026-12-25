@@ -46,6 +46,8 @@ export function blank({ id, question, model, created, status, branch_of }) {
     events: 0, // how many events of the log are in here
     offline: false, // the stream is gone for the moment
     cut: false, // the server went down in the middle of the work
+    hurried: false, // the reader wants the report now, from what is there
+    checkedAgain: null, // { sources, at }: how the pages behind the quotes were found when they were opened again
     asking: null, // { question, since }: the follow-up question that is being answered
   };
 }
@@ -56,11 +58,18 @@ export const reducers = {
     run.status = status;
     run.error = error ?? "";
     run.since = status === "running" ? at ?? (first ? Date.parse(run.created) : null) : null;
+    run.hurried = false; // after a stop, everyone goes on
     if (status !== "running") return;
     for (const lane of Object.values(run.lanes)) {
       // A researcher that was cut off starts over.
       if (!lane.findings && lane.steps.length) lane.steps.push({ stage: "restarted", detail: "", at });
     }
+  },
+  hurry(run) {
+    run.hurried = true;
+  },
+  recheck(run, { sources }, at) {
+    run.checkedAgain = { sources, at };
   },
   model(run, { model, before }) {
     run.earlier.push(before);

@@ -26,7 +26,7 @@ from .graph import build_graph
 from .library import Library, build_embedder
 from .models import Models
 from .models_api import router as model_routes
-from .report import report_markdown
+from .report import report_markdown, report_page, report_sources
 from .researcher import Deps, title_of
 from .runs import END_STATES, Conflict, RunManager
 from .web import FetchError
@@ -53,11 +53,12 @@ class CheckedFiles(StaticFiles):
         return response
 
 
-def attachment(title: str) -> dict[str, str]:
-    """The header that makes a browser save a Markdown file under this title."""
+def attachment(title: str, ending: str) -> dict[str, str]:
+    """The header that makes a browser save a file under this title."""
     name = " ".join(re.sub(r'[\\/:*?"<>|\x00-\x1f]', " ", title).split())[:80].strip(" .")
     # A browser that doesn't know the second form takes the first.
-    value = f"attachment; filename=\"report.md\"; filename*=UTF-8''{quote(name or 'report')}.md"
+    value = f'attachment; filename="report.{ending}"; '
+    value += f"filename*=UTF-8''{quote(name or 'report')}.{ending}"
     return {"Content-Disposition": value}
 
 
@@ -267,6 +268,14 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
     async def resume_run(run_id: RunId, manager: Runs, body: Continuation | None = None):
         await manager.resume(run_id, body.model if body else "")
 
+    @app.post("/api/runs/{run_id}/hurry", status_code=202)
+    async def write_now(run_id: RunId, manager: Runs):
+        await manager.hurry(run_id)
+
+    @app.post("/api/runs/{run_id}/recheck")
+    async def recheck(run_id: RunId, manager: Runs):
+        return await manager.recheck(run_id)
+
     @app.post("/api/runs/{run_id}/stop", status_code=202)
     async def stop_run(run_id: RunId, manager: Runs):
         await manager.stop(run_id)
@@ -288,13 +297,20 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
             stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"}
         )
 
-    @app.get("/api/runs/{run_id}/report.md")
-    async def download(run_id: RunId, manager: Runs):
-        question = manager.runs[run_id]["question"]
-        text = report_markdown(question, manager.events[run_id])
+    @app.get("/api/runs/{run_id}/report.{ending}")
+    async def download(run_id: RunId, ending: Literal["md", "html", "bib"], manager: Runs):
+        """The report as Markdown, as a web page that shows its quotes, or only its sources for a
+        reference manager."""
+        make, kind = {
+            "md": (report_markdown, "text/markdown"),
+            "html": (report_page, "text/html"),
+            "bib": (report_sources, "application/x-bibtex"),
+        }[ending]
+        run = manager.runs[run_id]
+        text = make(run["question"], manager.events[run_id])
         if text is None:
             raise HTTPException(404, "This run has no report yet.")
-        return Response(text, media_type="text/markdown", headers=attachment(question))
+        return Response(text, media_type=kind, headers=attachment(run["question"], ending))
 
     @app.get("/api/documents")
     def list_documents(request: Request):

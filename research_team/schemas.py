@@ -190,6 +190,7 @@ class ResearchState(TypedDict, total=False):
     findings: Annotated[list[Finding], operator.add]
     prints: Annotated[dict[str, bytes], fuller]  # url -> fingerprint of its text
     failures: Annotated[dict[str, str], operator.or_]  # question id -> error, "" once done
+    skipped: Annotated[list[Question], operator.add]  # nobody took these, because of `Deps.hurry`
     # Finding id -> reason, or None if the user took it back in.
     rejected: Annotated[dict[str, str | None], operator.or_]
     pinned: list[str]  # ids of the findings that the user wants in the report

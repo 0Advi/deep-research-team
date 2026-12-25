@@ -41,6 +41,7 @@ from .verify import (
 log = logging.getLogger(__name__)
 MEMORY = ("reports",)
 MAX_REWRITES = 1
+SKIPPED = "Not researched, because you asked for the report before that"
 NO_EVIDENCE = (
     "## Short answer\n\nNo usable evidence was found for this question, so there is nothing "
     "reliable to report. Try rewording it, or add documents that cover it."
@@ -174,6 +175,9 @@ async def research(state: dict, runtime: Runtime[Deps]) -> dict:
     """Run one researcher. A failure is recorded, not raised: raising would make LangGraph
     cancel the researchers still working beside it and lose what they had found."""
     task, findings, evidence, note = state["task"], [], {}, ""
+    if runtime.context.hurry:
+        emit("findings", id=task["id"], findings=[], note=SKIPPED)
+        return {"failures": {task["id"]: ""}, "skipped": [task]}
     try:
         result = await researcher.ainvoke(state, context=runtime.context)
         findings, evidence = result["findings"], result.get("evidence", {})
@@ -231,9 +235,10 @@ async def review(state: ResearchState, runtime: Runtime[Deps]) -> Command:
         for f in result["findings"]
         if f["verdict"] == "leave_out" and f["finding_id"] in ids
     }
-    gaps = numbered(result["gaps"][:3], state["plan"])
+    skipped = [{"question": q["question"], "why": SKIPPED} for q in state.get("skipped", [])]
+    gaps = numbered([*result["gaps"][:3], *skipped], state["plan"])
     # A new version costs no more than the user asked for, so there the gaps are only noted.
-    more = round_ < deps.settings.max_rounds and not state.get("fixed_plan")
+    more = round_ < deps.settings.max_rounds and not state.get("fixed_plan") and not deps.hurry
     asks = gaps if more else []
     emit("review", round=round_, assessment=result["assessment"], rejected=rejected, gaps=gaps)
     update = {
@@ -276,7 +281,7 @@ async def compare(state: ResearchState, runtime: Runtime[Deps]) -> Command:
             new = numbered(new_disagreements(result["contradictions"], sources, known), known)
     # They share a round with the gaps, and its limit on the number of researchers.
     room = min(MOST, max(1, settings.max_questions - len(asks)))
-    if state["round"] >= settings.max_rounds:
+    if state["round"] >= settings.max_rounds or runtime.context.hurry:
         room = 0
     cases = [*known, *new]
     # A known case may have come up when no round was left. A new version of the run has new ones.

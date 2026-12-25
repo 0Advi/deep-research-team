@@ -46,6 +46,7 @@ class Deps:
     library: Library
     research_llm: LLM | None = None  # None means the researchers share `llm`
     documents: bool = True  # whether these models may see the user's own documents
+    hurry: bool = False  # the user wants the report now, from what is there (runs.hurry)
     search = staticmethod(search_web)
     fetch = staticmethod(fetch_page)
     papers = staticmethod(search_papers)
@@ -306,11 +307,15 @@ async def tools(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
     }
 
 
-def after_agent(state: ResearcherState) -> str:
+def after_agent(state: ResearcherState, runtime: Runtime[Deps]) -> str:
+    if runtime.context.hurry and state.get("evidence"):
+        return "extract"
     return "tools" if state["messages"][-1].tool_calls else "open_pages"
 
 
 def after_tools(state: ResearcherState, runtime: Runtime[Deps]) -> str:
+    if runtime.context.hurry:
+        return "open_pages"
     return "agent" if state["steps"] < runtime.context.settings.max_steps else "open_pages"
 
 
@@ -421,7 +426,7 @@ def build_researcher():
     graph.add_node("open_pages", open_pages)
     graph.add_node("extract", extract, retry_policy=RETRY)
     graph.add_edge(START, "agent")
-    graph.add_conditional_edges("agent", after_agent, ["tools", "open_pages"])
+    graph.add_conditional_edges("agent", after_agent, ["tools", "open_pages", "extract"])
     graph.add_conditional_edges("tools", after_tools, ["agent", "open_pages"])
     graph.add_edge("open_pages", "extract")
     graph.add_edge("extract", END)

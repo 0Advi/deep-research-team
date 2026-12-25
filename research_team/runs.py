@@ -25,7 +25,13 @@ from .errors import ModelOutputError, ModelSetupError, TokenLimitError, explain
 from .graph import MEMORY
 from .models import Models
 from .researcher import Deps
-from .verify import cited_statements, strip_unknown_citations, unsupported_numbers
+from .verify import (
+    cited_statements,
+    quote_in_text,
+    strip_unknown_citations,
+    unsupported_numbers,
+)
+from .web import FetchError
 
 log = logging.getLogger(__name__)
 LIVE_ONLY = {"draft"}  # one event per few words: streamed, not stored
@@ -72,6 +78,7 @@ class RunManager:
         self.drafts: dict[str, str] = {}
         self.listeners: dict[str, set[asyncio.Queue]] = {}
         self.tasks: dict[str, asyncio.Task] = {}
+        self.working: dict[str, Deps] = {}  # what each run at work was given
 
     async def start(self) -> None:
         await self.db.executescript(
@@ -307,6 +314,53 @@ class RunManager:
             graph_input = None
         self._launch(run_id, graph_input)
 
+    async def hurry(self, run_id: str) -> None:
+        """Have the report written now. Whoever is at work finishes that step, and nobody else
+        begins."""
+        kinds = {e["type"] for e in self.events[run_id]}
+        if self.runs[run_id]["status"] != "running" or run_id not in self.working:
+            raise Conflict("This run is not working right now.")
+        if "draft_start" in kinds:
+            raise Conflict("The report is being written already.")
+        if not any(e["type"] == "findings" and e["findings"] for e in self.events[run_id]):
+            raise Conflict("Nobody has come back with evidence yet, so there is nothing to write.")
+        if not self.working[run_id].hurry:
+            self.working[run_id].hurry = True
+            await self._publish(run_id, {"type": "hurry"})
+
+    async def recheck(self, run_id: str) -> dict:
+        """Open the pages behind a report again, and see whether its quotes are still there."""
+        reports = [e for e in self.events[run_id] if e["type"] == "report"]
+        if not reports:
+            raise Conflict("This run has no report yet.")
+        turn = asyncio.Semaphore(5)
+
+        async def look(source: dict) -> str:
+            """ "same", "changed", "gone" or "closed"."""
+            quotes = [e["quote"] for e in source["evidence"]]
+            async with turn:
+                try:
+                    async with asyncio.timeout(40):
+                        text = await self.deps.fetch(source.get("link") or source["url"])
+                except (FetchError, TimeoutError):
+                    return "closed"
+            there = [await asyncio.to_thread(quote_in_text, quote, text) for quote in quotes]
+            return "same" if all(there) else "changed" if any(there) else "gone"
+
+        # A search preview was never on the page in these words, and a file on this computer stays.
+        pages = {
+            s["url"]: s | {"evidence": [e for e in s["evidence"] if not e.get("preview")]}
+            for s in reports[-1]["sources"]
+            if not is_private(s)
+        }
+        pages = {url: s for url, s in pages.items() if s["evidence"]}
+        states = await asyncio.gather(*(look(s) for s in pages.values()))
+        if run_id not in self.runs:
+            raise Conflict("This run was deleted.")
+        event = {"type": "recheck", "sources": dict(zip(pages, states, strict=True))}
+        await self._publish(run_id, event)
+        return event
+
     async def stop(self, run_id: str) -> None:
         if self.runs[run_id]["status"] != "running":
             raise Conflict("This run is not working right now.")
@@ -409,7 +463,7 @@ class RunManager:
             await self._publish(run_id, {"type": "status", "status": "running"})
             await self.db.execute("update runs set status = 'running' where id = ?", (run_id,))
             await self.db.commit()
-            deps = await self._equipped(run_id)
+            deps = self.working[run_id] = await self._equipped(run_id)
             if not deps.documents:  # another model may have quoted them before
                 found = (await self.graph.aget_state(self._config(run_id))).values.get("findings")
                 if any(map(is_private, found or [])):
@@ -447,6 +501,7 @@ class RunManager:
             log.exception("Run %s failed", run_id)
             status, extra = "failed", {"error": explain(error)}
         self.drafts.pop(run_id, None)
+        self.working.pop(run_id, None)
         await self._publish_usage(run_id, usage, started)
         # The status and its event change together, with no await between them, so a tab that
         # connects right now sees both or neither.

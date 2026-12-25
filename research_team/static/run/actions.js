@@ -1,23 +1,33 @@
 /** The buttons beside a run's title.
  *
- *  To add something to do with a finished report, add an entry to `REPORT`: a `label`, the name of an
- *  `icon`, and either `run(run)`, which may be async and may return a word to confirm, or `href(run)` for a
- *  link, with a `word` if the page stays. With `when(run)`, it is only there if that is true. */
+ *  To add something to do with a finished report, add an entry to `REPORT`, or to `FILES` for the list that
+ *  "Save" opens: a `label`, the name of an `icon`, and either `run(run, view)`, which may be async and may
+ *  return a word to confirm, or `href(run)` for a link. With `when(run)`, it is only there if that is true. */
 
 import { post, remove } from "../api.js";
 import { act, confirmed, el, patch } from "../dom.js";
+import { plural } from "../format.js";
 import { icon } from "../icons.js";
 import { drop } from "../runs.js";
+import { canRead, listen, reading } from "./listen.js";
 import { blocks, write } from "./markdown.js";
 import { reusable } from "./version.js";
 
 const reportFile = (run) => `/api/runs/${run.id}/report.md`;
 
+const file = (label, name, ending, note) => ({ label, icon: name, note, href: (run) => `/api/runs/${run.id}/report.${ending}` });
+const FILES = [
+  file("Web page", "web", "html", "Shows the quotes behind it anywhere, without this app"),
+  file("Markdown", "report", "md", "Text for notes and other programs"),
+  file("Citations", "official", "bib", "The sources, for Zotero and others (BibTeX)"),
+  { label: "Print or PDF", icon: "print", note: "The report with its sources", run: () => window.print() },
+];
+
 const REPORT = [
   // Browsers only let secure pages use the clipboard.
   navigator.clipboard && { label: "Copy report", icon: "copy", run: copy },
-  { label: "Download", icon: "save", href: reportFile, word: "On its way" },
-  { label: "Print", icon: "print", run: () => window.print() },
+  { label: "Save", icon: "save", list: FILES },
+  { label: "Listen", icon: "sound", when: () => canRead, run: (run, view) => listen(view.draw), stop: "Stop reading" },
   { label: "New version", icon: "version", when: reusable, href: (run) => `#${run.id}/version-form` },
 ].filter(Boolean);
 
@@ -53,6 +63,18 @@ function html(markdown) {
   }));
 }
 
+/** Have the report written from what is there so far. */
+async function writeNow(run) {
+  const lanes = Object.values(run.lanes), back = lanes.filter((lane) => lane.findings?.length).length;
+  const sure = await confirmed({
+    title: "Write the report now?",
+    text: `${back} of ${plural(lanes.length, "question")} ${back === 1 ? "has" : "have"} evidence. Whoever is at work finishes `
+      + "that step, and the report names the rest as open questions.",
+    yes: "Write it now", no: "Keep looking", calm: true,
+  });
+  if (sure) await post(`runs/${run.id}/hurry`);
+}
+
 async function deleteRun(run) {
   const sure = await confirmed({
     title: "Delete this research?",
@@ -76,18 +98,39 @@ function confirm(button, word, before) {
   }, 2500);
 }
 
-export function actions(run, error) {
+/** A button that opens a list. The browser closes it again when something else is pressed. */
+function menu(run, { label, icon: name, list }) {
+  const id = `menu-${name}`, done = () => document.getElementById(id).hidePopover();
+  return [
+    el("button", { type: "button", class: "quiet opens", popovertarget: id, "data-key": label }, icon(name), label),
+    el("div", { id, class: "menu", popover: "auto", "data-key": id }, list.map((item) => {
+      const inside = [icon(item.icon), el("span", {}, el("strong", {}, item.label), " ", el("span", {}, item.note))];
+      return item.href ? el("a", { href: item.href(run), "data-key": item.label, onclick: done }, inside)
+        : el("button", { type: "button", class: "bare", "data-key": item.label, onclick: () => {
+          done();
+          item.run(run);
+        } }, inside);
+    }))];
+}
+
+export function actions(run, view, error) {
   const button = (label, name, task, props = {}) => el("button", { type: "button", "data-key": label, ...props,
     onclick: ({ currentTarget }) => act(currentTarget, error, async () => {
-      const word = await task(run);
+      const word = await task(run, view);
       if (word) confirm(currentTarget, word, [icon(name), label]);
     }) }, icon(name), label);
-  const link = ({ label, icon: name, href, word }) => el("a", { class: "button quiet", href: href(run), "data-key": label,
-    onclick: word && (({ currentTarget }) => confirm(currentTarget, word, [icon(name), label])) }, icon(name), label);
+  const show = (action) => {
+    const { label, icon: name, href, list, stop, run: task } = action;
+    if (list) return menu(run, action);
+    if (href) return el("a", { class: "button quiet", href: href(run), "data-key": label }, icon(name), label);
+    if (stop && reading()) return button(stop, "stop", task, { class: "quiet" });
+    return button(label, name, task, { class: task === copy ? null : "quiet" });
+  };
+  const back = Object.values(run.lanes).some((lane) => lane.findings?.some(({ verified }) => verified));
   return [
+    run.status === "running" && back && !run.drafts.length && !run.hurried && button("Write it now", "write", writeNow, { class: "quiet" }),
     run.status === "running" && button("Stop", "stop", () => post(`runs/${run.id}/stop`)),
-    run.report !== null && REPORT.filter(({ when }) => !when || when(run)).map((action) => (action.href
-      ? link(action) : button(action.label, action.icon, action.run, { class: action.run === copy ? null : "quiet" }))),
+    run.report !== null && REPORT.filter(({ when }) => !when || when(run)).map(show),
     button("Delete", "bin", deleteRun, { class: "quiet delete" }),
   ];
 }

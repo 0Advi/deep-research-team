@@ -362,7 +362,14 @@ thead { border-bottom: 2px solid var(--edge); }
 .sources > li { padding: .9rem 0; scroll-margin-top: 1rem; }
 .sources > li + li { border-top: 1px solid var(--line); }
 .sources :is(details, .cited) { margin: .35rem 0 0 2.15rem; }
-.cited { color: var(--soft); font-size: 1rem; }
+.cited, .again { color: var(--soft); font-size: 1rem; }
+.sources .again { display: flex; gap: .45rem; margin: .35rem 0 0 2.15rem; }
+.again .icon { width: 1.1em; height: 1.1em; margin-top: .15em; color: var(--check); }
+.again.weak .icon { color: var(--review); }
+.recheck { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; margin-block: -.25rem .5rem; }
+.recheck .quiet { margin-inline-start: -.625rem; }
+/* The part that is being read aloud */
+::highlight(spoken) { background-color: color-mix(in srgb, var(--action) 22%, transparent); }
 .cited a { color: inherit; }
 .cited a:hover { color: var(--action); }
 .sources summary { color: var(--soft); font-weight: 400; }
@@ -554,7 +561,7 @@ thead { border-bottom: 2px solid var(--edge); }
   :root, :root[data-theme] { --scheme: light; }
   html, body, .room, #sheet { background: none; color-scheme: light; color: var(--ink); }
   body { font-size: 11pt; }
-  #bar, #rail, #actions, #say, #run-error, #plan, #choose, #version, #work, #notice, #follow form, #follow > h2, .refs, .note-card, .doubts a, .sources summary, .cited { display: none !important; }
+  #bar, #rail, #actions, #say, #run-error, #plan, #choose, #version, #work, #notice, #follow form, #follow > h2, .refs, .note-card, .doubts a, .sources summary, .cited, .again, .recheck, .going { display: none !important; }
   main, #run, #sheet, .panel { display: block; max-width: none; margin: 0; padding: 0; } /* a sheet is as narrow as a phone */
   .row { display: block; margin-inline: 0; }
   .panel::before, summary::before { display: none; }

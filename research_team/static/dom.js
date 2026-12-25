@@ -131,14 +131,15 @@ export const onEnter = (send) => (event) => {
   send();
 };
 
-/** Ask before something that can't be undone. Resolves to true or false. */
-export function confirmed({ title, text, yes, no }) {
+/** Ask before something that can't be undone, or is not to be done by accident. Then it is `calm`, and not
+ *  red. Resolves to true or false. */
+export function confirmed({ title, text, yes, no, calm = false }) {
   const dialog = el("dialog", { "aria-labelledby": "confirm-title", "aria-describedby": "confirm-text" },
     el("form", { method: "dialog" },
       el("h2", { id: "confirm-title" }, title),
       el("p", { id: "confirm-text" }, text),
       el("div", { class: "actions" },
-        el("button", { value: "yes", class: "danger" }, yes),
+        el("button", { value: "yes", class: calm ? "primary" : "danger" }, yes),
         el("button", { value: "no", autofocus: true }, no))));
   document.body.append(dialog);
   dialog.showModal();

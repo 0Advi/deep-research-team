@@ -1,7 +1,8 @@
 /** The report: text on the left, and in the margin where each part comes from. */
 
+import { post } from "../api.js";
 import { act, el } from "../dom.js";
-import { plural } from "../format.js";
+import { plural, when } from "../format.js";
 import { icon, sign } from "../icons.js";
 import { start } from "../runs.js";
 import { disputes } from "./disputes.js";
@@ -115,6 +116,7 @@ export function report(run, view) {
         el("h2", {}, "Sources"),
         run.independent < run.sources.length && run.independent > 0 && el("p", { class: "quiet-text" },
           `These ${run.sources.length} sources count as ${run.independent}, because some have the same text or publisher.`),
+        recheck(run, view),
         sourceList(run, citedIn(run))),
     ];
   }
@@ -132,6 +134,24 @@ export function report(run, view) {
       run.before && prose(run, view, "text", run.before, { ...marks, from: written, className: "old" })),
   ];
 }
+
+/** A way to find out whether the quotes are still on their pages. */
+function recheck(run, view) {
+  const pages = run.sources.filter(({ url, link, evidence }) => (link || /^https?:/.test(url)) && evidence.some(({ preview }) => !preview));
+  if (!pages.length) return null;
+  const error = el("p", { class: "error", role: "alert" }), at = run.checkedAgain?.at;
+  return el("div", { class: "recheck", "data-key": "recheck" },
+    el("button", { type: "button", class: "quiet", onclick: ({ currentTarget }) => act(currentTarget, error, async () => {
+      const { sources } = await post(`runs/${run.id}/recheck`);
+      run.checkedAgain = { sources, at: Date.now() }; // the stream of a run that rests is closed
+      view.draw();
+    }) }, icon("again"), "Check the quotes again"),
+    el("span", { class: "quiet-text" }, at ? `Last checked ${lower(when(at))}`
+      : `Opens ${plural(pages.length, "page")} and looks for them. Takes up to a minute`),
+    error);
+}
+
+const lower = (text) => text[0].toLowerCase() + text.slice(1);
 
 /** What a quick look leaves out, and the way to real research. */
 function quickly(run) {

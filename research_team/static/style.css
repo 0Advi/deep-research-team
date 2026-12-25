@@ -582,6 +582,7 @@ dialog[open]::backdrop { opacity: 1; }
 dialog { max-width: min(29rem, calc(100vw - 2rem)); }
 dialog::backdrop { background: color-mix(in srgb, var(--deep) 60%, transparent); }
 dialog form { display: grid; gap: 1rem; }
+dialog .primary { padding: .5rem .85rem; }
 #say {
   position: fixed; right: 1rem; bottom: 1rem; z-index: 8; width: max-content; max-width: min(30rem, calc(100vw - 2rem));
   border: 1px solid var(--line); border-radius: 12px; padding: .8rem 1.1rem; font-weight: 500; box-shadow: var(--float);
@@ -595,6 +596,22 @@ dialog form { display: grid; gap: 1rem; }
 }
 #drop span { flex-direction: column; justify-content: center; gap: 1rem; width: 100%; height: 100%; border: 3px dashed var(--action); border-radius: 20px; padding: 2rem; }
 #drop .icon { width: 3.5rem; height: 3.5rem; color: var(--action); }
+
+/* A list that a button opens, right below it. Where the browser can't put it there, it comes in the middle. */
+.menu {
+  width: max-content; max-width: min(24rem, calc(100vw - 2rem)); padding: .4rem; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--raised); color: var(--ink); box-shadow: var(--float);
+}
+@supports (position-area: bottom) { .menu { inset: auto; margin: .35rem 0; position-area: bottom span-right; position-try-fallbacks: flip-inline, flip-block; } }
+.menu > :is(a, button, button:hover) {
+  display: flex; align-items: start; justify-content: start; gap: .75rem; width: 100%; padding: .5rem .65rem; border-radius: 8px; color: var(--ink);
+  font: inherit; line-height: 1.35; text-align: start; text-decoration: none; transition: background-color var(--quick);
+}
+.menu > :is(a, button):hover { background: var(--tint); }
+.menu .icon { margin-top: .1em; color: var(--action); }
+.menu strong, .menu span > span { display: block; }
+.menu span > span { color: var(--soft); font-size: 1rem; }
+.opens::after { content: ""; width: .45em; height: .45em; border: solid currentColor; border-width: 0 2px 2px 0; border-radius: 1px; translate: 0 -.15em; rotate: 45deg; }
 
 /* ---------- From one page to the next (motion.js) ---------- */
 

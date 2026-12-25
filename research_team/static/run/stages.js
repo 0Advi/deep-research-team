@@ -156,7 +156,8 @@ export function headline(run) {
   const now = stages(run).find((stage) => stage.state !== "done");
   return {
     plan: () => (run.plans ? "Planning again" : "Planning"),
-    round: () => `Researching${now.round > 1 ? " further" : ""}, ${now.finished} of ${now.lanes.length} done`,
+    round: () => (run.hurried ? "Finishing the step at hand"
+      : `Researching${now.round > 1 ? " further" : ""}, ${now.finished} of ${now.lanes.length} done`),
     review: () => "Reviewing the evidence",
     judge: () => (now.cases.length ? "Settling disagreements" : "Comparing the sources"),
     you: () => "Passing on your choice",

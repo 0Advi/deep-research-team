@@ -1,8 +1,17 @@
-"""A finished run as one Markdown file, for downloads and for other programs."""
+"""A finished run as a file: Markdown for other programs, a web page that shows its quotes, and the
+sources for a reference manager."""
+
+import re
+from datetime import datetime
+from html import escape
+from pathlib import Path
+from string import Template
+
+from markdown_it import MarkdownIt
 
 from .choices import LEFT_OUT
 from .disagreements import ruling
-from .sources import notes
+from .sources import host, notes
 
 
 def source_line(source: dict) -> str:
@@ -48,3 +57,115 @@ def report_markdown(question: str, events: list[dict]) -> str | None:
             lines += ["", f"### {a['question']}", "", a["text"]]
             lines += [f"\nDouble-check: {d['reason']}" for d in a["doubts"]]
     return "\n".join(lines) + "\n"
+
+
+def last(events: list[dict], kind: str) -> dict | None:
+    return next((e for e in reversed(events) if e["type"] == kind), None)
+
+
+# ---------- One web page that shows its quotes, without the app ----------
+
+# Models and web pages wrote these texts. HTML in them stays text, and nothing is loaded.
+MARKDOWN = MarkdownIt("commonmark", {"html": False}).enable("table").disable("image")
+CITED = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
+PAGE = Template((Path(__file__).parent / "report.html").read_text())
+
+
+def report_page(question: str, events: list[dict]) -> str | None:
+    """The report as one HTML file. Each citation opens the quotes behind it."""
+    report = last(events, "report")
+    if not report:
+        return None
+    sources = report["sources"]
+    known = {s["n"] for s in sources}
+
+    def prose(text: str) -> str:
+        def link(match: re.Match) -> str:
+            numbers = [int(n) for n in match[1].split(",")]
+            return "".join(
+                f'<button type="button" class="cite" popovertarget="quotes-{n}">{n}</button>'
+                for n in numbers
+                if n in known
+            )
+
+        return CITED.sub(link, MARKDOWN.render(text))
+
+    doubts = [
+        f"<li>{escape(d['statement'])} <em>{escape(d['reason'])}</em></li>"
+        for d in report.get("doubts", [])
+    ]
+    answers = [
+        f"<section><h3>{escape(e['question'])}</h3>{prose(e['text'])}</section>"
+        for e in events
+        if e["type"] == "answer"
+    ]
+    parts = {
+        "title": escape(question),
+        "warnings": "".join(
+            f"<p class=warning>{escape(w)}.</p>" for w in report.get("warnings", [])
+        ),
+        "report": prose(report["report"]),
+        "doubts": f"<h2>Statements to double-check</h2><ul>{''.join(doubts)}</ul>"
+        if doubts
+        else "",
+        "answers": f"<h2>Follow-up questions</h2>{''.join(answers)}" if answers else "",
+        "sources": "".join(f"<li id=source-{s['n']}>{source_block(s)}</li>" for s in sources),
+        "popovers": "".join(
+            f'<div popover id="quotes-{s["n"]}">{source_block(s)}</div>' for s in sources
+        ),
+    }
+    return PAGE.substitute(parts)
+
+
+def source_block(source: dict) -> str:
+    """A source with its quotes, each in its place."""
+    title, link = escape(source["title"]), source.get("link") or source["url"]
+    if link.startswith(("http://", "https://")):
+        title = f'<a href="{escape(link)}" rel="noopener noreferrer">{title}</a>'
+    about = escape(", ".join(notes(source)))
+    quotes = "".join(
+        f"<blockquote>{escape(e.get('before', ''))} <mark>{escape(e['quote'])}</mark> "
+        f"{escape(e.get('after', ''))}</blockquote>"
+        for e in source["evidence"]
+    )
+    return f"<p><b>{source['n']}</b> {title}</p><p class=about>{about}</p>{quotes}"
+
+
+# ---------- The sources for a reference manager ----------
+
+
+def report_sources(question: str, events: list[dict]) -> str | None:
+    """The sources in BibTeX, which Zotero, Mendeley, LaTeX and others read."""
+    report = last(events, "report")
+    if not report:
+        return None
+    seen = datetime.fromtimestamp(report["at"]).date().isoformat() if "at" in report else ""
+    return "\n".join(bibtex(source, seen) for source in report["sources"])
+
+
+def bibtex(source: dict, seen: str) -> str:
+    link, title = source.get("link") or source["url"], source["title"]
+    date, site = source.get("date", ""), host(link) if link.startswith("http") else ""
+    fields = {"author": source.get("authors", ""), "title": title, "year": date[:4]}
+    if doi := re.match(r"https?://(?:dx\.)?doi\.org/(.+)", link):
+        kind = "article"
+        # web.paper puts the journal and the year behind the title.
+        if known := re.fullmatch(r"(.+) \(([^()]+), (\d{4})\)", title):
+            fields |= {"title": known[1], "journal": known[2], "year": known[3]}
+        fields |= {"doi": doi[1], "url": link}
+    elif site:
+        kind = "online"
+        fields |= {"date": date, "organization": site, "url": link, "urldate": seen}
+    else:
+        kind = "misc"
+        fields |= {"note": "Own document"}
+    first = re.split(r"[ ,]", fields["author"])[0] or site.split(".")[0] or "document"
+    key = re.sub(r"\W", "", first.lower()) + fields["year"] + f"-{source['n']}"
+    lines = [f"  {name} = {{{plain(value)}}}," for name, value in fields.items() if value]
+    return "\n".join([f"@{kind}{{{key},", *lines, "}", ""])
+
+
+def plain(value: str) -> str:
+    """Text that can't end a field early. In an address, the other signs stay as they are."""
+    value = " ".join(value.replace("{", "(").replace("}", ")").split())
+    return value if value.startswith("http") else re.sub(r"([&%$#_])", r"\\\1", value)

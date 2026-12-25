@@ -62,7 +62,7 @@ function use(id, known, extra = []) {
           title: trial ? "Use it all the same?" : "Use it without trying it out?",
           text: trial ? "It did not manage the small task, so reports will most likely fail."
             : "Nobody knows yet whether it can do this work. Trying it out takes a few minutes, a failed report takes longer.",
-          yes: "Use it", no: "Not now" });
+          yes: "Use it", no: "Not now", calm: true });
         if (!sure) return;
         await choose(id);
         say(`The team works with ${short(id)} from now on.`);

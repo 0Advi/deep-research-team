@@ -88,6 +88,16 @@ export function note(run, { n, statement }, close) {
     el("button", { type: "button", class: "quiet", onclick: close }, icon("cross"), "Close"));
 }
 
+const FOUND = {
+  same: ["tick", "The quotes are still there"], changed: ["alert", "The page has changed, and some quotes are gone"],
+  gone: ["alert", "The page has changed, and the quotes are gone"], closed: ["shut", "The page could not be opened"],
+};
+/** How the page of a source was found when it was opened again. */
+function again(run, { url }) {
+  const [name, text] = FOUND[run.checkedAgain?.sources[url]] ?? [];
+  return text && el("p", { class: `again${name === "tick" ? "" : " weak"}` }, icon(name), el("span", {}, `${text}.`));
+}
+
 /** The numbered list at the end of a report, with every quote used, and the way back to the parts that cite
  *  each source. `cited` tells which: source number -> headings. */
 export const sourceList = (run, cited) => el("ol", { class: "sources" }, run.sources.map((source) =>
@@ -96,6 +106,7 @@ export const sourceList = (run, cited) => el("ol", { class: "sources" }, run.sou
     el("p", { class: "cited" }, !cited.has(source.n) ? "Not cited in the text" : cited.get(source.n).size > 0
       && ["Cited in ", [...cited.get(source.n)].map(({ id, text }, i) => [i > 0 && ", ",
         el("a", { href: `#${run.id}/${id}`, dir: "auto" }, text)])]),
+    again(run, source),
     el("details", {},
       el("summary", {}, source.evidence.length === 1 ? "1 quote used" : `${source.evidence.length} quotes used`),
       source.evidence.map((item) => quote(item.quote))))));
