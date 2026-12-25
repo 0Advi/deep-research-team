@@ -56,14 +56,16 @@ def quote_in_text(quote: str, text: str) -> bool:
 
 
 def tidy_findings(findings: list[dict], limit: int) -> list[dict]:
-    """Drop findings that repeat a quote from the same source, then keep the first few."""
+    """Drop findings that repeat a quote from the same source, then keep the first few. A small
+    model may give several quotes one and the same claim. Then each quote speaks for itself."""
     kept: list[dict] = []
     for f in findings:
         quote = f" {' '.join(words(f['quote']))} "
         seen = [f" {' '.join(words(k['quote']))} " for k in kept if k["source"] == f["source"]]
         if not any(quote in other or other in quote for other in seen):
             kept.append(f)
-    return kept[:limit]
+    claims = [f["claim"] for f in kept]
+    return [f | {"claim": f["quote"]} if claims.count(f["claim"]) > 1 else f for f in kept[:limit]]
 
 
 def number_sources(findings: list[dict]) -> list[dict]:

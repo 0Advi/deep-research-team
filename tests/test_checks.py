@@ -253,13 +253,21 @@ def test_cited_statements_are_split_and_figures_checked():
 
 def test_repeated_quotes_are_dropped_and_findings_capped():
     def finding(quote, source="E1"):
-        return {"quote": quote, "source": source}
+        return {"quote": quote, "source": source, "claim": f"{source} says {quote}"}
 
     long = finding("in very cold zones with cheap gas it often does not")
     part = finding("cheap gas it often does not")
     other = finding("cheap gas it often does not", "E2")
     assert tidy_findings([long, part, other], 6) == [long, other]
     assert tidy_findings([finding(f"fact number {n}") for n in range(9)], 6)[-1]["quote"][-1] == "5"
+
+
+def test_quotes_that_were_given_the_same_claim_speak_for_themselves():
+    said = [("Burnout fell from 70% to 36%", "It works"), ("Sales rose by 8%", "It works")]
+    said.append(("61 companies took part in the trial", "The trial was large"))
+    findings = [{"quote": quote, "source": "E1", "claim": claim} for quote, claim in said]
+    claims = [f["claim"] for f in tidy_findings(findings, 6)]
+    assert claims == ["Burnout fell from 70% to 36%", "Sales rose by 8%", "The trial was large"]
 
 
 def fake_ollama(*replies):
