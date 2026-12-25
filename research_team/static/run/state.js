@@ -98,13 +98,17 @@ export const reducers = {
     run.rounds.at(-1).asked = true;
   },
   evidence_chosen(run, { rejected, pinned, questions }) {
+    // What was different before. A new version starts with choices that nobody was asked for here.
+    const before = run.asked ?? { rejected: {}, pinned: [] };
     // Several researchers may have found the same quote. For the reader it is one.
     const quotes = new Map(Object.values(run.lanes).flatMap((lane) => lane.findings ?? [])
       .map(({ id, url, quote }) => [id, `${url} ${quote}`]));
-    const count = (wanted) => new Set(Object.keys(rejected).filter((id) => rejected[id] === wanted)
+    const count = (choice) => new Set(Object.keys(rejected)
+      .filter((id) => rejected[id] === choice && before.rejected[id] !== choice)
       .map((id) => quotes.get(id))).size;
     run.rounds.at(-1).chosen = {
-      out: count(LEFT_OUT), back: count(null), pinned: pinned.length, more: questions.length,
+      out: count(LEFT_OUT), back: count(null), more: questions.length,
+      pinned: pinned.filter((id) => !before.pinned.includes(id)).length,
     };
     Object.assign(run.rejected, rejected);
     run.pinned = pinned;
