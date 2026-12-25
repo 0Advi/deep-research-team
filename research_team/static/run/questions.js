@@ -1,6 +1,7 @@
 /** What the forms of a run have in common: questions to edit, questions to pick, steps to tick. */
 
-import { el, onEnter, setText } from "../dom.js";
+import { el, onEnter, patch, setText } from "../dom.js";
+import { icon } from "../icons.js";
 
 /** A list of questions to change: rewrite one, drop one, add one.
  *
@@ -8,7 +9,7 @@ import { el, onEnter, setText } from "../dom.js";
  *  one that the reader wrote. Returns the nodes, and `values()` to read what is left. */
 export function editor(questions, most, mine = "Your own question") {
   const list = el("ol", { class: "plan" });
-  const add = el("button", { type: "button", class: "quiet" }, "Add a question");
+  const add = el("button", { type: "button", class: "quiet" }, icon("add"), "Add a question");
   const append = (text, why) => {
     list.append(entry(list.childElementCount + 1, text, why, mine));
     add.hidden = list.childElementCount >= most;
@@ -30,7 +31,7 @@ export function editor(questions, most, mine = "Your own question") {
 function entry(n, text, why, mine) {
   const field = el("textarea", { rows: Math.ceil(text.length / 60) || 1, maxlength: 1000, dir: "auto",
     "aria-label": `Question ${n}` }, text);
-  const drop = el("button", { type: "button", class: "quiet", "aria-label": `Drop question ${n}` }, "Drop");
+  const drop = el("button", { type: "button", class: "quiet", "aria-label": `Drop question ${n}` }, icon("cross"), "Drop");
   const note = el("p", { class: "side", dir: "auto" }, why);
   const item = el("li", { class: "row" }, el("div", { class: "question" }, field, drop), note);
   field.oninput = () => {
@@ -40,9 +41,10 @@ function entry(n, text, why, mine) {
   field.onkeydown = onEnter(() => {}); // a question is one line, however it wraps
   drop.onclick = () => {
     const dropped = item.classList.toggle("dropped");
+    const label = dropped ? "Put back" : "Drop";
     field.readOnly = dropped;
-    drop.textContent = dropped ? "Put back" : "Drop";
-    drop.ariaLabel = `${drop.textContent} question ${n}`;
+    patch(drop, icon(dropped ? "undo" : "cross"), label);
+    drop.ariaLabel = `${label} question ${n}`;
   };
   return item;
 }
@@ -61,8 +63,8 @@ export function openQuestions(run, pick) {
   const gaps = run.rounds.at(-1)?.review?.gaps ?? [];
   return gaps.length > 0 && el("div", { class: "gaps" },
     el("p", {}, "The team left these open:"),
-    el("ul", { class: "plain" }, gaps.map(({ question }) => el("li", {},
-      el("button", { type: "button", class: "quiet", dir: "auto", onclick: () => pick(question) }, question)))));
+    el("ul", {}, gaps.map(({ question }) => el("li", {},
+      el("button", { type: "button", class: "quiet", dir: "auto", onclick: () => pick(question) }, icon("add"), question)))));
 }
 
 const EXTRAS = {

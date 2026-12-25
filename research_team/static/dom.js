@@ -9,6 +9,7 @@ function build(node, props, children) {
   for (const [name, value] of Object.entries(props)) {
     if (value == null || value === false) continue;
     if (name.startsWith("on")) node[name] = value;
+    else if (name === "vars") style(node, value);
     // Never a javascript: or data: link, whoever wrote the address.
     else if (name === "href" && !/^(https?:\/\/|\/(?!\/)|#)/.test(value)) continue;
     else node.setAttribute(name, value === true ? "" : value);
@@ -17,9 +18,15 @@ function build(node, props, children) {
   return node;
 }
 
+/** Set custom properties. The page's policy forbids style attributes, but not this. */
+function style(node, vars) {
+  for (const [name, value] of Object.entries(vars)) node.style.setProperty(name, value);
+}
+
 const present = (nodes) => nodes.flat(Infinity).filter((node) => node != null && node !== false);
 
-/** An element. Props are attributes, or handlers if they start with "on". Empty children are skipped. */
+/** An element. Props are attributes, or handlers if they start with "on", and `vars` are custom
+ *  properties for the style sheet. Empty children are skipped. */
 export const el = (tag, props = {}, ...children) =>
   build(document.createElement(tag), props, children);
 
@@ -80,7 +87,9 @@ function update(old, fresh) {
   }
   for (const { name, value } of [...fresh.attributes]) {
     // Once drawn, whether <details> is open is up to the reader.
-    if (name !== "open" && old.getAttribute(name) !== value) old.setAttribute(name, value);
+    if (name === "open" || old.getAttribute(name) === value) continue;
+    if (name === "style") style(old, Object.fromEntries([...fresh.style].map((key) => [key, fresh.style.getPropertyValue(key)])));
+    else old.setAttribute(name, value);
   }
   for (const { name } of [...old.attributes]) {
     if (name !== "open" && !fresh.hasAttribute(name)) old.removeAttribute(name);

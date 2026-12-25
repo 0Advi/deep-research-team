@@ -2,6 +2,7 @@
 
 import { post } from "../api.js";
 import { act, el, onEnter } from "../dom.js";
+import { icon } from "../icons.js";
 import { editor } from "./questions.js";
 import { waitsFor } from "./state.js";
 import { memories } from "./work.js";
@@ -25,8 +26,8 @@ export function plan(run, view) {
 function build(run, view, key) {
   const error = el("p", { class: "error", role: "alert" });
   const questions = editor(run.plan, MOST);
-  const start = el("button", { class: "primary" }, "Start research");
-  const again = el("button", { type: "button" }, "Plan again");
+  const start = el("button", { class: "primary" }, icon("go"), "Start research");
+  const again = el("button", { type: "button" }, icon("again"), "Plan again");
   const feedback = el("input", { id: "feedback", maxlength: 1000, autocomplete: "off",
     placeholder: "Focus on Europe since 2020" });
 

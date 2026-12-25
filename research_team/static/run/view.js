@@ -3,6 +3,7 @@
 import { post } from "../api.js";
 import { $, act, el, patch, say, setText } from "../dom.js";
 import { duration, number, plural, when } from "../format.js";
+import { icon, sign } from "../icons.js";
 import { onScreen } from "../notify.js";
 import * as runs from "../runs.js";
 import { actions } from "./actions.js";
@@ -243,6 +244,7 @@ function header() {
   const { question } = run;
   setText($("title"), question);
   $("title").dataset.size = question.length < 90 ? "large" : question.length < 220 ? "medium" : "small";
+  $("run").dataset.report = run.report === null ? "none" : "ready"; // without one, the team's work is the page
   patch($("byline"), byline());
   patch($("actions"), actions(run, $("run-error")));
   const news = run.status === "done" ? "" : `${headline(run).split(/[:,]/)[0]}: `;
@@ -267,6 +269,9 @@ function byline() {
 
 function rail() {
   const list = stages(run);
+  const now = list.find(({ state }) => state !== "done");
+  patch($("who-now"), run.offline ? sign("rest", "failed") : now ? sign(now.kind, now.state) : sign("tick"));
+  patch($("progress"), list.map(({ id, kind, state }) => el("i", { class: `by-${kind} ${state}`, "data-key": id })));
   setText($("status"), run.offline ? "Connection lost. Trying again" : headline(run));
   $("status").dataset.state = run.offline ? "offline" : run.status;
   const seconds = worked(run);
@@ -288,6 +293,7 @@ function notice() {
   const error = el("p", { class: "error", role: "alert" });
   const failed = run.status === "failed";
   return el("div", { class: failed ? "notice failed" : "notice", "data-key": run.status },
+    sign("rest", failed ? "failed" : "paused"),
     el("h2", {}, failed ? "The research stopped because of a problem"
       : run.cut ? "This research was cut off" : "You stopped this research"),
     failed && el("p", { dir: "auto" }, run.error || "The server gave no reason."),
@@ -299,7 +305,7 @@ function notice() {
       onclick: ({ currentTarget }) => act(currentTarget, error, async () => {
         await post(`runs/${run.id}/resume`);
         runs.setStatus(run.id, "running");
-      }) }, "Continue")),
+      }) }, icon("go"), "Continue")),
     error);
 }
 

@@ -1,10 +1,11 @@
 /** Choosing the evidence before the report is written: use a quote, leave it out, or insist on it. */
 
 import { post } from "../api.js";
-import { act, el, setText } from "../dom.js";
+import { act, el, patch, setText } from "../dom.js";
 import { plural } from "../format.js";
+import { icon } from "../icons.js";
 import { disputes } from "./disputes.js";
-import { about, sourceLink } from "./evidence.js";
+import { heading } from "./evidence.js";
 import { lines, openQuestions } from "./questions.js";
 import { LEFT_OUT, waitsFor } from "./state.js";
 
@@ -44,7 +45,7 @@ function build(run, view, key) {
     const quotes = used.reduce((all, n) => all + n, 0);
     setText(sum, !sources.length ? "" : quotes ? `${plural(quotes, "quote")} from ${plural(used.length, "source")}`
       : "Nothing is ticked");
-    setText(go, asks() ? "Research this first" : "Write the report");
+    patch(go, icon(asks() ? "round" : "write"), asks() ? "Research this first" : "Write the report");
     setText(error, "");
   };
   const groups = sources.map((source) => {
@@ -84,23 +85,23 @@ function build(run, view, key) {
     el("label", { for: "more" }, "Is something missing? Write one question on each line"),
     more,
     el("p", { class: "quiet-text" }, "The team looks into them first, and then you choose again.")),
-  el("div", { class: "decide" }, go, sum, error));
+  el("div", { class: "decide" }, el("div", {}, sum, go, error)));
 }
 
 /** A source with its quotes. */
 function group(source, entries, changed) {
-  const all = entries.length > 1 && el("button", { type: "button", class: "quiet", onclick: () => {
+  const all = entries.length > 1 && el("button", { type: "button", class: "quiet all", onclick: () => {
     const use = !entries.some((entry) => entry.used());
     entries.forEach((entry) => entry.set(use));
     changed();
   } });
   const node = el("li", {},
-    el("div", { class: "row" },
-      el("p", { class: "source" }, el("b", {}, source.n), " ", sourceLink(source)),
-      el("div", { class: "side" }, about(source))),
-    el("ul", {}, entries.map((entry) => entry.node)),
-    all);
-  const label = () => all && setText(all, entries.some((entry) => entry.used()) ? "Leave out this source" : "Use this source");
+    el("div", { class: "source-row" }, heading(source), all),
+    el("ul", {}, entries.map((entry) => entry.node)));
+  const label = () => {
+    const used = entries.some((entry) => entry.used());
+    if (all) patch(all, icon(used ? "cross" : "add"), used ? "Leave out this source" : "Use this source");
+  };
   entries.forEach((entry) => entry.watch(label));
   label();
   return { node, entries };
@@ -114,16 +115,14 @@ function entry(items, rejected, pinned, changed) {
   const why = rejected[id], insisted = pinned.includes(id);
   let watcher = () => {};
   const use = el("input", { type: "checkbox", checked: !why });
-  const pin = el("button", { type: "button", class: "quiet pin", "aria-pressed": String(insisted) }, "Insist on this quote");
-  const node = el("li", { class: "row" },
-    el("div", {},
-      el("label", { class: "check" }, use, el("span", { dir: "auto" }, el("mark", {}, quote))),
-      claim !== quote && el("p", { class: "claim", dir: "auto" }, claim),
-      pin),
-    el("div", { class: "side" },
-      why === LEFT_OUT ? el("p", { class: "yours" }, why)
-        : why && el("p", { class: "objection", dir: "auto" }, `Thrown out. ${why}`),
-      preview && el("p", {}, "From a search result or abstract. The full text was not read")));
+  const pin = el("button", { type: "button", class: "pin", "aria-pressed": String(insisted) }, icon("pin"), "Insist on this quote");
+  const node = el("li", {},
+    el("label", { class: "check" }, use, el("span", { dir: "auto" }, el("mark", {}, quote))),
+    claim !== quote && el("p", { class: "claim", dir: "auto" }, claim),
+    why === LEFT_OUT ? el("p", { class: "yours" }, why)
+      : why && el("p", { class: "objection", dir: "auto" }, `Thrown out. ${why}`),
+    preview && el("p", { class: "claim" }, "From a search result or abstract. The full text was not read"),
+    pin);
   const insists = () => pin.ariaPressed === "true";
   const set = (used, insist = used && insists()) => {
     use.checked = used;

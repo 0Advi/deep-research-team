@@ -2,6 +2,7 @@
 
 import { el } from "../dom.js";
 import { plural } from "../format.js";
+import { icon, sign } from "../icons.js";
 import { disputes } from "./disputes.js";
 import { note, origin, sourceList } from "./evidence.js";
 import { blocks, write } from "./markdown.js";
@@ -39,7 +40,7 @@ export function prose(run, view, scope, text, { doubts = [], from = 0, className
           const source = run.sources.find((s) => s.n === n);
           return source && el("li", {}, el("button", { type: "button", tabindex: "-1",
             onclick: () => view.toggleNote({ scope, row: key, n, statement: content.toString() }) },
-          el("b", {}, n), " ", origin(source)));
+          el("b", { class: "num" }, n), el("span", {}, origin(source))));
         }))));
   }
 
@@ -82,7 +83,8 @@ export function report(run, view) {
     const rows = el("div", { class: "prose", "data-key": "prose" },
       prose(run, view, "text", run.report, { doubts: run.doubts }));
     return [
-      run.warnings.length > 0 && el("p", { class: "warnings" }, `Read with care. ${run.warnings.join(". ")}.`),
+      run.warnings.length > 0 && el("div", { class: "warnings" }, icon("alert"),
+        el("p", {}, `Read with care. ${run.warnings.join(". ")}.`)),
       doubtList(run, "text", run.doubts, rows),
       rows,
       run.disagreements.length > 0 && el("section", { id: "disputes", tabindex: "-1", "data-key": "disputes" },
@@ -99,9 +101,11 @@ export function report(run, view) {
   const marks = { doubts: (sentBack?.problems ?? []).map(objection) };
   // A new draft goes over the old one from the top, so the page keeps its length while you read.
   const written = blocks(run.text).length;
+  const { problems, count } = run.drafts.at(-1) ?? {}, reading = count > 0 && !problems;
   return [
-    el("p", { class: "draft-note", "data-key": "draft-note" }, state(run)),
-    el("div", { class: "prose draft", "data-key": "prose" },
+    el("div", { class: "going", "data-key": "going" },
+      sign(reading ? "check" : "write", run.status === "running" ? "live" : "paused"), el("p", {}, state(run))),
+    el("div", { class: `prose draft${run.status === "running" && !problems && !reading ? " writing" : ""}`, "data-key": "prose" },
       prose(run, view, "text", run.text, run.drafts.at(-1)?.problems ? marks : {}),
       run.before && prose(run, view, "text", run.before, { ...marks, from: written, className: "old" })),
   ];
@@ -128,8 +132,8 @@ export function doubtList(run, scope, doubts, rows, onlyLost = false) {
   return list.length > 0 && el("details",
     { class: "doubts", open: matchMedia("(min-width: 48em)").matches, "data-key": `${scope}-doubts` },
     el("summary", {}, `Double-check ${plural(list.length, "statement")}`),
-    el("ul", {}, list.map(({ statement, reason, place }) => el("li", { class: "row" },
-      el("p", { dir: "auto" }, statement, " ",
-        place && el("a", { href: `#${run.id}/${place.id}` }, "Show it in the text")),
-      el("p", { class: "side objection" }, reason)))));
+    el("ul", {}, list.map(({ statement, reason, place }) => el("li", {},
+      el("p", { class: "statement", dir: "auto" }, statement),
+      el("p", {}, el("span", { class: "objection" }, reason), " ",
+        place && el("a", { href: `#${run.id}/${place.id}` }, "Show it in the text"))))));
 }

@@ -1,11 +1,12 @@
 /** The buttons beside a run's title.
  *
- *  To add something to do with a finished report, add an entry to `REPORT`: a `label`, and either
- *  `run(run)`, which may be async and may return a new label to confirm, or `href(run)` for a link.
- *  With `when(run)`, it is only there if that is true. */
+ *  To add something to do with a finished report, add an entry to `REPORT`: a `label`, the name of an
+ *  `icon`, and either `run(run)`, which may be async and may return a new label to confirm, or
+ *  `href(run)` for a link. With `when(run)`, it is only there if that is true. */
 
 import { post, remove } from "../api.js";
-import { act, confirmed, el } from "../dom.js";
+import { act, confirmed, el, patch } from "../dom.js";
+import { icon } from "../icons.js";
 import { drop } from "../runs.js";
 import { blocks, write } from "./markdown.js";
 import { reusable } from "./version.js";
@@ -14,10 +15,10 @@ const reportFile = (run) => `/api/runs/${run.id}/report.md`;
 
 const REPORT = [
   // Browsers only let secure pages use the clipboard.
-  navigator.clipboard && { label: "Copy report", run: copy },
-  { label: "Download", href: reportFile },
-  { label: "Print", run: () => window.print() },
-  { label: "New version", when: reusable, href: (run) => `#${run.id}/version-form` },
+  navigator.clipboard && { label: "Copy report", icon: "copy", run: copy },
+  { label: "Download", icon: "save", href: reportFile },
+  { label: "Print", icon: "print", run: () => window.print() },
+  { label: "New version", icon: "version", when: reusable, href: (run) => `#${run.id}/version-form` },
 ].filter(Boolean);
 
 /** Copy the report twice: with headings and links for documents and mail, as Markdown for the rest. */
@@ -64,18 +65,18 @@ async function deleteRun(run) {
 }
 
 export function actions(run, error) {
-  const button = (label, task, props = {}) => el("button", { type: "button", "data-key": label, ...props,
+  const button = (label, name, task, props = {}) => el("button", { type: "button", "data-key": label, ...props,
     onclick: ({ currentTarget }) => act(currentTarget, error, async () => {
       const news = await task(run);
       if (!news) return;
-      currentTarget.textContent = news;
-      setTimeout(() => { currentTarget.textContent = label; }, 2500);
-    }) }, label);
+      patch(currentTarget, icon("tick"), news);
+      setTimeout(() => patch(currentTarget, icon(name), label), 2500);
+    }) }, icon(name), label);
   return [
-    run.status === "running" && button("Stop", () => post(`runs/${run.id}/stop`)),
+    run.status === "running" && button("Stop", "stop", () => post(`runs/${run.id}/stop`)),
     run.report !== null && REPORT.filter(({ when }) => !when || when(run)).map((action) => (action.href
-      ? el("a", { class: "button", href: action.href(run), "data-key": action.label }, action.label)
-      : button(action.label, action.run))),
-    button("Delete", deleteRun, { class: "quiet" }),
+      ? el("a", { class: "button quiet", href: action.href(run), "data-key": action.label }, icon(action.icon), action.label)
+      : button(action.label, action.icon, action.run, { class: action.run === copy ? null : "quiet" }))),
+    button("Delete", "bin", deleteRun, { class: "quiet delete" }),
   ];
 }

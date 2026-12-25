@@ -2,6 +2,7 @@
 
 import { el } from "../dom.js";
 import { published } from "../format.js";
+import { icon, sign } from "../icons.js";
 import { LEFT_OUT, thrownOut } from "./state.js";
 
 const isWeb = (url) => /^https?:\/\//.test(url);
@@ -12,6 +13,7 @@ const KINDS = {
   press_release: "Press release",
   community: "Anyone can post there",
 };
+const WEAK = ["press_release", "community"]; // kinds that prove little
 
 /** Where a source is from, in a few words: the site, the journal, or the reader's own file. */
 export function origin({ url, title }) {
@@ -24,17 +26,24 @@ export function origin({ url, title }) {
 /** The same, for places that show the title as well. */
 export const place = (source) => (isWeb(source.url) ? origin(source) : "Your document");
 
-/** What the margin says about a source: where it is from, what it is, and whether it stands alone. */
+/** The lines about a source: where it is from, what it is, and whether it stands alone. */
 export function about({ url, title, kind, date, same_as, why }) {
   const from = place({ url, title });
   const dated = date && !from.includes(date.slice(0, 4)); // a journal comes with its year
-  return [dated ? `${from}, ${published(date)}` : from, KINDS[kind], same_as && `Same ${why} as source ${same_as}`]
-    .filter(Boolean).map((line) => el("p", {}, line));
+  return el("p", { class: "about" },
+    el("span", { class: "from" }, icon(isWeb(url) ? "web" : "file"), el("span", {}, dated ? `${from}, ${published(date)}` : from)),
+    KINDS[kind] && el("span", { class: `badge${WEAK.includes(kind) ? " weak" : ""}` }, icon(kind), KINDS[kind]),
+    same_as && el("span", {}, `Same ${why} as source ${same_as}`));
 }
 
 export const sourceLink = ({ url, title }) => (isWeb(url)
   ? el("a", { href: url, target: "_blank", rel: "noopener noreferrer", dir: "auto" }, title || url)
   : el("span", { dir: "auto" }, title));
+
+/** A source as it is shown everywhere: its number, if it has one, its title, and the lines about it. */
+export const heading = (source) => el("div", { class: "source" },
+  source.n && el("b", { class: "num" }, source.n),
+  el("div", {}, el("p", { class: "name" }, sourceLink(source)), about(source)));
 
 /** Words that really are in a source. Nothing else in the app is highlighted. */
 export const quote = (text) => el("blockquote", { dir: "auto" }, el("mark", {}, text));
@@ -53,8 +62,9 @@ function provenance(run, url, text) {
   for (const [id, lane] of Object.entries(run.lanes)) {
     const found = lane.findings?.find((f) => f.url === url && f.quote === text);
     if (found) {
-      return el("p", {}, "Found by ", el("a", { href: `#${run.id}/q${id}` }, `researcher ${id}`),
-        found.preview && ", in a search preview. The page was not read in full");
+      return el("p", { class: "found" }, sign("round", "done", id),
+        el("span", {}, "Found by ", el("a", { href: `#${run.id}/q${id}` }, `researcher ${id}`),
+          found.preview && ", in a search preview. The page was not read in full"));
     }
   }
   return null;
@@ -65,19 +75,16 @@ export function note(run, { n, statement }, close) {
   const source = run.sources.find((s) => s.n === n);
   if (!source) return null;
   return el("div", { class: "note-card", id: "note", role: "group", "aria-label": `Quotes from source ${n}` },
-    el("p", { class: "note-source" }, el("b", {}, n), " ", sourceLink(source)),
-    about(source),
+    heading(source),
     closest(statement, source.evidence).map((item) => [
       quote(item.quote), provenance(run, source.url, item.quote)]),
-    el("button", { type: "button", class: "quiet", onclick: close }, "Close"));
+    el("button", { type: "button", class: "quiet", onclick: close }, icon("cross"), "Close"));
 }
 
 /** The numbered list at the end of a report, with every quote used. */
 export const sourceList = (sources) => el("ol", { class: "sources" }, sources.map((source) =>
   el("li", { "data-key": `source-${source.n}` },
-    el("div", { class: "row" },
-      el("div", {}, el("b", {}, source.n), " ", sourceLink(source)),
-      el("div", { class: "side" }, about(source))),
+    heading(source),
     el("details", {},
       el("summary", {}, source.evidence.length === 1 ? "1 quote used" : `${source.evidence.length} quotes used`),
       source.evidence.map((item) => quote(item.quote))))));
@@ -94,7 +101,7 @@ export function finding(run, f) {
     el("div", { class: "side" },
       yours ? el("p", { class: "yours" }, yours)
         : doubt && el("p", { class: "objection" }, `${out ? "Thrown out" : "Doubted"}. ${doubt}`),
-      f.url && [el("p", {}, sourceLink(f)), about(f)],
+      f.url && heading({ ...f, n: null }),
       f.preview && el("p", {}, "From a search result or abstract. The full text was not read"),
       f.confidence === "low" && !out && el("p", {}, "The researcher was not sure about this one")));
 }

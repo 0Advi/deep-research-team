@@ -8,6 +8,7 @@ import { $, act, say, setText } from "./dom.js";
 import { loadDocuments, startDocuments } from "./documents.js";
 import { duration } from "./format.js";
 import { drawRuns, startHome } from "./home.js";
+import { startIcons } from "./icons.js";
 import { announce, onScreen } from "./notify.js";
 import { closeRun, openRun, startRunPage } from "./run/view.js";
 import * as runs from "./runs.js";
@@ -88,7 +89,7 @@ function askToSignIn({ can_set_up: first, has_password: ready }) {
   if (first) field.minLength = 12;
   const reveal = (visible) => {
     field.type = visible ? "text" : "password";
-    $("reveal").firstChild.data = visible ? "Hide" : "Show";
+    setText($("reveal").querySelector("span"), visible ? "Hide" : "Show");
   };
   $("reveal").onclick = () => {
     reveal(field.type === "password");
@@ -113,6 +114,7 @@ async function begin() {
   else askToSignIn(session);
 }
 
+startIcons();
 $("skip").onclick = () => document.querySelector("main:not([hidden]) h1").focus();
 $("retry").onclick = () => location.reload();
 try {
