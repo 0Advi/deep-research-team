@@ -383,6 +383,11 @@ progress { appearance: none; display: block; width: 100%; height: 7px; border: 0
 #documents li { display: flex; justify-content: space-between; align-items: center; gap: .75rem; padding: .3rem 0; }
 #documents li + li { border-top: 1px solid var(--line); }
 #documents button { flex: none; }
+.doc { display: flex; gap: .5rem; min-width: 0; }
+.doc .icon { margin-top: .15em; color: var(--round); }
+.places .doc .icon { color: var(--round); }
+#add-page { justify-self: stretch; }
+#add-page input { padding-block: .4rem; }
 #documents li.note { justify-content: start; color: var(--soft); }
 #documents li.note::before { content: ""; flex: none; width: 1em; height: 1em; border: 2px solid; border-inline-color: transparent; border-radius: 50%; animation: turn 1s linear infinite; }
 #documents li.error { color: var(--red); }

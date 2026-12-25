@@ -551,7 +551,9 @@ async def remember(state: ResearchState, runtime: Runtime[Deps]) -> dict:
                 "question": state["question"],
                 "summary": " ".join(without_citations(summary).split())[:600],
                 "date": datetime.now(UTC).date().isoformat(),
-                "private": any(s["url"].startswith("doc:") for s in state["sources"]),
+                "private": any(
+                    s["url"].startswith("doc:") and not s.get("link") for s in state["sources"]
+                ),
             },
         )
     return {}

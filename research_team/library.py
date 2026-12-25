@@ -11,17 +11,23 @@ import math
 import re
 import sqlite3
 import uuid
+import zipfile
 from contextlib import closing
 from pathlib import Path
 from typing import Protocol
 
 import sqlite_vec
+import trafilatura
+from lxml import etree
 from pypdf import PdfReader
 
 from .errors import ModelSetupError
+from .verify import LEFT_OUT_HERE
 
 log = logging.getLogger(__name__)
 CANDIDATES, EMBED_BATCH = 12, 32
+MOST_XML = 50_000_000  # bytes of an unpacked Word file
+WORD_XML = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
 CHUNK_WORDS, OVERLAP_WORDS = 220, 40
 STOPWORDS = set(
@@ -71,7 +77,7 @@ def relevant_parts(text: str, question: str, limit: int) -> str:
         w: math.log(1 + len(blocks) / (1 + sum(w in f for f in found))) for w in terms(question)
     }
     order = sorted(range(len(blocks)), key=lambda n: -sum(weight.get(w, 0) for w in found[n]))
-    gap = "[Part of this page was left out here]\n"
+    gap = f"{LEFT_OUT_HERE}\n"
     keep, used = set(), 0
     for n in [0, *order]:
         needed = size(blocks[n] + gap)
@@ -83,6 +89,44 @@ def relevant_parts(text: str, question: str, limit: int) -> str:
         out += ("" if n == last + 1 else gap) + blocks[n]
         last = n
     return out
+
+
+def plain_text(name: str, data: bytes) -> str:
+    """The text of a Word file, a saved web page or a text file."""
+    kind = Path(name).suffix.lower()
+    if kind == ".docx":
+        try:
+            return docx_text(data)
+        except Exception as e:
+            raise ValueError(
+                "This Word file could not be read. It may be damaged or locked."
+            ) from e
+    if kind in (".html", ".htm"):
+        return trafilatura.extract(data, include_comments=False) or ""
+    if kind == ".doc":
+        raise ValueError("This is an old Word file. Save it as .docx or PDF first.")
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError as e:
+        raise ValueError("This is not a PDF, a Word file, a web page or a text file.") from e
+
+
+def docx_text(data: bytes) -> str:
+    """The paragraphs of a Word file, which is a ZIP archive of XML."""
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        main = archive.getinfo("word/document.xml")
+        if main.file_size > MOST_XML:  # a small archive can unpack to more than there is memory
+            raise ValueError("too large")
+        xml = archive.read(main)
+    # Whoever wrote the file must not make this program load anything else.
+    parser = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False)
+    root = etree.fromstring(xml, parser)
+    paragraphs = []
+    for paragraph in root.iter(f"{WORD_XML}p"):
+        parts = {f"{WORD_XML}t": None, f"{WORD_XML}tab": " ", f"{WORD_XML}br": "\n"}
+        text = "".join(parts[n.tag] or n.text or "" for n in paragraph.iter(*parts))
+        paragraphs.append(text)
+    return "\n".join(paragraphs)
 
 
 class Embedder(Protocol):
@@ -127,8 +171,10 @@ class Library:
                 "create virtual table if not exists chunks using fts5"
                 "(text, label unindexed, doc_id unindexed, tokenize='porter unicode61')"
             )
-            if "digest" not in {r["name"] for r in db.execute("pragma table_info(docs)")}:
-                db.execute("alter table docs add column digest text")
+            known = {r["name"] for r in db.execute("pragma table_info(docs)")}
+            for column in ("digest", "link"):  # `link`: where a page from the web is
+                if column not in known:
+                    db.execute(f"alter table docs add column {column} text")
             db.execute(
                 "create table if not exists vectors"
                 "(chunk integer, model text, vector blob, primary key (chunk, model))"
@@ -149,37 +195,43 @@ class Library:
             db.enable_load_extension(False)
         return db
 
-    def add(self, name: str, data: bytes) -> dict:
-        """Index a PDF or text file. Raises ValueError if it holds no readable text."""
+    def add(self, name: str, data: bytes, link: str = "") -> dict:
+        """Index a file, or the text of the web page at `link`. Raises ValueError if it holds no
+        readable text."""
         digest = hashlib.sha256(data).hexdigest()
         with closing(self._connect()) as db:
             same = db.execute(
-                "select id, name, parts from docs where digest = ?", (digest,)
+                "select id, name, parts, link from docs where digest = ?", (digest,)
             ).fetchone()
         if same:
             return dict(same)
-        if name.lower().endswith(".pdf"):
+        if name.lower().endswith(".pdf") and not link:
             try:
                 pages = pdf_pages(data)
             except Exception as e:
                 raise ValueError("This PDF could not be read. It may be damaged or locked.") from e
             chunks = [(c, f"page {i}") for i, p in enumerate(pages, 1) for c in split_words(p)]
         else:
-            try:
-                text = data.decode("utf-8")
-            except UnicodeDecodeError as e:
-                raise ValueError("This file is not a PDF or UTF-8 text.") from e
+            text = data.decode() if link else plain_text(name, data)
             chunks = [(c, f"part {i}") for i, c in enumerate(split_words(text), 1)]
         if not chunks:
             raise ValueError("No text found. Scanned PDFs need text recognition (OCR) first.")
         doc_id = uuid.uuid4().hex[:12]
         with closing(self._connect()) as db, db:
-            db.execute("insert into docs values (?, ?, ?, ?)", (doc_id, name, len(chunks), digest))
+            db.execute(
+                "insert into docs (id, name, parts, digest, link) values (?, ?, ?, ?, ?)",
+                (doc_id, name, len(chunks), digest, link),
+            )
             db.executemany(
                 "insert into chunks values (?, ?, ?)", [(c, label, doc_id) for c, label in chunks]
             )
         self._add_vectors()
-        return {"id": doc_id, "name": name, "parts": len(chunks)}
+        return {"id": doc_id, "name": name, "parts": len(chunks), "link": link}
+
+    def has_pages(self) -> bool:
+        """Whether there is a page from the web among the documents."""
+        with closing(self._connect()) as db:
+            return db.execute("select 1 from docs where link != ''").fetchone() is not None
 
     def _add_vectors(self) -> bool:
         """Embed every passage that has no vector yet, including ones added before the embedding
@@ -240,7 +292,8 @@ class Library:
 
     def all(self) -> list[dict]:
         with closing(self._connect()) as db:
-            return [dict(r) for r in db.execute("select id, name, parts from docs order by name")]
+            rows = db.execute("select id, name, parts, link from docs order by name")
+            return [dict(r) for r in rows]
 
     def delete(self, doc_id: str) -> None:
         with closing(self._connect()) as db, db:
@@ -251,14 +304,17 @@ class Library:
             db.execute("delete from chunks where doc_id = ?", (doc_id,))
             db.execute("delete from docs where id = ?", (doc_id,))
 
-    def search(self, query: str, limit: int = 4) -> list[dict]:
-        best = merge_rankings(self._by_words(query), self._by_meaning(query))[:limit]
+    def search(self, query: str, limit: int = 4, only_public: bool = False) -> list[dict]:
+        """Passages that fit a query. `only_public`: from pages of the web, not from files."""
+        best = merge_rankings(self._by_words(query), self._by_meaning(query))
+        if not only_public:  # otherwise some of them are about to go
+            best = best[:limit]
         marks = ",".join("?" * len(best))
         with closing(self._connect()) as db:
             rows = {
                 r["n"]: r
                 for r in db.execute(
-                    "select chunks.rowid as n, text, label, name, doc_id from chunks "
+                    "select chunks.rowid as n, text, label, name, doc_id, link from chunks "
                     f"join docs on docs.id = doc_id where chunks.rowid in ({marks})",
                     best,
                 )
@@ -268,7 +324,8 @@ class Library:
                 "url": f"doc://{r['doc_id']}/{n}",
                 "title": f"{r['name']}, {r['label']}",
                 "text": r["text"],
+                "link": r["link"] or "",
             }
             for n in best
-            if (r := rows.get(n))
-        ]
+            if (r := rows.get(n)) and (r["link"] or not only_public)
+        ][:limit]

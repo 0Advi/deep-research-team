@@ -128,6 +128,10 @@ class Finding(TypedDict):
     preview: bool  # quoted from a search result, not from a page read in full
     kind: str  # see sources.KINDS
     date: str  # when the source says it was published: a year, a day or nothing
+    before: str  # what stands around the quote in the source
+    after: str
+    link: str  # where a page is on the web, if the user added it to the documents
+    authors: str
 
 
 class Evidence(TypedDict):
@@ -135,6 +139,8 @@ class Evidence(TypedDict):
     text: str
     preview: bool
     date: str
+    link: str
+    authors: str
     print: bytes  # fingerprint of the whole text; `text` may be only a part of it
 
 

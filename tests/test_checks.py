@@ -421,12 +421,14 @@ def test_paper_records_become_plain_text():
         "abstract": "<jats:p>Savings were <jats:italic>24</jats:italic> percent.</jats:p>",
         "issued": {"date-parts": [[2025, 6]]},
         "container-title": ["Energy"],
+        "author": [{"family": "Meyer", "given": "Anna"}],
     }
     assert web.paper(record) == {
         "url": "https://doi.org/10.1/x",
         "title": "Heat & cold (Energy, 2025)",
         "text": "Savings were 24 percent.",
         "date": "2025",
+        "authors": "Meyer, Anna",
     }
     assert web.paper(record | {"issued": {"date-parts": [[None]]}})["title"].endswith("(Energy)")
 

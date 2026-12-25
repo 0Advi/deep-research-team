@@ -27,8 +27,9 @@ from .library import Library, build_embedder
 from .models import Models
 from .models_api import router as model_routes
 from .report import report_markdown
-from .researcher import Deps
+from .researcher import Deps, title_of
 from .runs import END_STATES, Conflict, RunManager
+from .web import FetchError
 
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
@@ -73,6 +74,10 @@ class NewRun(BaseModel):
     look: Look = Look()
     choose_evidence: bool = False  # pause before the report is written
     settle_disagreements: bool = False  # research and judge contradictions; costs more
+
+
+class Page(BaseModel):
+    address: str = Field(min_length=4, max_length=2000)
 
 
 class FollowUp(BaseModel):
@@ -305,6 +310,18 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
             return await asyncio.to_thread(request.app.state.deps.library.add, name, data)
         except ValueError as e:
             raise HTTPException(422, str(e)) from e
+
+    @app.post("/api/documents/page", status_code=201)
+    async def add_page(body: Page, request: Request):
+        """Read a page of the web now, and keep its text with the documents."""
+        deps = request.app.state.deps
+        link = body.address if "://" in body.address else f"https://{body.address}"
+        try:
+            text = await deps.fetch(link)
+            name = title_of(text) or link
+            return await asyncio.to_thread(deps.library.add, name, text.encode(), link)
+        except (FetchError, ValueError) as e:
+            raise HTTPException(422, f"{e}".rstrip(".") + ".") from e
 
     @app.delete("/api/documents/{doc_id}", status_code=204)
     def delete_document(doc_id: str, request: Request):

@@ -109,9 +109,16 @@
       </details>
       <ul id="documents"></ul>
       <label class="button add-files" data-icon="add">Add files
-        <input id="files" type="file" multiple accept=".pdf,.txt,.md,.csv">
+        <input id="files" type="file" multiple accept=".pdf,.docx,.html,.htm,.txt,.md,.csv">
       </label>
-      <p class="quiet-text">PDF or text, up to 20 MB each. You can also drop files anywhere on this page.</p>
+      <form id="add-page" class="join">
+        <label for="page" class="sr">Address of a web page to add</label>
+        <input id="page" type="text" inputmode="url" required minlength="4" maxlength="2000" autocomplete="off" autocapitalize="off"
+          spellcheck="false" placeholder="Address of a page">
+        <button>Add</button>
+      </form>
+      <p class="quiet-text">PDF, Word, web pages or text, up to 20 MB each. You can also drop files and folders anywhere on
+        this page.</p>
       <p id="documents-error" class="error" role="alert"></p>
     </section>
   </div>
@@ -247,7 +254,7 @@
 </div>
 
 <p id="say" class="room" role="status"></p>
-<p id="drop" class="room" hidden><span data-icon="file">Drop the files to add them to your documents</span></p>
+<p id="drop" class="room" hidden><span data-icon="file">Drop files or folders to add them to your documents</span></p>
 <noscript>This page needs JavaScript. Switch it on in your browser and load the page again.</noscript>
 </body>
 </html>

@@ -22,6 +22,7 @@ from .library import pdf_pages
 
 MAX_BYTES, MAX_REDIRECTS, SEARCH_ATTEMPTS = 5_000_000, 5, 3
 USER_AGENT = "Mozilla/5.0 (compatible; research-reader/1.0)"
+LINK = re.compile(r"https?://[^\s<>\"']+")
 PUBLISHED = re.compile(r"Published: (\d{4}-\d\d-\d\d)\n")
 
 # On Yahoo's page, some results contain all the results after them. `ddgs` takes every text inside
@@ -133,7 +134,14 @@ def paper(item: dict) -> dict:
         "title": f"{title} ({details})" if details else title,
         "text": re.sub(r"\s+", " ", abstract).strip()[:2500],
         "date": str(year or ""),
+        "authors": authors(item.get("author", [])),
     }
+
+
+def authors(people: list[dict]) -> str:
+    """Names as reference managers want them: "Meyer, Anna and Kim, Bo"."""
+    names = [", ".join(filter(None, (p.get("family"), p.get("given")))) for p in people]
+    return " and ".join(name for name in names if name)
 
 
 async def search_papers(query: str, limit: int = 5) -> list[dict]:
@@ -142,7 +150,7 @@ async def search_papers(query: str, limit: int = 5) -> list[dict]:
         "query.bibliographic": query,
         "rows": limit,
         "filter": "has-abstract:true,type:journal-article",
-        "select": "DOI,title,abstract,issued,container-title",
+        "select": "DOI,title,abstract,issued,container-title,author",
     }
     try:
         async with httpx.AsyncClient(timeout=30) as client:

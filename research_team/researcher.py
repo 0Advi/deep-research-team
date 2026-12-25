@@ -9,6 +9,7 @@ extract
 
 import asyncio
 import logging
+import textwrap
 from dataclasses import dataclass
 from itertools import zip_longest
 from uuid import uuid4
@@ -26,13 +27,14 @@ from .library import Library, relevant_parts, size, terms
 from .llm import LLM
 from .schemas import Evidence, Extraction, ResearcherState
 from .sources import fingerprint, host, kind, same_publisher, within
-from .verify import quote_in_text, tidy_findings, without_citations
-from .web import FetchError, fetch_page, published, search_papers, search_web
+from .verify import around, quote_in_text, tidy_findings, without_citations
+from .web import LINK, FetchError, fetch_page, published, search_papers, search_web
 
 log = logging.getLogger(__name__)
 FULL_PAGES = 5  # as many pages as `extract` has room for
 MOST_TRIED, PATIENCE = 10, 10  # pages that `open_pages` tries at once, and seconds for each
 MOST_RESULTS = 6  # of one search
+MOST_NAMED = 3  # pages whose addresses are in the question
 
 
 @dataclass
@@ -47,6 +49,11 @@ class Deps:
     search = staticmethod(search_web)
     fetch = staticmethod(fetch_page)
     papers = staticmethod(search_papers)
+
+    @property
+    def may_search_documents(self) -> bool:
+        """Web pages that the user added to the documents are no secret, whoever reads them."""
+        return self.documents or self.library.has_pages()
 
     @property
     def researcher(self) -> LLM:
@@ -103,13 +110,49 @@ PLACES = {  # tool -> what the user calls it (choices.Look), and what the resear
 
 
 def allowed(look: dict, documents: bool = True) -> list:
-    """The tools for the places where the user wants the team to look."""
+    """The tools for the places where the user wants the team to look. `documents`: whether there
+    are any that this model may see."""
     names = {name for name, (place, _) in PLACES.items() if look.get(place, True)}
     if not documents:
         names.discard("search_documents")
     if names.intersection(PREVIEWS):
         names.add("read_page")
     return [tool for tool in TOOLS if tool.name in names]
+
+
+async def named_pages(state: ResearcherState, deps: Deps) -> tuple[str, dict]:
+    """The pages whose addresses the user put into the question: what to tell the researcher about
+    them, and the evidence."""
+    blocks, evidence = [], {}
+    links = [link.rstrip(".,;:!?)") for link in LINK.findall(state["overall_question"])]
+    for link in list(dict.fromkeys(links))[:MOST_NAMED]:
+        progress(state["task"], "reading", link)
+        try:
+            page = await deps.fetch(link)
+        except FetchError as error:
+            progress(state["task"], "unreadable", link)
+            blocks.append(f"{link} could not be opened: {error}.")
+            continue
+        text = relevant_parts(page, state["task"]["question"], deps.page_bytes)
+        evidence[link] = {
+            "title": title_of(page) or link,
+            "text": text,
+            "preview": False,
+            "date": published(page),
+            "print": await asyncio.to_thread(fingerprint, page),
+        }
+        blocks.append(prompts.source_block(link, evidence[link]["title"], link, text))
+    if not blocks:
+        return "", {}
+    return "\n\nThe user named these pages, so start from them:\n" + "\n\n".join(blocks), evidence
+
+
+def title_of(page: str) -> str:
+    """The first line of a page that could be its title."""
+    for line in page.splitlines()[:5]:
+        if len(line) > 8 and not line.startswith("Published: "):
+            return textwrap.shorten(line.strip("# "), 110)
+    return ""
 
 
 async def search_sites(query: str, look: dict, deps: Deps) -> list[dict]:
@@ -135,7 +178,7 @@ def progress(task: dict, stage: str, detail: str = "") -> None:
 async def agent(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
     deps, task = runtime.context, state["task"]
     messages, new = state.get("messages", []), []
-    tools = allowed(state.get("look", {}), deps.documents)
+    tools, evidence = allowed(state.get("look", {}), deps.may_search_documents), {}
     searches = [tool.name for tool in tools if tool.name in PLACES]
     if not messages:
         brief = (
@@ -146,6 +189,8 @@ async def agent(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
             brief += f"\n\n{prompts.two_sides(state['sides'])}"
         if len(searches) < len(PLACES):
             brief += f"\n\nLook only in {' and '.join(PLACES[name][1] for name in searches)}."
+        named, evidence = await named_pages(state, deps)
+        brief += named
         new = [
             SystemMessage(prompts.system(prompts.RESEARCH, max_steps=deps.settings.max_steps)),
             HumanMessage(brief),
@@ -158,7 +203,11 @@ async def agent(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
         # the question as it is.
         search = {"name": searches[0], "args": {"query": task["question"]}, "id": uuid4().hex}
         reply = AIMessage("", tool_calls=[] if state.get("evidence") else [search])
-    return {"messages": [*new, reply], "steps": state.get("steps", 0) + 1}
+    return {
+        "messages": [*new, reply],
+        "steps": state.get("steps", 0) + 1,
+        "evidence": evidence,
+    }
 
 
 def mentions(text: str, state: ResearcherState) -> int:
@@ -174,8 +223,7 @@ async def read_in_full(url: str, state: ResearcherState, deps: Deps) -> Evidence
     # An error or a login page mentions next to nothing of what its search result did.
     if 3 * mentions(text, state) < mentions(f"{known['title']} {known['text']}", state):
         raise FetchError("The site shows something else there, such as an error or a login page")
-    return {
-        "title": known["title"],
+    return known | {
         "text": text,
         "preview": False,
         "date": published(page) or known.get("date", ""),
@@ -188,7 +236,7 @@ async def run_tool(call: dict, state: ResearcherState, deps: Deps) -> tuple[str,
     name, args, task = call["name"], call["args"], state["task"]
     known, look = state.get("evidence", {}), state.get("look", {})
     try:
-        if name not in {tool.name for tool in allowed(look, deps.documents)}:
+        if name not in {tool.name for tool in allowed(look, deps.may_search_documents)}:
             raise FetchError(f"There is no tool called {name}")
         if name == "read_page":
             url = str(args.get("url", ""))
@@ -214,7 +262,8 @@ async def run_tool(call: dict, state: ResearcherState, deps: Deps) -> tuple[str,
             progress(task, "searching", f"Papers: {query}")
             results = await deps.papers(query)
         else:
-            results = await asyncio.to_thread(deps.library.search, query)
+            only_public = not deps.documents
+            results = await asyncio.to_thread(deps.library.search, query, only_public=only_public)
             if results or not look.get("web", True):
                 progress(task, "searching", f"Your documents: {query}")
     except FetchError as e:
@@ -230,6 +279,8 @@ async def run_tool(call: dict, state: ResearcherState, deps: Deps) -> tuple[str,
             "text": r["text"],
             "preview": name in PREVIEWS,
             "date": r.get("date", ""),
+            "link": r.get("link", ""),
+            "authors": r.get("authors", ""),
             "print": fingerprint(r["text"]),
         }
         for r in results
@@ -339,6 +390,8 @@ async def extract(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
     findings = []
     for n, f in enumerate(tidy_findings(result["findings"], deps.settings.max_findings), 1):
         source = evidence.get(f["source"])
+        text = source["text"] if source else ""
+        before, after = await asyncio.to_thread(around, f["quote"], text)
         findings.append(
             {
                 "id": f"{task['id']}-{n}",
@@ -351,8 +404,11 @@ async def extract(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
                 "preview": bool(source) and is_preview(source),
                 "kind": kind(source["url"] if source else ""),
                 "date": source.get("date", "") if source else "",
-                "verified": bool(source)
-                and await asyncio.to_thread(quote_in_text, f["quote"], source["text"]),
+                "link": source.get("link", "") if source else "",
+                "authors": source.get("authors", "") if source else "",
+                "before": before,
+                "after": after,
+                "verified": await asyncio.to_thread(quote_in_text, f["quote"], text),
             }
         )
     return {"findings": findings}

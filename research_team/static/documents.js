@@ -1,12 +1,15 @@
-/** The reader's own files: listing them, adding several at once, dropping them anywhere, removing. */
+/** The reader's own files, and pages of the web kept with them: listing, adding several at once, dropping
+ *  files and folders anywhere, removing. */
 
-import { api, remove } from "./api.js";
+import { api, post, remove } from "./api.js";
 import { $, act, confirmed, el, patch, say } from "./dom.js";
 import { plural } from "./format.js";
 import { icon } from "./icons.js";
 import { glide } from "./motion.js";
 
 const MAX_BYTES = 20_000_000;
+const READABLE = /\.(pdf|docx|html?|txt|md|csv)$/i; // of a folder, only these are taken
+const MOST = 200; // files of a folder
 let documents = [];
 let adding = []; // [{ name, error }], where `error` is empty while the file is on its way
 
@@ -18,7 +21,7 @@ export async function loadDocuments() {
 const draw = () => glide($("documents"), () => {
   patch($("documents"),
     documents.map((doc) => el("li", { "data-key": doc.id },
-      el("span", { dir: "auto" }, doc.name),
+      el("span", { class: "doc" }, icon(doc.link ? "web" : "file"), el("span", { dir: "auto" }, doc.name)),
       el("button", { type: "button", class: "quiet", "aria-label": `Remove ${doc.name}`,
         onclick: (event) => take(event.currentTarget, doc) }, icon("cross"), "Remove"))),
     adding.map(({ name, error }, i) => el("li", { "data-key": `new-${i}`, class: error ? "error" : "note" },
@@ -45,7 +48,7 @@ async function send(file) {
   if (file.size > MAX_BYTES) throw new Error("Files can be up to 20 MB.");
   // Sending something unreadable would look as if the server did not answer.
   await file.slice(0, 1).arrayBuffer().catch(() => {
-    throw new Error("It can’t be read. If it is a folder, add the files inside it.");
+    throw new Error("It can’t be read. A folder can be dropped on this page.");
   });
   const body = new FormData();
   body.append("file", file);
@@ -72,7 +75,38 @@ async function addFiles(files) {
     .filter(Boolean).join(" "));
 }
 
+/** The files that were dropped, and those in the folders among them. */
+async function dropped({ items, files }) {
+  const entries = [...items].map((item) => item.webkitGetAsEntry?.()).filter(Boolean);
+  if (!entries.some((entry) => entry.isDirectory)) return [...files];
+  const found = [];
+  const walk = async (entry, inside) => {
+    if (found.length >= MOST || entry.name.startsWith(".")) return;
+    if (entry.isFile) {
+      if (!inside || READABLE.test(entry.name)) found.push(await new Promise((resolve, reject) => entry.file(resolve, reject)));
+      return;
+    }
+    const reader = entry.createReader();
+    for (;;) { // it gives a part of a long folder at a time
+      const some = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+      if (!some.length) return;
+      for (const one of some) await walk(one, true);
+    }
+  };
+  for (const entry of entries) await walk(entry, false);
+  return found;
+}
+
 export function startDocuments() {
+  $("add-page").onsubmit = (event) => {
+    event.preventDefault();
+    act($("add-page").querySelector("button"), $("documents-error"), async () => {
+      const { name } = await post("documents/page", { address: $("page").value.trim() });
+      $("page").value = "";
+      await loadDocuments();
+      say(`Added “${name}”. The team can use it from now on.`);
+    });
+  };
   $("files").onchange = () => {
     addFiles($("files").files);
     $("files").value = "";
@@ -90,6 +124,7 @@ export function startDocuments() {
   window.addEventListener("dragover", withFiles(() => {}));
   window.addEventListener("drop", withFiles((event) => {
     depth = 0;
-    addFiles(event.dataTransfer.files);
+    dropped(event.dataTransfer).then((files) => (files.length ? addFiles(files)
+      : say("There is nothing in this folder that the team could read.")));
   }));
 }

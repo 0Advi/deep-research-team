@@ -41,6 +41,12 @@ class Conflict(Exception):
     """The run is not in a state that allows this action."""
 
 
+def is_private(source: dict) -> bool:
+    """Whether a source or a finding is from the owner's own files, and not from a page of the web
+    that the owner added to them."""
+    return source["url"].startswith("doc:") and not source.get("link")
+
+
 def noted(options: dict[str, bool | str | dict]) -> list[dict]:
     """The event that records what else the user chose with the question, if anything."""
     return [{"type": "options", **options}] if any(options.values()) else []
@@ -209,7 +215,7 @@ class RunManager:
         )
         data = {"follow_up": question, "findings": findings, "sources": sources}
         deps = await self.models.equip(self.deps)
-        if not deps.documents and any(s["url"].startswith("doc:") for s in sources):
+        if not deps.documents and any(map(is_private, sources)):
             raise ModelSetupError(KEPT_HOME)
         started = time.monotonic()
         text = ""
@@ -406,7 +412,7 @@ class RunManager:
             deps = await self._equipped(run_id)
             if not deps.documents:  # another model may have quoted them before
                 found = (await self.graph.aget_state(self._config(run_id))).values.get("findings")
-                if any(f["url"].startswith("doc:") for f in found or []):
+                if any(map(is_private, found or [])):
                     raise ModelSetupError(KEPT_HOME)
             config = {"callbacks": [usage], "max_concurrency": deps.parallel}
             stream = self.graph.astream(
