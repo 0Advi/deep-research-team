@@ -16,6 +16,9 @@
    Superclarendon is for what was asked and for headings (its kind was cut to pick out the entries of a
    dictionary), Charter for what is written and quoted, and Seravek for the interface. */
 
+/* The palette. Every colour of the app is one of these or mixed from them. Two places can't read a style
+   sheet and repeat them: the tab's icon and "theme-color" in index.html (--room, --round, --pen), and the
+   dot on that icon in notify.js (--lamp, --room). */
 :root {
   --scheme: light dark;
   color-scheme: var(--scheme);
@@ -29,17 +32,20 @@
   --line: light-dark(#ddd5e2, #564161);
   --edge: light-dark(#86748f, #a18fae); /* the outline of a control */
 
-  --ink: light-dark(#26142d, #f4edf7);
+  --deep: #26142d; /* the darkest ink. Shadows have its colour too */
+  --ink: light-dark(var(--deep), #f4edf7);
   --soft: light-dark(#5f4f67, #cabbd2);
   --pencil: light-dark(#6e6078, #a797b1);
-  --on-ink: light-dark(#fff, #26142d); /* on any of the strong colours below */
+  --on-ink: light-dark(#fff, var(--deep)); /* on any of the strong colours below */
 
-  --action: light-dark(#62257a, #e0aef5);
+  --lamp: #e0aef5; /* "action" in the room, whatever the theme */
+  --action: light-dark(#62257a, var(--lamp));
   --action-deep: light-dark(#471559, #f1d6fc);
   --tint: light-dark(#f3e7f8, #452b52);
 
-  --marker: light-dark(#ffe53d, #ead03e); /* the same pen at night, only a little dimmer */
-  --marked: #26142d; /* words under the marker */
+  --pen: #ffe53d;
+  --marker: light-dark(var(--pen), #ead03e); /* the same pen at night, only a little dimmer */
+  --marked: var(--deep); /* words under the marker */
   --red: light-dark(#b3261e, #ffa190);
   --red-tint: light-dark(#fdeeeb, #4d2430);
 
@@ -50,6 +56,12 @@
   --judge: light-dark(#b5305f, #ff9abb);
   --write: light-dark(#4a3a52, #eadff0);
   --check: light-dark(#1b7140, #7fd79a);
+
+  /* Mixed from the colours above */
+  --veil: color-mix(in srgb, var(--ink) 9%, transparent); /* in the room: under the pointer */
+  --here: color-mix(in srgb, var(--ink) 13%, transparent); /* in the room: where you are */
+  --shade: light-dark(color-mix(in srgb, var(--deep) 18%, transparent), color-mix(in srgb, #000 50%, transparent));
+  --float: 0 1rem 2.75rem var(--shade), 0 2px 6px var(--shade); /* the shadow of what floats */
 
   --title: Superclarendon, "Bookman Old Style", "URW Bookman", Rockwell, Georgia, serif;
   --text: Charter, "Bitstream Charter", "Sitka Text", Cambria, Georgia, serif;
@@ -93,7 +105,7 @@ mark {
 }
 :focus-visible { outline: 3px solid var(--action); outline-offset: 2px; border-radius: 4px; }
 [tabindex="-1"]:focus { outline: none; }
-::selection { background: light-dark(#dcb8ea, #7a4a90); }
+::selection { background: color-mix(in srgb, var(--action) 32%, var(--sheet)); }
 
 .sr, #skip:not(:focus) {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
@@ -173,11 +185,11 @@ button, .button {
 button.primary { background: var(--action); border-color: var(--action-deep); color: var(--on-ink); padding: .6875rem 1.15rem .625rem; }
 button.primary:hover { background: var(--action-deep); color: var(--on-ink); }
 button.primary .icon { color: inherit; }
-button.danger { background: var(--red); border-color: color-mix(in srgb, var(--red), #000 25%); color: var(--on-ink); }
-button.danger:hover { background: color-mix(in srgb, var(--red), #000 12%); color: var(--on-ink); }
+button.danger { background: var(--red); border-color: color-mix(in srgb, var(--red), var(--deep) 30%); color: var(--on-ink); }
+button.danger:hover { background: color-mix(in srgb, var(--red), var(--deep) 15%); color: var(--on-ink); }
 .quiet:is(button, .button, :active) { border: 0; margin: 0; background: none; color: var(--action); padding: .375rem .625rem; text-align: start; border-radius: 7px; }
 .quiet:is(button, .button):hover { background: var(--tint); color: var(--action-deep); }
-:is(.add-files, #examples button, #rail-toggle):not(:hover) { background: #ffffff17; } /* these lie in the room */
+:is(.add-files, #examples button, #rail-toggle):not(:hover) { background: var(--veil); } /* these lie in the room */
 /* While its task runs, the icon of a button turns. */
 button[aria-disabled="true"] { cursor: progress; }
 button[aria-disabled="true"] .icon { border: 2px solid; border-inline-color: transparent; border-radius: 50%; animation: turn 1s linear infinite; }
@@ -226,15 +238,15 @@ input[type="radio"] { border-radius: 50%; }
   display: flex; align-items: center; gap: .45em; margin: 0; padding: .4rem .7rem; border: 0; border-radius: 8px; background: none;
   color: var(--ink); font: 500 1.0625rem/1.4 var(--ui); text-decoration: none; white-space: nowrap;
 }
-#bar nav > :hover { background: #ffffff14; }
-#bar nav > [aria-current] { background: #ffffff1f; }
+#bar nav > :hover { background: var(--veil); }
+#bar nav > [aria-current] { background: var(--here); }
 #waiting { display: flex; gap: .25em; background: var(--action); color: var(--on-ink); border-radius: 1rem; padding: .1rem .6rem; font-size: .9375rem; }
 
 /* The lines of the team come together in marked words. */
 .brand { display: inline-flex; align-items: center; font: 700 1.1875rem/1.2 var(--title); letter-spacing: -.01em; text-decoration: none; white-space: nowrap; }
 .brand svg { width: 2.25rem; height: 1.75rem; margin-inline-end: -1px; }
 .brand path { fill: none; stroke: var(--role); stroke-width: 3; }
-:is(.brand, .promise) mark { background: #ffe53d; }
+:is(.brand, .promise) mark { background: var(--pen); }
 .brand mark { padding: .22em .45em .26em; border-radius: 2px; }
 
 /* ---------- Signing in ---------- */
@@ -264,7 +276,7 @@ input[type="radio"] { border-radius: 50%; }
 #ask h1 { font-size: clamp(1.625rem, 1.1rem + 2vw, 2.5rem); }
 #ask .paper { overflow: clip; border-color: light-dark(transparent, var(--edge)); } /* the outline of the field */
 #ask .paper:has(#question:focus-visible) { outline: 3px solid var(--action); outline-offset: 2px; }
-.room #ask .paper:has(#question:focus-visible) { outline-color: #e0aef5; } /* it lies in the room, whatever the theme */
+.room #ask .paper:has(#question:focus-visible) { outline-color: var(--lamp); } /* it lies in the room, whatever the theme */
 /* The field is at least as high as the example in it. Safari would only count what is typed. */
 .fit { display: grid; grid-template-columns: minmax(0, 1fr); }
 .fit::after { content: attr(data-example); visibility: hidden; }
@@ -335,7 +347,7 @@ input[type="radio"] { border-radius: 50%; }
 
 #settings, dialog {
   border: 1px solid var(--line); border-radius: 16px; background: var(--raised); color: var(--ink); padding: 1.5rem;
-  box-shadow: 0 1rem 3rem light-dark(#26142d40, #000a), 0 2px 6px light-dark(#26142d26, #0006); --ground: var(--raised);
+  box-shadow: var(--float); --ground: var(--raised);
 }
 #settings { inset: calc(var(--bar) + .25rem) max(1rem, calc(50vw - 44rem)) auto auto; width: min(22rem, calc(100vw - 2rem)); }
 #settings:popover-open { display: grid; gap: 1.25rem; justify-items: start; }
@@ -346,11 +358,11 @@ input[type="radio"] { border-radius: 50%; }
 .themes .check input { margin: 0; }
 .themes .icon { color: var(--soft); }
 dialog { max-width: min(29rem, calc(100vw - 2rem)); }
-dialog::backdrop { background: light-dark(#26142d8c, #000b); }
+dialog::backdrop { background: color-mix(in srgb, var(--deep) 60%, transparent); }
 dialog form { display: grid; gap: 1rem; }
 #say {
   position: fixed; right: 1rem; bottom: 1rem; z-index: 8; width: max-content; max-width: min(30rem, calc(100vw - 2rem));
-  border: 1px solid var(--line); border-radius: 12px; padding: .8rem 1.1rem; font-weight: 500; box-shadow: 0 .75rem 2rem #0005;
+  border: 1px solid var(--line); border-radius: 12px; padding: .8rem 1.1rem; font-weight: 500; box-shadow: var(--float);
 }
 #say:is(:empty, .unseen) { clip-path: inset(50%); pointer-events: none; }
 #drop {

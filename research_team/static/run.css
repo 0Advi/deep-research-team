@@ -33,7 +33,7 @@
 .stage.failed .what { color: var(--red); }
 
 .strokes { display: flex; flex-wrap: wrap; gap: 3px; padding-top: .4rem; }
-.strokes i { width: 14px; height: 8px; border-radius: 1px; background: #ffe53d; }
+.strokes i { width: 14px; height: 8px; border-radius: 1px; background: var(--pen); }
 .strokes.many { gap: 2px; }
 .strokes.many i { width: 6px; }
 .strokes .out { background: var(--line); }
@@ -71,8 +71,8 @@
 #contents a { display: block; margin-inline: -.75rem; padding: .3rem .75rem; border-radius: 8px; color: var(--soft); line-height: 1.35; text-decoration: none; }
 #contents .deep a { padding-inline-start: 1.75rem; }
 #contents li:has(span:empty) { display: none; } /* a heading without a word */
-#contents a:hover { background: #ffffff14; color: var(--ink); }
-#contents a[aria-current] { background: #ffffff1f; color: var(--ink); font-weight: 500; }
+#contents a:hover { background: var(--veil); color: var(--ink); }
+#contents a[aria-current] { background: var(--here); color: var(--ink); font-weight: 500; }
 
 /* ---------- The papers ---------- */
 
@@ -332,7 +332,7 @@ thead { border-bottom: 2px solid var(--edge); }
   /* How far the work is, one piece for each of the team */
   #progress { grid-column: 1 / -1; display: flex; gap: 3px; margin-top: .5rem; }
   #progress i { flex: 1; height: 4px; border-radius: 2px; background: var(--role); }
-  #progress .todo { background: #ffffff2b; }
+  #progress .todo { background: var(--here); }
   #progress .live { opacity: .6; }
   #rail-body {
     display: none; position: absolute; inset: 100% 0 auto; max-height: calc(100dvh - 5rem); overflow: auto; overscroll-behavior: contain;
@@ -354,7 +354,7 @@ thead { border-bottom: 2px solid var(--edge); }
   .prose .row > .side:has(.objection) { margin-top: .4rem; }
   html:has(.decide) { scroll-padding-bottom: 8rem; } /* so that the bar doesn't hide what has the focus */
   .decide { position: sticky; bottom: 0; z-index: 1; margin: 0 calc(1px - var(--pad)) calc(1px - 1.75rem); }
-  .decide > div { flex-direction: row-reverse; justify-content: start; padding: .8rem var(--pad); border-width: 1px 0 0; border-radius: 0 0 13px 13px; box-shadow: 0 -.5rem 1.5rem light-dark(#26142d1a, #0005); }
+  .decide > div { flex-direction: row-reverse; justify-content: start; padding: .8rem var(--pad); border-width: 1px 0 0; border-radius: 0 0 13px 13px; box-shadow: 0 -.5rem 1.5rem var(--shade); }
 }
 @media (min-width: 60em) {
   #run { display: grid; grid-template-columns: clamp(17rem, 25vw, 19rem) minmax(0, 1fr); align-items: stretch; min-height: calc(100vh - var(--bar)); }
@@ -362,7 +362,7 @@ thead { border-bottom: 2px solid var(--edge); }
   /* A line longer than the window scrolls on its own. The fades say that there is more. */
   #rail {
     position: sticky; top: 0; align-self: start; max-height: 100vh; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin;
-    padding: 1.25rem 1.5rem 3rem; mask-image: linear-gradient(transparent, #000 1rem calc(100% - 3rem), transparent);
+    padding: 1.25rem 1.5rem 3rem; mask-image: linear-gradient(transparent, black 1rem calc(100% - 3rem), transparent);
   }
   .rail-head { margin-bottom: 1.75rem; }
   :is(#rail-toggle, #progress) { display: none; }
@@ -395,7 +395,7 @@ thead { border-bottom: 2px solid var(--edge); }
   .prose .note-card {
     position: absolute; z-index: 2; margin: 0; inset-inline-start: calc(100% - var(--margin) - .6rem); width: calc(var(--margin) + 1.6rem);
     top: 0; top: max(anchor(--cite top, 0px) - .8rem, anchor(--reasons bottom, 0px) + .3rem);
-    box-shadow: 0 .75rem 2rem light-dark(#26142d33, #0009);
+    box-shadow: var(--float);
   }
   /* The decision lies in the margin, and stays in view along the whole panel. */
   .decide { position: absolute; inset: 0 0 0 auto; width: var(--margin); }
