@@ -2,6 +2,7 @@
  *  node --test tests/page.test.mjs */
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 // The little of a browser that this code needs.
@@ -22,6 +23,7 @@ const create = (tag) => new Element(tag);
 globalThis.Node = Element;
 globalThis.BroadcastChannel = class {}; // the real one would keep Node running
 globalThis.document = { createElement: create, createElementNS: (_, tag) => create(tag), activeElement: null };
+globalThis.matchMedia = () => ({ matches: false });
 Object.defineProperty(globalThis, "navigator", { value: { language: "en-US" }, configurable: true });
 
 const load = (name) => import(`../research_team/static/${name}.js`);
@@ -30,8 +32,14 @@ const { effort, headline, stages } = await load("run/stages");
 const { work } = await load("run/work");
 const { blocks, write } = await load("run/markdown");
 const { lines } = await load("run/questions");
+const { about } = await load("run/evidence");
+const { citedIn } = await load("run/report");
+const { icon } = await load("icons");
 const { duration, published } = await load("format");
 const { stateOf } = await load("runs");
+const { arrange, gist } = await load("list");
+const { team } = await load("home");
+const { pieces, route } = await load("run/thread");
 
 const QUESTIONS = [{ id: "1", question: "One?", why: "" }, { id: "2", question: "Two?", why: "" }];
 const found = (id, quote = id, more = {}) =>
@@ -166,6 +174,18 @@ test("a researcher's log tells the pages that opened from those that were closed
   assert.match(effort(run), /made 1 search and opened 2 pages/);
 });
 
+test("whoever is at work is named on top once somebody has come back, and results stand before steps", () => {
+  const run = after(RUNNING, ROUND, ["progress", { id: "1", stage: "searching", detail: "x" }]);
+  const page = () => work(run).flat(9).join("");
+  const top = () => page().match(/<a\.going (\S+)>(.*?)<\/a>/)?.slice(1).map((text) => text.replace(/<[^>]*>/g, ""));
+  assert.equal(top(), undefined); // it is the first one on the page anyway
+  more(run, findings("1", found("1-1")), ["progress", { id: "2", stage: "thinking" }]);
+  assert.deepEqual(top(), ["#a/q2", "2Researcher 2 Deciding what to do next"]);
+  assert.match(page(), /1 quote kept.*1 search.*First steps/);
+  more(run, findings("2"));
+  assert.deepEqual(top(), ["#a/review1", "Reviewer Judging the evidence"]);
+});
+
 test("the clock counts work only, and is silent about logs without times", () => {
   const timed = after(["status", { status: "running" }, 1000], ["usage", { input: 1, output: 1, seconds: 5 }], WAITING,
     ["status", { status: "running" }, 60_000]);
@@ -209,7 +229,72 @@ test("durations and dates are written out", () => {
   assert.deepEqual(["", "2023", "2023-05-01"].map(published), ["", "2023", "May 1, 2023"]);
 });
 
+test("everything that asks for an icon gets one", () => {
+  const drawn = (node) => node.attributes.d || node.children.some?.((child) => child.attributes && drawn(child));
+  const run = after(["options", { choose_evidence: true, settle_disagreements: true }], RUNNING);
+  const page = readFileSync(new URL("../research_team/static/index.html", import.meta.url), "utf8");
+  const asked = [...stages(run).map((stage) => stage.kind), ...[...page.matchAll(/data-icon="(.*?)"/g)].map(([, name]) => name)];
+  for (const name of asked) assert.ok(drawn(icon(name)), name);
+  for (const kind of ["paper", "official", "university", "press_release", "community"]) {
+    const [, badge] = about({ url: "https://example.org", title: "x", kind }).children;
+    assert.ok(drawn(badge), kind);
+  }
+});
+
 test("the list tells what a waiting run waits for", () => {
   assert.equal(stateOf({ status: "waiting", waits_for: "evidence" }), "evidence");
   assert.equal(stateOf({ status: "running" }), "running"); // a run that has just been started
+});
+
+test("the list puts what needs you first, and no filter is a dead end", () => {
+  const list = [["1", "done", "Do bees sleep?"], ["2", "running", "Do ants sleep?"], ["3", "failed", "Do cats dream?"],
+    ["4", "waiting", "Why do we dream?"], ["5", "done", "Is sleep needed?"]]
+    .map(([id, status, question]) => ({ id, status, question, created: `2026-12-0${id}T10:00:00Z` }));
+  const ids = (...how) => arrange(list, ...how).shown.map(({ id }) => id).join("");
+  assert.equal(ids(), "42531");
+  assert.equal(ids(" SLEEP do"), "21");
+  assert.equal(ids("", "stopped"), "3"); // what a problem stopped is stopped too
+  const counts = (runs, ...how) => Object.fromEntries(arrange(runs, ...how).counts);
+  assert.deepEqual(counts(list, "dream"), { all: 2, waiting: 1, running: 0, done: 0, stopped: 1 });
+  assert.deepEqual(counts(list.slice(0, 1)), { all: 1, done: 1 });
+  assert.deepEqual(counts(list.slice(0, 1), "", "running"), { all: 1, running: 0, done: 1 }); // you are looking at it
+});
+
+test("a card tells the first words of a report and what stands behind them", () => {
+  const question = "Do pumps\n\nsave money?";
+  const file = `# ${question}\n\n## Short answer\n\n**Usually** [1], but *not* [always](https://example.org) [2, 3]. It depends.\n\n- More [1]\n`
+    + "\n\n## Sources\n1. One <https://a.example>\n2. Two\n\n## Statements to double-check\n- It depends. (No quote says this)\n"
+    + "\n## Warnings\n- The fact check could not be completed\n";
+  assert.deepEqual(gist(file, question), { short: "Usually, but not always. It depends.", sources: 2, doubts: 1 });
+  assert.deepEqual(gist("# Q?\n\n1. Only a list [1]\n\n\n## Sources\n", "Q?"), { short: "Only a list", sources: 0, doubts: 0 });
+});
+
+test("the line on the first page has a stop for everyone, whatever is ticked", () => {
+  const off = (options) => team(options).filter((stage) => stage.off).map(({ id }) => id);
+  assert.deepEqual(off({}), ["judge", "choose"]);
+  assert.deepEqual(off({ auto_approve: true, choose_evidence: true, settle_disagreements: true }), ["you"]);
+  // Past a stop that is left out, the line keeps the ink of whoever worked last.
+  const line = route(team({})).join("");
+  assert.equal(line.match(/<button/g).length, 9);
+  assert.match(line, /<li\.stage by-judge off><svg\.way><line\.ink by-review>/);
+});
+
+test("the line follows the questions that are left in a plan, and tells how far the work is", () => {
+  const run = after(RUNNING, ["approval", { questions: QUESTIONS }], WAITING);
+  const lanes = () => stages(run).find((stage) => stage.kind === "round").lanes.length;
+  assert.equal(lanes(), 2);
+  run.lanesPlanned = 5;
+  assert.equal(lanes(), 5);
+  more(run, ["approval", { questions: QUESTIONS }]);
+  assert.equal(lanes(), 2);
+  more(run, RUNNING, ROUND, findings("1", found("1-1")), ["progress", { id: "2", stage: "thinking" }]);
+  const done = pieces(stages(run)).map((piece) => piece.attributes.class);
+  assert.deepEqual(done, ["by-plan done", "by-you done", "by-round done", "by-round live", "by-review todo", "by-write todo",
+    "by-check todo", "by-report todo"]);
+});
+
+test("a source leads back to the parts of the report that cite it", () => {
+  const report = "## One\n\nA [1, 2].\n\n- b [2]\n  1. c [3]\n\n### Two\n\n| x |\n|---|\n| y [1] |\n\n## Three\n\nNothing.";
+  const cited = [...citedIn({ report })].map(([n, parts]) => [n, [...parts].map(({ id, text }) => `${id} ${text}`)]);
+  assert.deepEqual(cited, [[1, ["text-0 One", "text-3 Two"]], [2, ["text-0 One"]], [3, ["text-0 One"]]]);
 });

@@ -2,6 +2,7 @@
 
 import { el } from "../dom.js";
 import { plural } from "../format.js";
+import { icon, sign } from "../icons.js";
 import { disputes } from "./disputes.js";
 import { note, origin, sourceList } from "./evidence.js";
 import { blocks, write } from "./markdown.js";
@@ -18,28 +19,29 @@ export function prose(run, view, scope, text, { doubts = [], from = 0, className
     const cite = (n, statement) => {
       cited.add(n);
       const open = view.note?.scope === scope && view.note.row === key && view.note.n === n;
-      return el("button", { type: "button", class: "cite", "aria-label": `Source ${n}, show the quotes`,
+      return el("button", { type: "button", class: "cite", "data-kin": `source-${n}`, "aria-label": `Source ${n}, show the quotes`,
         "aria-expanded": String(open), "aria-controls": open && "note",
         onclick: () => view.toggleNote({ scope, row: key, n, statement }) }, n);
     };
     const cell = Array.isArray(content) ? table(content, cite)
       : write(el(tag, { dir: "auto", ...props }), content, cite, ids);
     const marks = [...cell.querySelectorAll(".doubt")];
-    const objections = doubts.filter((_, i) => marks.some((mark) => mark.id === `${scope}-doubt-${i}`));
+    const objections = doubts.map((doubt, i) => ({ ...doubt, kin: `${scope}-doubt-${i}` }))
+      .filter(({ kin }) => marks.some((mark) => mark.id === kin));
     const open = view.note?.scope === scope && view.note.row === key;
     return el("div", { class: `row ${className}`, "data-key": key },
       cell,
       open && note(run, view.note, () => view.toggleNote(null)),
       el("div", { class: "side" },
         objections.length > 0 && el("div", { class: "reasons" },
-          objections.map(({ reason }) => el("p", { class: "objection" }, reason))),
+          objections.map(({ reason, kin }) => el("p", { class: "objection", "data-kin": kin }, reason))),
         // The same as the citations in the text, for the eye and the mouse. Keyboards and screen
         // readers already have those, so these stay out of their way.
         el("ul", { class: "refs", "aria-hidden": "true" }, [...cited].sort((a, b) => a - b).map((n) => {
           const source = run.sources.find((s) => s.n === n);
-          return source && el("li", {}, el("button", { type: "button", tabindex: "-1",
+          return source && el("li", {}, el("button", { type: "button", tabindex: "-1", "data-kin": `source-${n}`,
             onclick: () => view.toggleNote({ scope, row: key, n, statement: content.toString() }) },
-          el("b", {}, n), " ", origin(source)));
+          el("b", { class: "num" }, n), el("span", {}, origin(source))));
         }))));
   }
 
@@ -71,6 +73,25 @@ const table = ([head, ...rows], cite) => el("div",
 export const headings = (run) => blocks(run.report ?? "").flatMap((block, i) =>
   (/^h/.test(block.tag) ? [{ id: `text-${i}`, text: block.text, deep: block.tag === "h3" }] : []));
 
+/** In which parts of the report each source is cited: source number -> headings. */
+export function citedIn(run) {
+  const found = new Map();
+  let part = null;
+  const look = (content, i) => {
+    if (/^h/.test(content.tag)) part = { id: `text-${i}`, text: content.text };
+    const words = [content.text, content.rows].flat(2).join(" ");
+    for (const [, numbers] of words.matchAll(/\[(\d+(?:\s*,\s*\d+)*)\]/g)) {
+      for (const n of numbers.split(",").map(Number)) {
+        if (!found.has(n)) found.set(n, new Set());
+        if (part) found.get(n).add(part);
+      }
+    }
+    for (const item of content.items ?? content.list?.items ?? []) look(item);
+  };
+  blocks(run.report ?? "").forEach(look);
+  return found;
+}
+
 /** An objection of the fact checker, which arrives as `"statement": reason`. */
 export function objection(problem) {
   const [, statement, reason] = problem.match(/^"(.*)": (.*)$/s) ?? [null, problem, ""];
@@ -82,7 +103,8 @@ export function report(run, view) {
     const rows = el("div", { class: "prose", "data-key": "prose" },
       prose(run, view, "text", run.report, { doubts: run.doubts }));
     return [
-      run.warnings.length > 0 && el("p", { class: "warnings" }, `Read with care. ${run.warnings.join(". ")}.`),
+      run.warnings.length > 0 && el("div", { class: "warnings" }, icon("alert"),
+        el("p", {}, `Read with care. ${run.warnings.join(". ")}.`)),
       doubtList(run, "text", run.doubts, rows),
       rows,
       run.disagreements.length > 0 && el("section", { id: "disputes", tabindex: "-1", "data-key": "disputes" },
@@ -91,7 +113,7 @@ export function report(run, view) {
         el("h2", {}, "Sources"),
         run.independent < run.sources.length && run.independent > 0 && el("p", { class: "quiet-text" },
           `These ${run.sources.length} sources count as ${run.independent}, because some have the same text or publisher.`),
-        sourceList(run.sources)),
+        sourceList(run, citedIn(run))),
     ];
   }
   if (!run.text && !run.before) return null;
@@ -99,9 +121,11 @@ export function report(run, view) {
   const marks = { doubts: (sentBack?.problems ?? []).map(objection) };
   // A new draft goes over the old one from the top, so the page keeps its length while you read.
   const written = blocks(run.text).length;
+  const { problems, count } = run.drafts.at(-1) ?? {}, reading = count > 0 && !problems;
   return [
-    el("p", { class: "draft-note", "data-key": "draft-note" }, state(run)),
-    el("div", { class: "prose draft", "data-key": "prose" },
+    el("div", { class: "going", "data-key": "going" },
+      sign(reading ? "check" : "write", run.status === "running" ? "live" : "paused"), el("p", {}, state(run))),
+    el("div", { class: `prose draft${run.status === "running" && !problems && !reading ? " writing" : ""}`, "data-key": "prose" },
       prose(run, view, "text", run.text, run.drafts.at(-1)?.problems ? marks : {}),
       run.before && prose(run, view, "text", run.before, { ...marks, from: written, className: "old" })),
   ];
@@ -123,13 +147,13 @@ function state(run) {
 /** The statements to double-check, each with a way to its place in `rows`. With `onlyLost`, just those
  *  that could not be marked in the text. */
 export function doubtList(run, scope, doubts, rows, onlyLost = false) {
-  const list = doubts.map((doubt, i) => ({ ...doubt, place: rows.querySelector(`#${scope}-doubt-${i}`) }))
+  const list = doubts.map((doubt, i) => ({ ...doubt, kin: `${scope}-doubt-${i}`, place: rows.querySelector(`#${scope}-doubt-${i}`) }))
     .filter(({ place }) => !onlyLost || !place);
   return list.length > 0 && el("details",
     { class: "doubts", open: matchMedia("(min-width: 48em)").matches, "data-key": `${scope}-doubts` },
     el("summary", {}, `Double-check ${plural(list.length, "statement")}`),
-    el("ul", {}, list.map(({ statement, reason, place }) => el("li", { class: "row" },
-      el("p", { dir: "auto" }, statement, " ",
-        place && el("a", { href: `#${run.id}/${place.id}` }, "Show it in the text")),
-      el("p", { class: "side objection" }, reason)))));
+    el("ul", {}, list.map(({ statement, reason, place, kin }) => el("li", { "data-kin": kin },
+      el("p", { class: "statement", dir: "auto" }, statement),
+      el("p", {}, el("span", { class: "objection" }, reason), " ",
+        place && el("a", { href: `#${run.id}/${place.id}` }, "Show it in the text"))))));
 }

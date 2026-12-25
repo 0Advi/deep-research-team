@@ -2,6 +2,7 @@
 
 import { signOut } from "./api.js";
 import { $, act, setText } from "./dom.js";
+import { cross } from "./motion.js";
 import * as notify from "./notify.js";
 
 const NOTIFY_NOTES = {
@@ -28,7 +29,7 @@ export function startSettings(info) {
     choice.onchange = () => {
       if (choice.value) localStorage.setItem("theme", choice.value);
       else localStorage.removeItem("theme");
-      document.documentElement.dataset.theme = choice.value;
+      cross(() => { document.documentElement.dataset.theme = choice.value; });
     };
   }
 

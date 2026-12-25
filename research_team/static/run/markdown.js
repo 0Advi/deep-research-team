@@ -128,7 +128,8 @@ export function write(parent, text, cite, doubts = new Map()) {
       inline(parent, sentence, (n) => cite(n, statement));
       continue;
     }
-    const mark = el("span", { class: "doubt", id: doubts.get(statement), tabindex: "-1" });
+    const id = doubts.get(statement);
+    const mark = el("span", { class: "doubt", id, tabindex: "-1", "data-kin": id });
     inline(mark, sentence.trimEnd(), (n) => cite(n, statement));
     parent.append(mark, " ");
   }

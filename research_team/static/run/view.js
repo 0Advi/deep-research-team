@@ -3,6 +3,10 @@
 import { post } from "../api.js";
 import { $, act, el, patch, say, setText } from "../dom.js";
 import { duration, number, plural, when } from "../format.js";
+import { icon, sign } from "../icons.js";
+import { keepKin, markKin } from "../kin.js";
+import { remember } from "../live.js";
+import { cross } from "../motion.js";
 import { onScreen } from "../notify.js";
 import * as runs from "../runs.js";
 import { actions } from "./actions.js";
@@ -12,7 +16,7 @@ import { plan } from "./plan.js";
 import { report } from "./report.js";
 import { headline, stages } from "./stages.js";
 import { blank, reducers, waitsFor, worked } from "./state.js";
-import { contents, gutter, parts, thread } from "./thread.js";
+import { contents, parts, pieces, thread } from "./thread.js";
 import { reusable, version } from "./version.js";
 import { work } from "./work.js";
 
@@ -26,6 +30,7 @@ const PANELS = { notice, plan, choose, report, follow, version, work };
 
 const RESTING = new Set(["done", "failed", "stopped"]);
 const QUIET = 400; // ms without a message, after which the past has been told and news begins
+const PATIENCE = 150; // ms that opening a run waits for its log, so that the page can turn straight to it
 
 // Run id -> what this tab knows about it. Coming back to a run fills the same object again, because its
 // forms, and an answer that is still on its way, hold on to it.
@@ -34,11 +39,20 @@ let run = null; // what the events say so far
 let source, live, settling, retry; // the stream
 let hold = 0; // draw nothing until this many events are back, after connecting again
 let target = ""; // the part of the page to go to once it is there
+let opening = () => {}; // to call once there is something to see
+let told = false; // the past is on the page, so whatever comes in now is news
+let scene = ""; // what the page is about at the moment
+let crossing = false; // the page is about to cross over to the next scene, and then draws whatever has come in
 
 /* ---------- The stream ---------- */
 
-export function openRun(listed, part = "") {
-  if (run?.id === listed.id) return goTo(part);
+/** Whether the page shows this run already. */
+export const isOpen = (id) => run?.id === id;
+
+/** Show a run, or another part of the one on the page. The promise is kept once there is something to see,
+ *  or after a short while. */
+export async function openRun(listed, part = "") {
+  if (isOpen(listed.id)) return goTo(part);
   closeRun();
   run = fresh(listed);
   target = part;
@@ -48,6 +62,7 @@ export function openRun(listed, part = "") {
   flush();
   scrollTo(0, 0);
   if (!part) focusTitle();
+  await new Promise((resolve) => { opening = resolve; setTimeout(resolve, PATIENCE); });
 }
 
 /** An empty run, ready to be filled from its log. Only a question that is being answered stays. */
@@ -60,8 +75,12 @@ function fresh(listed) {
 export function closeRun() {
   if (!run) return;
   disconnect();
+  if (run.status === "running") remember(run); // for its entry in the list
   run = null;
   hold = 0;
+  told = false;
+  scene = "";
+  $("run").classList.remove("fresh");
   view.note = null;
   view.here = "";
   toggleRail(false);
@@ -118,7 +137,7 @@ function connect(listed) {
       mine.cut = mine.status === "stopped";
     }
     caughtUp();
-    draw();
+    view.draw(); // at once: that was all
   });
   source.onerror = () => {
     mine.offline = true;
@@ -168,7 +187,7 @@ function keepUp() {
   if (!run) return;
   const listed = runs.find(run.id);
   if (!listed) {
-    location.hash = "";
+    location.hash = "research";
     say("The research was deleted.");
   } else if (live && RESTING.has(run.status) && !RESTING.has(listed.status)) {
     reconnect(); // the work goes on, and the stream had ended with it
@@ -207,24 +226,58 @@ function flush() {
   timer = null;
   if (!run || run.events < hold) return;
   hold = 0;
+  if (crossing) return;
+  // When the page gets another subject while you look, it crosses over. For the report that takes a little
+  // longer, because it is the moment that everyone waited for.
+  const next = subject();
+  crossing = told && next !== scene;
+  scene = next;
+  if (!crossing) return paint();
+  const fresh = scene === "report";
+  $("run").classList.toggle("fresh", fresh);
+  cross(paint, { slowly: fresh });
+}
+
+/** What the page is about: the report, a decision, why nothing goes on, the draft, or the team at work, and
+ *  there it matters how many of the researchers have come back. */
+function subject() {
+  if (run.report !== null) return "report";
+  if (RESTING.has(run.status)) return run.status;
+  return waitsFor(run) || (run.text || run.before ? "draft"
+    : `work-${Object.values(run.lanes).filter((lane) => lane.findings).length}`);
+}
+
+function paint() {
+  crossing = false;
+  if (!run) return;
   const focused = document.activeElement;
   const names = everything ? Object.keys(PANELS) : ["report"];
   if (everything) header();
   everything = false;
+  $("run").classList.toggle("news", told); // for the styles: news is seen to arrive, the past is simply there
   rail();
-  steadily(() => names.forEach((name) => {
-    let nodes = null;
-    try {
-      nodes = PANELS[name](run, view);
-    } catch (error) {
-      reportError(error); // to the console, while the other panels go on
+  steadily(() => {
+    for (const name of names) {
+      let nodes = null;
+      try {
+        nodes = PANELS[name](run, view);
+      } catch (error) {
+        reportError(error); // to the console, while the other panels go on
+      }
+      $(name).hidden = !nodes;
+      patch($(name), nodes ?? []);
     }
-    $(name).hidden = !nodes;
-    patch($(name), nodes ?? []);
-  }));
+    const { classList } = $("run");
+    classList.toggle("loading", !run.events);
+    // While the team works and there is nothing to read yet, its work is the page.
+    classList.toggle("at-work", run.status === "running" && $("report").hidden);
+  });
+  told = live;
   follows();
+  markKin();
   // What had the focus may be gone, such as the button that started the next step.
   if (!focused.isConnected) focusTitle();
+  if (run.events) opening();
 }
 
 const focusTitle = () => $("title").focus({ preventScroll: true });
@@ -243,6 +296,7 @@ function header() {
   const { question } = run;
   setText($("title"), question);
   $("title").dataset.size = question.length < 90 ? "large" : question.length < 220 ? "medium" : "small";
+  $("run").classList.toggle("ready", run.report !== null);
   patch($("byline"), byline());
   patch($("actions"), actions(run, $("run-error")));
   const news = run.status === "done" ? "" : `${headline(run).split(/[:,]/)[0]}: `;
@@ -267,7 +321,11 @@ function byline() {
 
 function rail() {
   const list = stages(run);
-  setText($("status"), run.offline ? "Connection lost. Trying again" : headline(run));
+  const now = list.find(({ state }) => state !== "done");
+  patch($("who-now"), run.offline ? sign("rest", "failed") : now ? sign(now.kind, now.state) : sign("tick"));
+  patch($("progress"), pieces(list));
+  setText($("status"), run.offline ? "Connection lost. Trying again"
+    : headline(run).replace(/\d+ of \d+ done/, (count) => count.replaceAll(" ", "\u00a0"))); // stays on one line
   $("status").dataset.state = run.offline ? "offline" : run.status;
   const seconds = worked(run);
   patch($("elapsed"), run.status === "done" ? "" : run.status !== "running" ? (seconds > 0 ? `${duration(seconds)} of work` : "")
@@ -278,7 +336,6 @@ function rail() {
   $("contents").hidden = !links;
   patch($("contents-list"), links ?? []);
   setText($("rail-toggle"), links ? "Contents" : "The team");
-  $("thread").style.setProperty("--gutter", `${gutter(list)}px`);
   patch($("thread"), thread(run, list));
 }
 
@@ -288,6 +345,7 @@ function notice() {
   const error = el("p", { class: "error", role: "alert" });
   const failed = run.status === "failed";
   return el("div", { class: failed ? "notice failed" : "notice", "data-key": run.status },
+    sign("rest", failed ? "failed" : "paused"),
     el("h2", {}, failed ? "The research stopped because of a problem"
       : run.cut ? "This research was cut off" : "You stopped this research"),
     failed && el("p", { dir: "auto" }, run.error || "The server gave no reason."),
@@ -299,7 +357,7 @@ function notice() {
       onclick: ({ currentTarget }) => act(currentTarget, error, async () => {
         await post(`runs/${run.id}/resume`);
         runs.setStatus(run.id, "running");
-      }) }, "Continue")),
+      }) }, icon("go"), "Continue")),
     error);
 }
 
@@ -312,7 +370,11 @@ function goTo(part) {
   toggleRail(false);
   for (let box = place.closest("details"); box; box = box.parentElement.closest("details")) box.open = true;
   place.scrollIntoView();
-  place.focus({ preventScroll: true });
+  keepKin(() => place.focus({ preventScroll: true }));
+  // A light on it, so that nobody has to look for the place after the jump.
+  place.classList.remove("landed");
+  void place.offsetWidth; // so that it shines again after a second jump
+  place.classList.add("landed");
 }
 
 function toggleRail(open) {
@@ -331,6 +393,8 @@ function follows() {
 }
 
 export function startRunPage() {
+  // Where a paper will be, in case the log takes a while.
+  $("sheet").append(el("div", { id: "blank", class: "panel", "aria-hidden": "true" }, Array.from({ length: 7 }, () => el("i"))));
   for (const name of Object.keys(PANELS)) {
     $("sheet").append(el("section", { id: name, class: "panel", tabindex: "-1", hidden: true }));
   }

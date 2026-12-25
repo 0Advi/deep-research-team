@@ -4,8 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#2f4a43">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1c2d28">
 <title>Research team</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect y='4' width='16' height='8' fill='%23ffec45'/><path d='M2 8h12' stroke='%2314283a' stroke-width='2'/></svg>">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%232f4a43'/><path d='M4 7c8 0 5 9 13 9M4 16h13M4 25c8 0 5-9 13-9' fill='none' stroke='%2388cfd2' stroke-width='3'/><path d='M15 16h13' stroke='%23fbeaa2' stroke-width='9'/></svg>">
 <script src="/static/theme.js"></script>
 <!-- "v=2" because a browser may still hold the first version of these two files. -->
 <link rel="stylesheet" href="/static/style.css?v=2">
@@ -15,101 +17,109 @@
 <body>
 <button type="button" id="skip">Skip to the content</button>
 
-<header id="bar" hidden>
+<!-- Icons come from icons.js: "data-icon" names one to put in front of the words. -->
+<header id="bar" class="room" hidden>
   <a class="brand" href="#"><mark>Research team</mark></a>
   <nav aria-label="Main">
-    <a id="nav-ask" href="#">Ask</a>
-    <a href="#research">Research <span id="waiting" hidden><b id="waiting-count"></b><span> for you</span></span></a>
-    <button type="button" popovertarget="settings">Settings</button>
+    <a id="nav-ask" href="#" data-icon="ask">Ask</a>
+    <a href="#research" data-icon="report">Research <span id="waiting" hidden><b id="waiting-count"></b><span> for you</span></span></a>
+    <button type="button" popovertarget="settings" data-icon="set">Settings</button>
   </nav>
 </header>
 
-<main id="sign-in" hidden>
-  <p class="brand"><mark>Research team</mark></p>
-  <div class="sheet">
-    <div class="row">
-      <form id="sign-in-form">
-        <h1 id="sign-in-title" tabindex="-1"></h1>
-        <p id="sign-in-note"></p>
-        <input id="username" autocomplete="username" value="owner" hidden>
-        <label for="password">Password</label>
-        <div class="join">
-          <input id="password" type="password" maxlength="200" required aria-describedby="sign-in-note">
-          <button type="button" id="reveal">Show<span class="sr"> password</span></button>
-        </div>
-        <button class="primary" id="sign-in-button"></button>
-        <p id="sign-in-error" class="error" role="alert"></p>
-      </form>
-      <div class="side">
-        <p>A team of AI agents reads the web and your documents for you, and writes a report.</p>
-        <blockquote><mark>Every claim in it opens the words it came from, marked like these.</mark></blockquote>
-      </div>
-    </div>
+<main id="sign-in" class="room" hidden>
+  <div class="promise">
+    <p class="brand"><mark>Research team</mark></p>
+    <p class="says">A team of AI agents reads the web and your documents for you, and writes a report.</p>
+    <blockquote><mark>Every claim in it opens the words it came from, marked like these.</mark></blockquote>
+    <ol id="cast" class="route" aria-hidden="true"></ol>
   </div>
+  <form id="sign-in-form" class="paper">
+    <h1 id="sign-in-title" tabindex="-1"></h1>
+    <p id="sign-in-note"></p>
+    <input id="username" autocomplete="username" value="owner" hidden>
+    <label for="password">Password</label>
+    <div class="join">
+      <input id="password" type="password" maxlength="200" required aria-describedby="sign-in-note">
+      <button type="button" id="reveal" data-icon="eye"><span>Show</span><span class="sr"> password</span></button>
+    </div>
+    <button class="primary" id="sign-in-button"></button>
+    <p id="sign-in-error" class="error" role="alert"></p>
+  </form>
 </main>
 
-<main id="trouble" hidden>
+<main id="trouble" class="room" hidden>
   <p class="brand"><mark>Research team</mark></p>
-  <div class="sheet">
+  <div class="paper">
     <h1 tabindex="-1">The app could not start</h1>
     <p id="trouble-text" role="alert"></p>
-    <button type="button" class="primary" id="retry">Try again</button>
+    <button type="button" class="primary" id="retry" data-icon="again">Try again</button>
   </div>
 </main>
 
 <main id="home" hidden>
-  <div class="sheet">
-    <div class="row">
-      <form id="ask">
-        <h1 tabindex="-1"><label for="question">What do you want to find out?</label></h1>
-        <div class="room">
+  <div class="front room">
+    <form id="ask">
+      <h1 tabindex="-1"><label for="question">What do you want to find out?</label></h1>
+      <div class="paper">
+        <div class="fit">
           <textarea id="question" rows="3" minlength="3" maxlength="1000" required dir="auto" enterkeyhint="go"
             placeholder="For example: does working from home make people more productive?"></textarea>
         </div>
         <p id="left" class="quiet-text" role="status"></p>
-        <fieldset id="options">
-          <legend class="sr">Options</legend>
-          <label class="check"><input id="auto" type="checkbox"> Start without asking me to approve the plan</label>
-        </fieldset>
-        <div class="actions"><button class="primary" id="start">Plan the research</button></div>
-        <p id="ask-error" class="error" role="alert"></p>
-        <p id="demo-note" class="quiet-text" hidden>Demo mode is on: searches are real, but simple rules
-          stand in for the AI model, so reports are only copied sentences. To use a real model, set
-          LLM_PROVIDER in your .env file and restart.</p>
-        <div id="examples" hidden></div>
-      </form>
-      <section class="side" aria-labelledby="documents-title">
-        <h2 id="documents-title">Where the team looks</h2>
-        <p>The web, journal articles, and documents that you add here.</p>
-        <ul id="documents"></ul>
-        <label class="button add-files">Add files
-          <input id="files" type="file" multiple accept=".pdf,.txt,.md,.csv">
-        </label>
-        <p>PDF or text, up to 20 MB each. You can also drop files anywhere on this page.</p>
-        <p id="documents-error" class="error" role="alert"></p>
-      </section>
-    </div>
+        <div class="foot">
+          <fieldset id="options">
+            <legend class="sr">Options</legend>
+            <label class="check" data-kin="stop-you"><input id="auto" type="checkbox"> Start without asking me to approve the plan</label>
+          </fieldset>
+          <button class="primary" id="start">Plan the research</button>
+        </div>
+      </div>
+      <p id="ask-error" class="error" role="alert"></p>
+      <p id="demo-note" class="quiet-text" hidden>Demo mode is on: searches are real, but simple rules
+        stand in for the AI model, so reports are only copied sentences. To use a real model, set
+        LLM_PROVIDER in your .env file and restart.</p>
+      <div id="examples" hidden></div>
+    </form>
+    <section class="places" aria-labelledby="documents-title">
+      <h2 id="documents-title">Where the team looks</h2>
+      <ul>
+        <li data-icon="web">The web</li>
+        <li data-icon="paper">Journal articles</li>
+        <li data-icon="file">Documents that you add here</li>
+      </ul>
+      <ul id="documents"></ul>
+      <label class="button add-files" data-icon="add">Add files
+        <input id="files" type="file" multiple accept=".pdf,.txt,.md,.csv">
+      </label>
+      <p class="quiet-text">PDF or text, up to 20 MB each. You can also drop files anywhere on this page.</p>
+      <p id="documents-error" class="error" role="alert"></p>
+    </section>
   </div>
+  <section class="who-works room" aria-labelledby="team-title">
+    <h2 id="team-title">Who works on it</h2>
+    <ol id="team"></ol>
+  </section>
   <section id="research" aria-labelledby="research-title" tabindex="-1">
     <div class="head">
       <h2 id="research-title">Your research</h2>
-      <label id="find-box" hidden>Find <input id="find" type="search" autocomplete="off"></label>
+      <div id="filters" role="radiogroup" aria-label="Show" hidden></div>
+      <label id="find-box" hidden data-icon="round"><span class="sr">Find</span>
+        <input id="find" type="search" autocomplete="off" placeholder="Find a question"></label>
     </div>
     <ul id="runs"></ul>
     <p id="runs-note" class="quiet-text" role="status"></p>
   </section>
-  <section class="rail" aria-labelledby="team-title">
-    <h2 id="team-title">Who works on it</h2>
-    <ol id="team" class="thread"></ol>
-  </section>
 </main>
 
-<main id="run" hidden>
-  <div class="rail" id="rail">
+<main id="run" class="room" hidden>
+  <div id="rail">
     <div class="rail-head">
+      <div id="who-now" aria-hidden="true"></div>
       <p id="status" role="status"></p>
       <p id="elapsed"></p>
       <button type="button" id="rail-toggle" aria-expanded="false" aria-controls="rail-body"></button>
+      <div id="progress" aria-hidden="true"></div>
     </div>
     <div id="rail-body">
       <nav id="contents" aria-labelledby="contents-title" hidden>
@@ -122,39 +132,39 @@
       </section>
     </div>
   </div>
-  <article class="sheet" id="sheet">
-    <header class="row">
-      <div>
-        <h1 id="title" tabindex="-1" dir="auto"></h1>
-        <p id="byline"></p>
-        <p id="run-error" class="error" role="alert"></p>
-      </div>
-      <div id="actions" class="side"></div>
+  <article id="sheet">
+    <header>
+      <h1 id="title" tabindex="-1" dir="auto"></h1>
+      <p id="byline"></p>
+      <div id="actions"></div>
+      <p id="run-error" class="error" role="alert"></p>
     </header>
   </article>
 </main>
 
 <div id="settings" popover aria-labelledby="settings-title">
   <h2 id="settings-title">Settings</h2>
-  <fieldset>
+  <fieldset class="themes">
     <legend>Theme</legend>
-    <label class="check"><input type="radio" name="theme" value=""> Same as this device</label>
-    <label class="check"><input type="radio" name="theme" value="light"> Light</label>
-    <label class="check"><input type="radio" name="theme" value="dark"> Dark</label>
+    <label class="check"><input type="radio" name="theme" value=""><span data-icon="screen">Same as this device</span></label>
+    <label class="check"><input type="radio" name="theme" value="light"><span data-icon="sun">Light</span></label>
+    <label class="check"><input type="radio" name="theme" value="dark"><span data-icon="moon">Dark</span></label>
   </fieldset>
   <fieldset>
     <legend>Notifications</legend>
     <label class="check"><input type="checkbox" id="notify" aria-describedby="notify-note"> Tell me when it is my turn or a report is ready</label>
     <p id="notify-note" class="quiet-text"></p>
   </fieldset>
-  <h3>Model</h3>
-  <p id="model"></p>
-  <button type="button" id="sign-out">Sign out</button>
+  <section>
+    <h3>Model</h3>
+    <p id="model"></p>
+  </section>
+  <button type="button" id="sign-out" data-icon="leave">Sign out</button>
   <p id="settings-error" class="error" role="alert"></p>
 </div>
 
-<p id="say" role="status"></p>
-<p id="drop" hidden>Drop the files to add them to your documents</p>
+<p id="say" class="room" role="status"></p>
+<p id="drop" class="room" hidden><span data-icon="file">Drop the files to add them to your documents</span></p>
 <noscript>This page needs JavaScript. Switch it on in your browser and load the page again.</noscript>
 </body>
 </html>

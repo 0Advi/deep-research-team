@@ -3,6 +3,8 @@
 import { api, remove } from "./api.js";
 import { $, act, confirmed, el, patch, say } from "./dom.js";
 import { plural } from "./format.js";
+import { icon } from "./icons.js";
+import { glide } from "./motion.js";
 
 const MAX_BYTES = 20_000_000;
 let documents = [];
@@ -13,19 +15,19 @@ export async function loadDocuments() {
   draw();
 }
 
-function draw() {
+const draw = () => glide($("documents"), () => {
   patch($("documents"),
     documents.map((doc) => el("li", { "data-key": doc.id },
       el("span", { dir: "auto" }, doc.name),
       el("button", { type: "button", class: "quiet", "aria-label": `Remove ${doc.name}`,
-        onclick: (event) => take(event.currentTarget, doc) }, "Remove"))),
+        onclick: (event) => take(event.currentTarget, doc) }, icon("cross"), "Remove"))),
     adding.map(({ name, error }, i) => el("li", { "data-key": `new-${i}`, class: error ? "error" : "note" },
       el("span", {}, error ? `${name} was not added. ${error}` : `Adding ${name}`),
       error && el("button", { type: "button", class: "quiet", onclick: () => {
         adding = adding.filter((file) => file.name !== name);
         draw();
       } }, "Hide"))));
-}
+});
 
 const take = (button, doc) => act(button, $("documents-error"), async () => {
   const sure = await confirmed({

@@ -9,6 +9,7 @@ function build(node, props, children) {
   for (const [name, value] of Object.entries(props)) {
     if (value == null || value === false) continue;
     if (name.startsWith("on")) node[name] = value;
+    else if (name === "vars") style(node, value);
     // Never a javascript: or data: link, whoever wrote the address.
     else if (name === "href" && !/^(https?:\/\/|\/(?!\/)|#)/.test(value)) continue;
     else node.setAttribute(name, value === true ? "" : value);
@@ -17,9 +18,17 @@ function build(node, props, children) {
   return node;
 }
 
+/** Give a node these custom properties and no others. The page's policy forbids setting a style
+ *  attribute, but not this. */
+function style(node, vars) {
+  node.removeAttribute("style");
+  for (const [name, value] of Object.entries(vars)) node.style.setProperty(name, value);
+}
+
 const present = (nodes) => nodes.flat(Infinity).filter((node) => node != null && node !== false);
 
-/** An element. Props are attributes, or handlers if they start with "on". Empty children are skipped. */
+/** An element. Props are attributes, or handlers if they start with "on", and `vars` are custom
+ *  properties for the style sheet. Empty children are skipped. */
 export const el = (tag, props = {}, ...children) =>
   build(document.createElement(tag), props, children);
 
@@ -80,7 +89,9 @@ function update(old, fresh) {
   }
   for (const { name, value } of [...fresh.attributes]) {
     // Once drawn, whether <details> is open is up to the reader.
-    if (name !== "open" && old.getAttribute(name) !== value) old.setAttribute(name, value);
+    if (name === "open" || old.getAttribute(name) === value) continue;
+    if (name !== "style") old.setAttribute(name, value);
+    else style(old, Object.fromEntries([...fresh.style].map((key) => [key, fresh.style.getPropertyValue(key)])));
   }
   for (const { name } of [...old.attributes]) {
     if (name !== "open" && !fresh.hasAttribute(name)) old.removeAttribute(name);
@@ -94,7 +105,8 @@ export function setText(node, text) {
   if (node.textContent !== text) node.textContent = text;
 }
 
-/** Run a button's task. Presses during the task are ignored, and an error lands in `error`.
+/** Run a button's task. Presses during the task are ignored. An error lands in `error`, and the button
+ *  shows for a moment that it was this one.
  *  The button is not `disabled`, because that would take the keyboard focus away from it. */
 export async function act(button, error, task) {
   if (button.ariaDisabled === "true") return;
@@ -104,6 +116,8 @@ export async function act(button, error, task) {
     await task();
   } catch (problem) {
     setText(error, problem.message);
+    button.classList.add("failed");
+    setTimeout(() => button.classList.remove("failed"), 4000);
   } finally {
     button.ariaDisabled = null;
   }
@@ -140,9 +154,17 @@ let quiet;
 /** A short message at the foot of the page, for things that happen away from where you look. With
  *  `inView`, everyone can already see what it is about, so only screen readers get it. */
 export function say(message, inView = false) {
+  const line = $("say");
+  const leave = () => {
+    clearTimeout(quiet);
+    line.classList.add("leaving");
+    quiet = setTimeout(() => patch(line), 200); // empty once it is out of sight
+  };
+  // Whoever points at it, or has tabbed to its link, still needs it.
+  const stay = () => { quiet = setTimeout(() => (line.matches(":hover, :focus-within") ? stay() : leave()), 8000); };
   clearTimeout(quiet);
-  $("say").className = inView ? "unseen" : "";
-  patch($("say"), message);
-  quiet = setTimeout(() => patch($("say")), 8000);
-  $("say").onclick = () => patch($("say"));
+  line.className = inView ? "room unseen" : "room";
+  patch(line, message);
+  line.onclick = leave;
+  stay();
 }

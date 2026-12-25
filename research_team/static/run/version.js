@@ -2,6 +2,7 @@
 
 import { act, el } from "../dom.js";
 import { plural, when } from "../format.js";
+import { icon } from "../icons.js";
 import * as runs from "../runs.js";
 import { place } from "./evidence.js";
 import { editor, extras } from "./questions.js";
@@ -31,7 +32,7 @@ export function version(run) {
 
 function build(run, key) {
   const error = el("p", { class: "error", role: "alert" });
-  const go = el("button", { class: "primary" }, "Make the new version");
+  const go = el("button", { class: "primary" }, icon("version"), "Make the new version");
   const asked = run.rounds.flatMap((round) => round.questions);
   const questions = editor(asked.map(({ id, question }) => ({ question, why: result(run, run.lanes[id]) })),
     MOST, "New. A researcher looks into it");
@@ -55,8 +56,8 @@ function build(run, key) {
     sources.length > 0 && el("fieldset", { class: "use" },
       el("legend", {}, "Sources to use again"),
       sources.map((source) => el("label", { class: "check" }, source.use,
-        el("span", { dir: "auto" }, el("b", {}, source.n), " ", source.title, " ",
-          el("span", { class: "from" }, place(source)))))),
+        el("b", { class: "num" }, source.n),
+        el("span", { dir: "auto" }, source.title, " ", el("span", { class: "from" }, place(source)))))),
     el("fieldset", {}, el("legend", { class: "sr" }, "Options"), options.nodes),
     el("div", { class: "actions" }, go),
     error));

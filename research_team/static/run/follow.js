@@ -3,6 +3,7 @@
 import { post } from "../api.js";
 import { act, el, onEnter } from "../dom.js";
 import { duration } from "../format.js";
+import { icon, sign } from "../icons.js";
 import { tell } from "../notify.js";
 import { start } from "../runs.js";
 import { openQuestions } from "./questions.js";
@@ -24,8 +25,9 @@ export function follow(run, view) {
     }),
     run.asking && el("section", { class: "answer", "data-key": "asking" },
       el("h3", { dir: "auto" }, run.asking.question),
-      el("p", { class: "draft-note" }, "Reading the evidence. A local model can take several minutes. ",
-        el("time", { "data-since": run.asking.since }, duration(0)))),
+      el("div", { class: "going" }, sign("write", "live"),
+        el("p", {}, "Reading the evidence. A local model can take several minutes. ",
+          el("time", { "data-since": run.asking.since }, duration(0))))),
     form,
   ];
 }
@@ -33,8 +35,8 @@ export function follow(run, view) {
 function build(run, view, key) {
   const error = el("p", { class: "error", role: "alert" });
   const field = el("textarea", { id: "follow-up", rows: 2, minlength: 3, maxlength: 1000, required: true, dir: "auto" });
-  const answer = el("button", { class: "primary" }, "Answer from this evidence");
-  const research = el("button", { type: "button" }, "Start new research");
+  const answer = el("button", { class: "primary" }, icon("ask"), "Answer from this evidence");
+  const research = el("button", { type: "button" }, icon("plan"), "Start new research");
   field.onkeydown = onEnter(() => form.requestSubmit());
   research.onclick = () => act(research, error, async () => {
     if (field.reportValidity()) await start({ ...run.options, question: field.value, follows: run.id });
