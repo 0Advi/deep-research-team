@@ -44,6 +44,16 @@ quotes behind each citation.
 When a report is done, you can ask questions about it. **Answer from this evidence** uses only what was
 already found; **Start new research** plans a new run that knows about the first.
 
+### Choose the evidence yourself
+
+A run can also pause between the review and the report (`choose_evidence`). It shows every finding whose
+quote is real, and what the reviewer set aside and why. Leave out a finding or a whole source, take back
+what the reviewer set aside, or pin what the report must cite. You can also add questions: they are
+researched first, without the sources you left out completely, and then you choose again.
+
+Your choice outranks the reviewer's, but a quote that failed the check stays out. If the writer ignores a
+pinned source twice, the report says so. The downloaded report lists what you left out.
+
 ### Find documents by meaning
 
 By default, document search only matches words, so "rent" does not find "lease". Set `EMBED_MODEL` in
@@ -92,6 +102,9 @@ graph TD
   collect --> review
   review -- gaps found --> research
   review --> write
+  review -. if you asked for it .-> choose{choose: you pick the evidence}
+  choose -- your questions --> research
+  choose --> write
   write --> facts[fact check]
   facts --> check[check citations]
   check -- problems, once --> write
@@ -103,7 +116,7 @@ graph TD
 | LangGraph feature | Used for | Where |
 |---|---|---|
 | `Send` | One parallel researcher per question, each with private state | `graph.py`, `fan_out` |
-| `interrupt` and `Command(resume=...)` | Approving or editing the plan | `graph.py`, `approve` |
+| `interrupt` and `Command(resume=...)` | Approving the plan, choosing the evidence | `graph.py`, `approve` and `choose` |
 | `interrupt` after a join | Re-running only the researchers that failed | `graph.py`, `collect` |
 | Subgraph | The tool-using researcher | `researcher.py` |
 | Reducers | Merging findings from parallel branches | `schemas.py` |

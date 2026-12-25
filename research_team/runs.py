@@ -18,6 +18,7 @@ from langchain_core.callbacks import UsageMetadataCallbackHandler, get_usage_met
 from langgraph.types import Command
 
 from . import prompts
+from .choices import Choice, apply_choices
 from .errors import ModelOutputError, TokenLimitError, explain
 from .graph import MEMORY
 from .researcher import Deps
@@ -26,6 +27,7 @@ from .verify import cited_statements, strip_unknown_citations, unsupported_numbe
 log = logging.getLogger(__name__)
 LIVE_ONLY = {"draft"}  # one event per few words: streamed, not stored
 END_STATES = {"done", "failed", "stopped"}
+PAUSES = {"approval": "the plan", "evidence": "the evidence"}  # events that ask the user something
 
 
 class Conflict(Exception):
@@ -65,14 +67,19 @@ class RunManager:
                     "status": status,
                     "created": created,
                 }
+        self.events = {id_: [] for id_ in self.runs}  # a run may have been cut off before its first
         async with self.db.execute("select run_id, body from events order by run_id, seq") as rows:
             async for run_id, body in rows:
-                self.events.setdefault(run_id, []).append(json.loads(body))
+                if run_id in self.events:
+                    self.events[run_id].append(json.loads(body))
 
     async def close(self) -> None:
         await asyncio.gather(*(self._halt(run_id) for run_id in list(self.tasks)))
 
-    async def create(self, question: str, auto_approve: bool, follows: str = "") -> dict:
+    async def create(
+        self, question: str, auto_approve: bool, follows: str = "", **options: bool
+    ) -> dict:
+        """Start a run. `options` are the optional steps that the user chose for it."""
         run_id = uuid.uuid4().hex
         settings = self.deps.settings
         run = {
@@ -87,11 +94,13 @@ class RunManager:
             "insert into runs values (:id, :question, :model, :status, :created)", run
         )
         await self.db.commit()
+        if any(options.values()):
+            await self._publish(run_id, {"type": "options", **options})
         if follows:
             # On its own, "What about Norway?" would mean nothing to the agents.
             question = f"{question} (a follow-up to: {self.runs[follows]['question']})"
         graph_input = {"run_id": run_id, "question": question, "auto_approve": auto_approve}
-        self._launch(run_id, graph_input | {"follows": follows})
+        self._launch(run_id, graph_input | {"follows": follows} | options)
         return run
 
     async def ask(self, run_id: str, question: str) -> dict:
@@ -130,11 +139,35 @@ class RunManager:
         await self._publish_usage(run_id, usage, started)
         return answer
 
-    def answer(self, run_id: str, answer: dict) -> None:
-        """Give the paused run the user's decision on the plan."""
+    def _pause(self, run_id: str, kind: str) -> dict:
+        """The event in which a waiting run asked for this decision."""
         if self.runs[run_id]["status"] != "waiting":
             raise Conflict("This run is not waiting for a decision.")
+        asked = next(e for e in reversed(self.events[run_id]) if e["type"] in PAUSES)
+        if asked["type"] != kind:
+            raise Conflict(f"This run is waiting for a decision on {PAUSES[asked['type']]}.")
+        return asked
+
+    def answer(self, run_id: str, answer: dict) -> None:
+        """Give the paused run the user's decision on the plan."""
+        self._pause(run_id, "approval")
         self._launch(run_id, Command(resume=answer))
+
+    def choose_evidence(
+        self, run_id: str, choices: dict[str, Choice], questions: list[str]
+    ) -> None:
+        """Give the paused run the user's decision on the evidence. Raises ValueError if the
+        report could not be written from it."""
+        asked = self._pause(run_id, "evidence")
+        findings = [
+            {"id": e["id"], "url": s["url"], "verified": True}
+            for s in asked["sources"]
+            for e in s["evidence"]
+        ]
+        chosen = apply_choices(findings, asked["rejected"], asked["pinned"], choices)
+        if choices and not questions and not usable(findings, chosen["rejected"]):
+            raise ValueError("Keep at least one piece of evidence, or ask another question.")
+        self._launch(run_id, Command(resume={"choices": choices, "questions": questions}))
 
     async def resume(self, run_id: str) -> None:
         """Continue a stopped or failed run from its last checkpoint."""
@@ -146,7 +179,8 @@ class RunManager:
         # No checkpoint means it was cut off before the first step was saved.
         fresh = {"run_id": run_id, "question": run["question"], "auto_approve": False}
         if not state.values:
-            graph_input = fresh
+            chosen = next((e for e in self.events[run_id] if e["type"] == "options"), {})
+            graph_input = fresh | {k: v for k, v in chosen.items() if k != "type"}
         elif any("failed" in pause.value for pause in state.interrupts):
             graph_input = Command(resume=True)  # answers the pause in `collect`
         else:
@@ -242,7 +276,8 @@ class RunManager:
                             status, extra = "failed", {"error": pause["failed"]}
                         else:
                             status = "waiting"
-                            await self._publish(run_id, {"type": "approval", **pause})
+                            kind = "evidence" if "sources" in pause else "approval"
+                            await self._publish(run_id, {"type": kind, **pause})
                     elif limit and total_tokens(usage) >= limit and "remember" not in data:
                         raise TokenLimitError(
                             f"Paused after {total_tokens(usage):,} tokens, the limit you set in "

@@ -131,6 +131,7 @@ async def run_tool(call: dict, state: ResearcherState, deps: Deps) -> tuple[str,
             raise FetchError(f"There is no tool called {name}")
     except FetchError as e:
         return f"Error: {e}.", {}
+    results = [r for r in results if r["url"] not in state.get("avoid", [])]
     if not results:
         return "No results.", {}
     blocks = [prompts.source_block(r["url"], r["title"], r["url"], r["text"]) for r in results]

@@ -104,6 +104,7 @@ class ResearchState(TypedDict, total=False):
     question: str
     follows: str  # id of the run this one follows up on
     auto_approve: bool
+    choose_evidence: bool  # pause before writing, for the user to choose the evidence
     memories: list[dict]
     feedback: str
     plan: list[Question]
@@ -111,7 +112,10 @@ class ResearchState(TypedDict, total=False):
     findings: Annotated[list[Finding], operator.add]
     prints: Annotated[dict[str, bytes], fuller]  # url -> fingerprint of its text
     failures: Annotated[dict[str, str], operator.or_]  # question id -> error, "" once done
-    rejected: Annotated[dict[str, str], operator.or_]  # finding id -> reason
+    # Finding id -> reason, or None if the user took it back in.
+    rejected: Annotated[dict[str, str | None], operator.or_]
+    pinned: list[str]  # ids of the findings that the user wants in the report
+    avoid: list[str]  # addresses of the sources that the user left out completely
     assessment: str
     gaps: list[Question]
     sources: list[dict]
@@ -129,6 +133,7 @@ class ResearcherState(TypedDict, total=False):
 
     overall_question: str
     task: Question
+    avoid: list[str]  # see ResearchState
     messages: Annotated[list, add_messages]
     evidence: Annotated[dict[str, Evidence], operator.or_]
     steps: int

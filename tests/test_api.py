@@ -55,6 +55,16 @@ def test_finished_run_is_saved_even_if_the_server_stops_at_once(open_client):
         assert client.get("/api/runs").json()[0]["status"] == "done"
 
 
+def test_a_run_cut_off_before_its_first_event_can_be_continued(open_client, monkeypatch):
+    with open_client() as client:
+        monkeypatch.setattr(client.app.state.manager, "_launch", lambda *_: None)
+        run = client.post("/api/runs", json={"question": "Do heat pumps save money?"}).json()
+    with open_client() as client:
+        assert client.get("/api/runs").json()[0]["status"] == "stopped"
+        assert client.post(f"/api/runs/{run['id']}/resume").status_code == 202
+        follow(client, run["id"], "waiting")
+
+
 def test_failure_is_explained_and_can_be_continued(open_client, deps):
     normal = deps.llm.decide
 

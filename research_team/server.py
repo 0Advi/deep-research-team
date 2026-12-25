@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .auth import COOKIE, LOCAL, MIN_PASSWORD, SESSION_SECONDS, Auth, RequireSession
+from .choices import Choice
 from .config import Settings, load_settings
 from .errors import explain
 from .graph import build_graph
@@ -56,6 +57,7 @@ class NewRun(BaseModel):
     question: Text
     auto_approve: bool = False
     follows: str = ""  # id of a finished run this question follows up on
+    choose_evidence: bool = False  # pause before the report is written
 
 
 class FollowUp(BaseModel):
@@ -66,6 +68,13 @@ class PlanDecision(BaseModel):
     action: Literal["approve", "revise"]
     questions: list[Text] | None = Field(default=None, min_length=1, max_length=8)
     feedback: str = Field(default="", max_length=1000)
+
+
+class EvidenceDecision(BaseModel):
+    # A finding's id, or a source's URL for all its findings, and what to do with it.
+    choices: dict[str, Choice] = Field(default={}, max_length=500)
+    # Research these first, then pause again.
+    questions: list[Text] = Field(default=[], max_length=8)
 
 
 def create_app(settings: Settings | None = None, deps: Deps | None = None) -> FastAPI:
@@ -180,7 +189,7 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
     async def create_run(body: NewRun, manager: Runs):
         if body.follows and body.follows not in manager.runs:
             raise HTTPException(404, "The run you are following up on does not exist.")
-        return await manager.create(body.question, body.auto_approve, body.follows)
+        return await manager.create(**body.model_dump())
 
     @app.post("/api/runs/{run_id}/ask")
     async def ask(run_id: RunId, body: FollowUp, manager: Runs):
@@ -197,6 +206,13 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
         if body.action == "revise" and not body.feedback.strip():
             raise HTTPException(422, "Say what to change in the plan.")
         manager.answer(run_id, body.model_dump())
+
+    @app.post("/api/runs/{run_id}/evidence", status_code=202)
+    async def choose_evidence(run_id: RunId, body: EvidenceDecision, manager: Runs):
+        try:
+            manager.choose_evidence(run_id, body.choices, body.questions)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
 
     @app.post("/api/runs/{run_id}/resume", status_code=202)
     async def resume_run(run_id: RunId, manager: Runs):

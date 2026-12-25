@@ -66,8 +66,8 @@ def tidy_findings(findings: list[dict], limit: int) -> list[dict]:
     return kept[:limit]
 
 
-def usable(findings: list[dict], rejected: dict[str, str]) -> list[dict]:
-    return [f for f in findings if f["verified"] and f["id"] not in rejected]
+def usable(findings: list[dict], rejected: dict[str, str | None]) -> list[dict]:
+    return [f for f in findings if f["verified"] and rejected.get(f["id"]) is None]
 
 
 def number_sources(findings: list[dict]) -> list[dict]:
@@ -84,7 +84,14 @@ def number_sources(findings: list[dict]) -> list[dict]:
                 "evidence": [],
             },
         )
-        source["evidence"].append({"id": f["id"], "claim": f["claim"], "quote": f["quote"]})
+        source["evidence"].append(
+            {
+                "id": f["id"],
+                "claim": f["claim"],
+                "quote": f["quote"],
+                "preview": f.get("preview", False),
+            }
+        )
     return list(sources.values())
 
 
@@ -143,6 +150,16 @@ def citation_problems(draft: str, source_count: int) -> list[str]:
         noun = "paragraph has" if len(uncited) == 1 else "paragraphs have"
         problems.append(f"{len(uncited)} {noun} no citation")
     return problems
+
+
+def unused_pins(draft: str, sources: list[dict], pinned: list[str]) -> list[str]:
+    """Problems for the sources that the user insisted on and the draft doesn't cite."""
+    cited = cited_numbers(draft)
+    return [
+        f"Source {s['n']} was pinned but is not cited"
+        for s in sources
+        if s["n"] not in cited and any(e.get("id") in pinned for e in s["evidence"])
+    ]
 
 
 def strip_unknown_citations(draft: str, source_count: int) -> str:

@@ -2,11 +2,11 @@
 
 recall -> plan <-> approve -> research (one per question, in parallel) -> collect -> review
                                  ^                                           |         |
-                                 +---- failed questions, or gaps found ------+---------+
+                                 +--- failed questions, or more questions ---+---------+
                                                                                        |
-                              remember <- check_citations <- fact_check <- write <-----+
-                                                 |                           ^
-                                                 +---- problems, once -------+
+         remember <- check_citations <- fact_check <- write <- choose (if asked for) <-+
+                           |                            ^
+                           +------ problems, once ------+
 """
 
 import asyncio
@@ -20,6 +20,7 @@ from langgraph.runtime import Runtime
 from langgraph.types import Command, Send, interrupt
 
 from . import prompts
+from .choices import apply_choices, leaves_out, sources_to_avoid
 from .errors import RETRY, ModelOutputError, ModelRefusedError, explain
 from .library import terms
 from .researcher import Deps, build_researcher
@@ -32,6 +33,7 @@ from .verify import (
     number_sources,
     strip_unknown_citations,
     unsupported_numbers,
+    unused_pins,
     usable,
 )
 
@@ -46,6 +48,12 @@ NO_EVIDENCE = (
 
 def emit(kind: str, **data) -> None:
     get_stream_writer()({"type": kind, **data})
+
+
+def numbered(questions: list[dict], plan: list[dict]) -> list[dict]:
+    """Give new questions the ids after the highest one in the plan."""
+    last = max((int(q["id"]) for q in plan), default=0)
+    return [{"id": str(last + n), **q} for n, q in enumerate(questions, 1)]
 
 
 async def recall(state: ResearchState, runtime: Runtime[Deps]) -> dict:
@@ -87,7 +95,7 @@ async def plan(state: ResearchState, runtime: Runtime[Deps]) -> dict:
         "\n\n".join(parts),
         {"question": state["question"], "feedback": feedback, "max_questions": limit},
     )
-    questions = [{"id": str(n), **q} for n, q in enumerate(result["questions"][:limit], 1)]
+    questions = numbered(result["questions"][:limit], [])
     if not questions:
         raise ModelOutputError("The model returned an empty plan.")
     return {"plan": questions}
@@ -102,19 +110,21 @@ def approve(state: ResearchState, runtime: Runtime[Deps]) -> Command:
             return Command(goto="plan", update={"feedback": answer["feedback"]})
         if answer.get("questions"):
             why = {q["question"]: q["why"] for q in questions}
-            questions = [
-                {"id": str(n), "question": q, "why": why.get(q, "Edited by the user")}
-                for n, q in enumerate(answer["questions"], 1)
-            ]
+            questions = numbered(
+                [
+                    {"question": q, "why": why.get(q, "Edited by the user")}
+                    for q in answer["questions"]
+                ],
+                [],
+            )
     emit("round", round=1, questions=questions)
-    return Command(
-        goto=fan_out(state["question"], questions), update={"plan": questions, "feedback": ""}
-    )
+    return Command(goto=fan_out(state, questions), update={"plan": questions, "feedback": ""})
 
 
-def fan_out(overall: str, questions: list[dict]) -> list[Send]:
+def fan_out(state: dict, questions: list[dict]) -> list[Send]:
     """One parallel branch per question, each with its own private state."""
-    return [Send("research", {"overall_question": overall, "task": q}) for q in questions]
+    shared = {"overall_question": state["question"], "avoid": state.get("avoid", [])}
+    return [Send("research", shared | {"task": q}) for q in questions]
 
 
 researcher = build_researcher()
@@ -148,7 +158,7 @@ def collect(state: ResearchState) -> Command:
     if not failed:
         return Command(goto="review")
     interrupt({"failed": failures[failed[0]["id"]]})
-    return Command(goto=fan_out(state["question"], failed))
+    return Command(goto=fan_out(state, failed))
 
 
 def describe_sources(state: ResearchState, findings: list[dict]) -> list[dict]:
@@ -167,25 +177,62 @@ async def review(state: ResearchState, runtime: Runtime[Deps]) -> Command:
         f"Findings (the id starts with the sub-question's number):\n{listing or 'None'}",
         {"questions": state["plan"], "findings": findings},
     )
-    ids = {f["id"] for f in findings}
+    # The user outranks the reviewer: what they pinned or took back in stays.
+    settled = {*state.get("pinned", []), *state.get("rejected", {})}
+    ids = {f["id"] for f in findings} - settled
     rejected = {
-        w["finding_id"]: w["reason"] for w in result["weak_findings"] if w["finding_id"] in ids
+        w["finding_id"]: w["reason"] or "The reviewer set this aside"
+        for w in result["weak_findings"]
+        if w["finding_id"] in ids
     }
-    offset = len(state["plan"])
-    gaps = [{"id": str(offset + n), **g} for n, g in enumerate(result["gaps"][:3], 1)]
+    gaps = numbered(result["gaps"][:3], state["plan"])
     more = bool(gaps) and round_ < deps.settings.max_rounds
     emit("review", round=round_, assessment=result["assessment"], rejected=rejected, gaps=gaps)
     update = {"rejected": rejected, "assessment": result["assessment"], "gaps": gaps}
     if not more:
-        return Command(goto="write", update=update)
+        return Command(goto="choose" if state.get("choose_evidence") else "write", update=update)
     emit("round", round=round_ + 1, questions=gaps)
     update |= {"plan": [*state["plan"], *gaps], "round": round_ + 1, "gaps": []}
-    return Command(goto=fan_out(state["question"], gaps), update=update)
+    return Command(goto=fan_out(state, gaps), update=update)
+
+
+def choose(state: ResearchState) -> Command:
+    """Pause until the user has chosen what the report may use, or asked for more research."""
+    findings = sorted((f for f in state["findings"] if f["verified"]), key=finding_order)
+    ids = {f["id"] for f in findings}
+    rejected = {i: why for i, why in state.get("rejected", {}).items() if i in ids}
+    pinned = state.get("pinned", [])
+    answer = interrupt(
+        {
+            "sources": describe_sources(state, findings),
+            "rejected": rejected,
+            "pinned": pinned,
+        }
+    )
+    update = apply_choices(findings, rejected, pinned, answer["choices"])
+    plan, round_ = state["plan"], state["round"] + 1
+    questions = numbered(
+        [{"question": q, "why": "Asked for by the user"} for q in answer["questions"]], plan
+    )
+    emit("evidence_chosen", **update, questions=questions)
+    update["avoid"] = sources_to_avoid(findings, update["rejected"], state.get("avoid", []))
+    if leaves_out(rejected, update["rejected"]):
+        # The assessment may repeat what was just left out, and the writer would believe it.
+        update["assessment"] = ""
+    if not questions:
+        return Command(goto="write", update=update)
+    emit("round", round=round_, questions=questions)
+    update |= {"plan": [*plan, *questions], "round": round_}
+    return Command(goto=fan_out(state | update, questions), update=update)
+
+
+def finding_order(finding: dict) -> list[int]:
+    return [int(part) for part in finding["id"].split("-")]
 
 
 async def write(state: ResearchState, runtime: Runtime[Deps]) -> dict:
-    findings = usable(state["findings"], state.get("rejected", {}))
-    findings.sort(key=lambda f: [int(p) for p in f["id"].split("-")])
+    rejected, pinned = state.get("rejected", {}), state.get("pinned", [])
+    findings = sorted(usable(state["findings"], rejected), key=finding_order)
     sources = describe_sources(state, findings)
     emit("draft_start", sources=sources)
     if not findings:
@@ -193,10 +240,12 @@ async def write(state: ResearchState, runtime: Runtime[Deps]) -> dict:
     listing = prompts.findings_block(findings, sources)
     parts = [
         f"Question: {state['question']}",
-        f"Reviewer's assessment: {state['assessment']}",
+        f"Reviewer's assessment: {state['assessment'] or 'None'}",
         f"Open gaps:\n{prompts.bullet_questions(state['gaps'])}",
         f"Findings (the source id is the number to cite):\n{listing}",
     ]
+    if wanted := [s["n"] for s in sources if any(e["id"] in pinned for e in s["evidence"])]:
+        parts.append(f"The user wants these sources used, so cite each one: {wanted}")
     if state.get("problems"):
         parts.append(f"Your last draft:\n{state['draft']}")
         parts.append(
@@ -281,6 +330,7 @@ def check_citations(state: ResearchState) -> Command:
     """Send a draft with problems back once, then repair or flag what is left."""
     draft, count = state["draft"], len(state["sources"])
     problems = citation_problems(draft, count) if count else []
+    problems += unused_pins(draft, state["sources"], state.get("pinned", []))
     doubts = state.get("doubts", [])
     problems += [f'"{d["statement"]}": {d["reason"]}' for d in doubts]
     if problems and state["revisions"] < MAX_REWRITES:
@@ -290,6 +340,7 @@ def check_citations(state: ResearchState) -> Command:
         )
     report = strip_unknown_citations(draft, count)
     warnings = citation_problems(report, count) if count else []
+    warnings += unused_pins(report, state["sources"], state.get("pinned", []))
     if not state.get("fact_checked", True):
         warnings.append("The fact check could not be completed")
     # Reported but not sent back: the statement may well be true, and a rewrite costs money.
@@ -333,7 +384,10 @@ def build_graph(checkpointer, store):
     graph.add_node("approve", approve, destinations=("plan", "research"))
     graph.add_node("research", research)
     graph.add_node("collect", collect, destinations=("research", "review"))
-    graph.add_node("review", review, retry_policy=RETRY, destinations=("research", "write"))
+    graph.add_node(
+        "review", review, retry_policy=RETRY, destinations=("research", "choose", "write")
+    )
+    graph.add_node("choose", choose, destinations=("research", "write"))
     graph.add_node("write", write, retry_policy=RETRY)
     graph.add_node("fact_check", fact_check, retry_policy=RETRY)
     graph.add_node("check_citations", check_citations, destinations=("write", "remember"))
