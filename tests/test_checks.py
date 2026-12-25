@@ -188,3 +188,7 @@ async def test_local_model_that_only_thinks_is_asked_again_with_a_schema():
 
     llm.free_model, llm.decide = Thinker(), decide
     assert [t async for t in llm.write("", "", {})] == ["The answer [1]."]
+
+
+def test_gate_blocks_failures():
+    raise AssertionError("on purpose")
