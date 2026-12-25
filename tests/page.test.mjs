@@ -2,6 +2,7 @@
  *  node --test tests/page.test.mjs */
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 // The little of a browser that this code needs.
@@ -30,6 +31,8 @@ const { effort, headline, stages } = await load("run/stages");
 const { work } = await load("run/work");
 const { blocks, write } = await load("run/markdown");
 const { lines } = await load("run/questions");
+const { about } = await load("run/evidence");
+const { icon } = await load("icons");
 const { duration, published } = await load("format");
 const { stateOf } = await load("runs");
 
@@ -207,6 +210,18 @@ test("durations and dates are written out", () => {
   const words = [0, 59.4, 59.6, 3569, 3720].map((seconds) => duration(seconds).replaceAll("\u00a0", " "));
   assert.deepEqual(words, ["0 s", "59 s", "1 min", "59 min", "1 h 2 min"]);
   assert.deepEqual(["", "2023", "2023-05-01"].map(published), ["", "2023", "May 1, 2023"]);
+});
+
+test("everything that asks for an icon gets one", () => {
+  const drawn = (node) => node.attributes.d || node.children.some?.((child) => child.attributes && drawn(child));
+  const run = after(["options", { choose_evidence: true, settle_disagreements: true }], RUNNING);
+  const page = readFileSync(new URL("../research_team/static/index.html", import.meta.url), "utf8");
+  const asked = [...stages(run).map((stage) => stage.kind), ...[...page.matchAll(/data-icon="(.*?)"/g)].map(([, name]) => name)];
+  for (const name of asked) assert.ok(drawn(icon(name)), name);
+  for (const kind of ["paper", "official", "university", "press_release", "community"]) {
+    const [, badge] = about({ url: "https://example.org", title: "x", kind }).children;
+    assert.ok(drawn(badge), kind);
+  }
 });
 
 test("the list tells what a waiting run waits for", () => {

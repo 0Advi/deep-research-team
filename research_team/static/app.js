@@ -4,12 +4,13 @@
  *  #<run>/<part> for a part of it. */
 
 import { api, post } from "./api.js";
-import { $, act, say, setText } from "./dom.js";
+import { $, act, patch, say, setText } from "./dom.js";
 import { loadDocuments, startDocuments } from "./documents.js";
 import { duration } from "./format.js";
-import { drawRuns, startHome } from "./home.js";
+import { drawRuns, startHome, team } from "./home.js";
 import { startIcons } from "./icons.js";
 import { announce, onScreen } from "./notify.js";
+import { route as line } from "./run/thread.js";
 import { closeRun, openRun, startRunPage } from "./run/view.js";
 import * as runs from "./runs.js";
 import { startSettings } from "./settings.js";
@@ -80,6 +81,7 @@ function tick() {
 /* ---------- Signing in ---------- */
 
 function askToSignIn({ can_set_up: first, has_password: ready }) {
+  patch($("cast"), line(team({})));
   setText($("sign-in-title"), first ? "Choose a password" : "Sign in");
   setText($("sign-in-button"), first ? "Save password" : "Sign in");
   setText($("sign-in-note"), first ? "Use at least 12 characters. You will need it each time you sign in."

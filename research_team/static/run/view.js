@@ -13,7 +13,7 @@ import { plan } from "./plan.js";
 import { report } from "./report.js";
 import { headline, stages } from "./stages.js";
 import { blank, reducers, waitsFor, worked } from "./state.js";
-import { contents, gutter, parts, thread } from "./thread.js";
+import { contents, parts, thread } from "./thread.js";
 import { reusable, version } from "./version.js";
 import { work } from "./work.js";
 
@@ -283,7 +283,6 @@ function rail() {
   $("contents").hidden = !links;
   patch($("contents-list"), links ?? []);
   setText($("rail-toggle"), links ? "Contents" : "The team");
-  $("thread").style.setProperty("--gutter", `${gutter(list)}px`);
   patch($("thread"), thread(run, list));
 }
 

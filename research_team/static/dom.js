@@ -150,7 +150,7 @@ let quiet;
  *  `inView`, everyone can already see what it is about, so only screen readers get it. */
 export function say(message, inView = false) {
   clearTimeout(quiet);
-  $("say").className = inView ? "unseen" : "";
+  $("say").classList.toggle("unseen", inView);
   patch($("say"), message);
   quiet = setTimeout(() => patch($("say")), 8000);
   $("say").onclick = () => patch($("say"));

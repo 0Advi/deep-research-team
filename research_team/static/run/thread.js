@@ -14,6 +14,7 @@ import { doing } from "./work.js";
 const TRUNK = 14, Y = 14, FORK = 26; // where the first line runs, the height of a sign in its row, of a fork
 const spacing = (count) => Math.min(17, 76 / (count - 1)); // however many researchers there are
 const x = (i, count) => (i ? TRUNK + i * spacing(count) : TRUNK);
+const beside = (count) => ({ "--clear": `${x(count - 1, count) + TRUNK + (count > 1 ? 9 : 14)}px` }); // where words are clear of the lanes
 const STATES = { todo: "Not started", live: "Working", yours: "Your turn", paused: "Stopped", failed: "Failed", done: "Done" };
 
 const drawing = (...parts) => svg("svg", { class: "way", "aria-hidden": "true" }, parts);
@@ -44,7 +45,7 @@ function row(run, item, ...art) {
     item.strokes,
     item.since && el("time", { "data-since": item.since }, duration((Date.now() - item.since) / 1000, true)),
   ];
-  return el("li", { class: ["stage", `by-${item.kind}`, item.state, item.className].filter(Boolean).join(" "), "data-key": item.id },
+  return el("li", { class: `stage by-${item.kind} ${item.state ?? ""}`, "data-key": item.id, vars: beside(item.count ?? 1) },
     art, run && to && item.state !== "todo" ? el("a", { href: `#${run.id}/${to}` }, text) : el("div", {}, text));
 }
 
@@ -70,7 +71,7 @@ function laneRow(run, lanes, i) {
   }));
   const now = lane.state === "live" ? doing(lane) : null;
   return row(run, {
-    id: `q${lane.id}`, kind: "round", className: "lane", name: lane.question, state: lane.state, since: now?.at,
+    id: `q${lane.id}`, kind: "round", count, name: lane.question, state: lane.state, since: now?.at,
     note: now?.text ?? { failed: "Failed", paused: "Stopped" }[lane.state] ?? "Waiting to start",
     ...(lane.state === "done" && brought(run, [lane])),
   }, art, el("span", { class: "at", vars: { "--x": `${x(i, count)}px` } }, sign("round", lane.state, lane.id)));
@@ -82,7 +83,7 @@ function roundRow(run, stage, over) {
   const art = drawing(lanes.map((_, i) => [
     line(x(i, count), 0, "100%", "round", inked),
     svg("circle", { cx: x(i, count), cy: Y, r: Math.min(5.5, spacing(count) / 2 - 1), class: ink("round", inked) })]));
-  return row(run, { ...stage, className: "lane", ...(over && { to: `q${lanes[0].id}`, ...brought(run, lanes) }) }, art);
+  return row(run, { ...stage, count, ...(over && { to: `q${lanes[0].id}`, ...brought(run, lanes) }) }, art);
 }
 
 /** The rows of the line. Without a run it only tells who comes after whom, and nothing in it is a link. */
@@ -107,17 +108,11 @@ export function thread(run, list = stages(run)) {
 export const route = (list) => list.map((stage, i) => el("li", { class: `stage by-${stage.kind}`, "data-key": stage.id },
   stage.lanes
     ? [svg("svg", { class: "way", viewBox: "0 0 100 72", preserveAspectRatio: "none", "aria-hidden": "true" },
-      stage.lanes.map((_, n) => svg("path", { class: "ink", d: `M0 36C12 36 10 ${n * 22 + 3} 22 ${n * 22 + 3}H76C90 ${n * 22 + 3} 88 36 100 36` }))),
+      [6, 26, 46, 66].map((y) => svg("path", { class: "ink", d: `M0 36C12 36 10 ${y} 22 ${y}H76C90 ${y} 88 36 100 36` }))),
     stage.lanes.map((_, n) => sign("round", "done", n + 1))]
     : [drawing(i < list.length - 1 && svg("line", { x1: 16, x2: "100%", y1: 36, y2: 36, class: "ink" })), sign(stage.kind)],
   el("span", { class: "who" }, stage.name),
   el("span", { class: "what" }, stage.note)));
-
-/** How far text beside the lanes must stay clear of them. */
-export const gutter = (list) => {
-  const most = Math.max(1, ...list.map((stage) => stage.lanes?.length ?? 1));
-  return x(most - 1, most) + TRUNK + 9;
-};
 
 /** The parts of a finished report, as [{ id, text, deep }]. */
 export const parts = (run) => [...headings(run),

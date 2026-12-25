@@ -22,7 +22,7 @@
 
   /* Surfaces, from the back to the front */
   --room: #30163a;
-  --page: light-dark(#f0edf2, #1b1321);
+  --page: light-dark(#ede7f0, #1b1321);
   --sheet: light-dark(#fff, #2a1e33);
   --inset: light-dark(#f6f3f8, #211728); /* fields, and what lies inside a sheet */
   --raised: light-dark(#fff, #3b2b47); /* what floats, and what can be pressed */
@@ -31,7 +31,7 @@
 
   --ink: light-dark(#26142d, #f4edf7);
   --soft: light-dark(#5f4f67, #cabbd2);
-  --pencil: light-dark(#75677f, #a797b1);
+  --pencil: light-dark(#6e6078, #a797b1);
   --on-ink: light-dark(#fff, #26142d); /* on any of the strong colours below */
 
   --action: light-dark(#62257a, #e0aef5);
@@ -49,7 +49,7 @@
   --review: light-dark(#a94f0c, #f7a766);
   --judge: light-dark(#b5305f, #ff9abb);
   --write: light-dark(#4a3a52, #eadff0);
-  --check: light-dark(#1f7a45, #7fd79a);
+  --check: light-dark(#1b7140, #7fd79a);
 
   --title: Superclarendon, "Bookman Old Style", "URW Bookman", Rockwell, Georgia, serif;
   --text: Charter, "Bitstream Charter", "Sitka Text", Cambria, Georgia, serif;
@@ -128,7 +128,7 @@ mark {
   border: 2px solid var(--role, var(--soft)); border-radius: 50%; background: var(--role, var(--soft)); color: var(--on-ink);
   font: 700 calc(var(--size, 1.75rem) * .5)/1 var(--ui); font-variant-numeric: lining-nums;
 }
-.sign .icon { position: relative; width: 66%; height: 66%; }
+.sign .icon { position: relative; width: 68%; height: 68%; stroke-width: 1.9; }
 .sign:is(.todo, .paused, .failed) { background: var(--ground); color: var(--role); }
 .sign.todo { border-color: var(--edge); color: var(--soft); }
 .sign.failed { --role: var(--red); }
@@ -177,6 +177,7 @@ button.danger { background: var(--red); border-color: color-mix(in srgb, var(--r
 button.danger:hover { background: color-mix(in srgb, var(--red), #000 12%); color: var(--on-ink); }
 .quiet:is(button, .button, :active) { border: 0; margin: 0; background: none; color: var(--action); padding: .375rem .625rem; text-align: start; border-radius: 7px; }
 .quiet:is(button, .button):hover { background: var(--tint); color: var(--action-deep); }
+:is(.add-files, #examples button, #rail-toggle):not(:hover) { background: #ffffff17; } /* these lie in the room */
 /* While its task runs, the icon of a button turns. */
 button[aria-disabled="true"] { cursor: progress; }
 button[aria-disabled="true"] .icon { border: 2px solid; border-inline-color: transparent; border-radius: 50%; animation: turn 1s linear infinite; }
@@ -213,7 +214,7 @@ input[type="radio"] { border-radius: 50%; }
 :is([type="checkbox"], [type="radio"]):checked::before { scale: 1; }
 :is([type="checkbox"], [type="radio"]):disabled { opacity: .5; cursor: not-allowed; }
 .check { display: flex; gap: .65rem; align-items: start; line-height: 1.4; padding-block: .25rem; cursor: pointer; }
-.actions { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
+.actions { display: flex; flex-wrap: wrap; gap: .75rem; }
 .join { display: flex; gap: .6rem; }
 .join button { flex: none; }
 
@@ -233,7 +234,8 @@ input[type="radio"] { border-radius: 50%; }
 .brand { display: inline-flex; align-items: center; font: 700 1.1875rem/1.2 var(--title); letter-spacing: -.01em; text-decoration: none; white-space: nowrap; }
 .brand svg { width: 2.25rem; height: 1.75rem; margin-inline-end: -1px; }
 .brand path { fill: none; stroke: var(--role); stroke-width: 3; }
-.brand mark { background: #ffe53d; padding: .22em .45em .26em; border-radius: 2px; }
+:is(.brand, .promise) mark { background: #ffe53d; }
+.brand mark { padding: .22em .45em .26em; border-radius: 2px; }
 
 /* ---------- Signing in ---------- */
 
@@ -249,6 +251,9 @@ input[type="radio"] { border-radius: 50%; }
 .promise { display: grid; gap: 1.5rem; align-content: center; justify-items: start; }
 .promise .says { font: 700 clamp(1.5rem, 1rem + 2.4vw, 2.25rem)/1.22 var(--title); letter-spacing: -.01em; text-wrap: balance; }
 .promise blockquote { font: 1.125rem/1.7 var(--text); }
+#cast { grid-template-columns: repeat(6, minmax(0, 1fr)) 2rem; width: 100%; margin-top: 1rem; }
+#cast .stage { padding-inline-end: 0; }
+#cast :is(.who, .what) { display: none; }
 
 /* ---------- The first page ---------- */
 
@@ -284,6 +289,7 @@ input[type="radio"] { border-radius: 50%; }
 #documents:empty { display: none; }
 #documents li { display: flex; justify-content: space-between; align-items: center; gap: .75rem; padding: .3rem 0; }
 #documents li + li { border-top: 1px solid var(--line); }
+#documents button { flex: none; margin-inline-end: -.25rem; }
 #documents li.note { color: var(--pencil); }
 #documents li.error { color: var(--red); }
 .add-files:focus-within { outline: 3px solid var(--action); outline-offset: 2px; }
@@ -304,18 +310,21 @@ input[type="radio"] { border-radius: 50%; }
 #runs a:hover .question { text-decoration: underline; text-underline-offset: .2em; }
 #runs a:focus-visible { outline-offset: -3px; border-radius: 12px; }
 #runs .question { font: 700 1.0625rem/1.4 var(--title); letter-spacing: -.005em; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
-#runs a > :not(.sign) { grid-column: 2; }
-#runs a > :is(.status, time) { color: var(--soft); line-height: 1.4; }
-#runs .sign { grid-row: 1 / span 3; }
+#runs :is(.status, time) { color: var(--soft); line-height: 1.4; }
+#runs .sign { grid-area: 1 / 1 / span 3; }
+#runs .question { grid-area: 1 / 2; }
+#runs .status { grid-area: 2 / 2; }
+#runs a > time { grid-area: 3 / 2; }
 /* What rests is quiet, so that what goes on, or waits for you, stands out. */
-#runs :is(.done, .stopped, .failed) .sign { border-color: transparent; background: color-mix(in srgb, var(--role, var(--soft)) 14%, var(--sheet)); color: var(--role, var(--soft)); }
-#runs .running .status { color: var(--round); font-weight: 500; }
+#runs :is(.done, .stopped, .failed) .sign { border-color: transparent; background: color-mix(in srgb, var(--role, var(--soft)) 16%, var(--sheet)); color: var(--role, var(--soft)); }
+#runs :is(.done, .stopped, .failed) .icon { stroke-width: 2.6; }
+#runs .running :is(.status, .status time) { color: var(--round); font-weight: 500; }
 #runs .failed .status { color: var(--red); }
 #runs .waiting { background: var(--tint); }
 #runs .waiting .status { color: var(--action); font-weight: 700; }
 
-.cast { padding: 2rem var(--side) 2.5rem; }
-.cast h2 { font-size: 1.1875rem; margin-bottom: 1.25rem; }
+.who-works { padding: 2rem var(--side) 2.5rem; }
+.who-works h2 { font-size: 1.1875rem; margin-bottom: 1.25rem; }
 
 /* ---------- Things that float ---------- */
 
@@ -363,20 +372,27 @@ dialog form { display: grid; gap: 1rem; }
 }
 @media (min-width: 40em) {
   #find-box { flex-grow: 0; }
-  #runs { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; }
-  #runs :is(li, a) { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
-  #runs a { column-gap: 0; }
-  #runs a > :is(.sign, :not(.sign)) { grid-column: auto; grid-row: 1; }
-  #runs .question { margin-inline: 1rem 1.5rem; }
-  #runs a > time { text-align: end; margin-inline-start: 2rem; }
+  #runs a { grid-template-columns: auto minmax(0, 1fr) auto; }
+  #runs .sign { grid-row: 1 / span 2; }
+  #runs a > time { grid-area: 1 / 3 / span 2; }
+}
+@media (max-width: 47.99em) {
+  #cast { display: none; }
 }
 @media (min-width: 48em) {
   #sign-in { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: center; }
 }
 @media (min-width: 60em) {
+  #runs { display: grid; grid-template-columns: auto minmax(0, 1fr) fit-content(17rem) auto; }
+  #runs :is(li, a) { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+  #runs a { column-gap: 0; }
+  #runs .sign { grid-row: 1; }
+  #runs .status { grid-area: 1 / 3; }
+  #runs a > time { grid-area: 1 / 4; text-align: end; margin-inline-start: 2rem; }
+  #runs .question { margin-inline: 1rem 1.5rem; }
   .front { grid-template-columns: minmax(0, 1fr) 17.5rem; gap: 3rem; }
   .places { margin-top: calc(clamp(1.625rem, 1.1rem + 2vw, 2.5rem) * 1.16 + 1.1rem); } /* level with the paper */
   /* The line stands below the question that will go along it. */
   .front { order: -2; }
-  .cast { order: -1; padding-top: .5rem; }
+  .who-works { order: -1; padding-top: .5rem; }
 }

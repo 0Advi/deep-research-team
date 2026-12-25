@@ -5,7 +5,7 @@ import { duration, when } from "./format.js";
 import { icon, sign } from "./icons.js";
 import * as runs from "./runs.js";
 import { extras } from "./run/questions.js";
-import { gutter, route, thread } from "./run/thread.js";
+import { route, thread } from "./run/thread.js";
 
 const EXAMPLES = [
   "Do heat pumps save money in cold climates?",
@@ -25,7 +25,7 @@ const WIDE = matchMedia("(min-width: 60em)"); // where the line of the team can 
 const FEW = 6; // up to here, looking is quicker than searching
 
 /** What happens to a question, with the steps that the reader ticked. */
-const team = ({ auto_approve, choose_evidence, settle_disagreements }) => [
+export const team = ({ auto_approve, choose_evidence, settle_disagreements }) => [
   { id: "plan", kind: "plan", name: "Planner", note: "Splits your question into smaller ones" },
   !auto_approve && { id: "you", kind: "you", name: "You", note: "Check the plan, or change it" },
   { id: "round", kind: "round", name: "Researchers", note: "Search and read at the same time, one for each question",
@@ -91,10 +91,15 @@ export function startHome(info) {
     const stages = team(options()), auto = $("auto").checked;
     patch($("start"), icon(auto ? "go" : "plan"), auto ? "Start the research" : "Plan the research");
     $("team").className = WIDE.matches ? "route" : "thread";
-    $("team").style.setProperty("--gutter", `${gutter(stages)}px`);
+    const before = new Set([...$("team").children].map((row) => row.dataset.key));
     patch($("team"), WIDE.matches ? route(stages) : thread(null, stages));
+    // A step that a tick has just added is seen to arrive.
+    for (const row of $("team").children) row.classList.toggle("new", before.size > 0 && !before.has(row.dataset.key));
   };
   WIDE.onchange = show;
+  // The line draws itself, but only once.
+  $("team").dataset.draw = "";
+  $("team").onanimationend = ({ target }) => { delete target.dataset.draw; };
   $("question").oninput = size;
   $("question").parentNode.dataset.example = $("question").placeholder;
   $("options").onchange = show;
