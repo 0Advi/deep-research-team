@@ -2,6 +2,7 @@
 sources for a reference manager."""
 
 import re
+from collections.abc import Iterable
 from datetime import datetime
 from html import escape
 from pathlib import Path
@@ -67,7 +68,7 @@ def last(events: list[dict], kind: str) -> dict | None:
 
 # Models and web pages wrote these texts. HTML in them stays text, and nothing is loaded.
 MARKDOWN = MarkdownIt("commonmark", {"html": False}).enable("table").disable("image")
-CITED = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
+CITED = re.compile(r"\s?\[(\d+(?:\s*,\s*\d+)*)\]")
 PAGE = Template((Path(__file__).parent / "report.html").read_text())
 
 
@@ -79,37 +80,46 @@ def report_page(question: str, events: list[dict]) -> str | None:
     sources = report["sources"]
     known = {s["n"] for s in sources}
 
+    def cite(n: int) -> str:
+        return f'<button type="button" class="cite" popovertarget="quotes-{n}">{n}</button>'
+
     def prose(text: str) -> str:
         def link(match: re.Match) -> str:
-            numbers = [int(n) for n in match[1].split(",")]
-            return "".join(
-                f'<button type="button" class="cite" popovertarget="quotes-{n}">{n}</button>'
-                for n in numbers
-                if n in known
-            )
+            return "".join(cite(n) for n in map(int, match[1].split(",")) if n in known)
 
         return CITED.sub(link, MARKDOWN.render(text))
 
-    doubts = [
-        f"<li>{escape(d['statement'])} <em>{escape(d['reason'])}</em></li>"
-        for d in report.get("doubts", [])
-    ]
+    def listed(title: str, items: Iterable[str]) -> str:
+        entries = "".join(f"<li>{item}</li>" for item in items)
+        return entries and f"<h2>{title}</h2><ul>{entries}</ul>"
+
+    def dispute(item: dict) -> str:
+        sides = "".join(f"<li>{cite(s['n'])} {escape(s['claim'])}</li>" for s in item["sides"])
+        return f"<b>{escape(item['about'])}</b>: {escape(ruling(item))}<ul>{sides}</ul>"
+
+    def doubt(item: dict) -> str:
+        reason = f"<span class=warning>{escape(item['reason'])}</span>"
+        return f"{escape(item['statement'])} {reason}"
+
     answers = [
         f"<section><h3>{escape(e['question'])}</h3>{prose(e['text'])}</section>"
         for e in events
         if e["type"] == "answer"
     ]
+    dropped = dict.fromkeys(escape(f"{f['claim']} ({f['title']})") for f in left_out(events))
     parts = {
         "title": escape(question),
         "warnings": "".join(
             f"<p class=warning>{escape(w)}.</p>" for w in report.get("warnings", [])
         ),
         "report": prose(report["report"]),
-        "doubts": f"<h2>Statements to double-check</h2><ul>{''.join(doubts)}</ul>"
-        if doubts
-        else "",
+        "disagreements": listed(
+            "Disagreements between sources", map(dispute, report.get("disagreements", []))
+        ),
+        "doubts": listed("Statements to double-check", map(doubt, report.get("doubts", []))),
         "answers": f"<h2>Follow-up questions</h2>{''.join(answers)}" if answers else "",
         "sources": "".join(f"<li id=source-{s['n']}>{source_block(s)}</li>" for s in sources),
+        "left_out": listed("Evidence left out by hand", dropped),
         "popovers": "".join(
             f'<div popover id="quotes-{s["n"]}">{source_block(s)}</div>' for s in sources
         ),
@@ -119,10 +129,21 @@ def report_page(question: str, events: list[dict]) -> str | None:
 
 def source_block(source: dict) -> str:
     """A source with its quotes, each in its place."""
-    title, link = escape(source["title"]), source.get("link") or source["url"]
-    if link.startswith(("http://", "https://")):
-        title = f'<a href="{escape(link)}" rel="noopener noreferrer">{title}</a>'
-    about = escape(", ".join(notes(source)))
+
+    def link(address: str, text: str) -> str:
+        if not address.startswith(("http://", "https://")):
+            return text
+        return f'<a href="{escape(address)}" rel="noopener noreferrer">{text}</a>'
+
+    address, copy = source.get("link") or source["url"], source.get("copy") or ""
+    title = link(address, escape(source["title"]))
+    site = "" if address.startswith("doc:") else host(address)
+    about = ", ".join(
+        [
+            *(escape(note) for note in [site, *notes(source)] if note),
+            *([link(copy, "read in a copy")] if copy else []),
+        ]
+    )
     quotes = "".join(
         f"<blockquote>{escape(e.get('before', ''))} <mark>{escape(e['quote'])}</mark> "
         f"{escape(e.get('after', ''))}</blockquote>"

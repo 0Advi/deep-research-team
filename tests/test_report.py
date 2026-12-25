@@ -4,6 +4,7 @@ import asyncio
 
 from test_api import follow, until
 
+from research_team.choices import LEFT_OUT
 from research_team.report import bibtex, report_page, report_sources
 from research_team.web import FetchError
 
@@ -33,6 +34,32 @@ def test_the_web_page_shows_quotes_and_runs_nothing():
     assert "<mark>It saves 24%" in page and "We saw:" in page and "On average." in page
     assert 'href="https://example.org/a?x=1&amp;y=2"' in page and "Only one source." in page
     assert report_page(QUESTION, []) is None
+
+
+def test_the_web_page_tells_what_a_reader_should_know():
+    sides = [{"n": 1, "claim": "It saves <b>a quarter</b>"}, {"n": 2, "claim": "It saves nothing"}]
+    dispute = {
+        "about": "savings",
+        "verdict": "unclear",
+        "reason": "Both are small.",
+        "sides": sides,
+    }
+    [report] = events(
+        report="It *often* saves 24% [1].",
+        doubts=[{"statement": "It often saves 24%", "reason": "Only one source"}],
+        disagreements=[dispute],
+        sources=[SOURCE | {"copy": "https://web.archive.org/web/20250601000000/x"}],
+    )
+    finding = {"id": "1-2", "claim": "Dealers promise more", "title": "Shop"}
+    found = {"type": "findings", "findings": [finding]}
+    chosen = {"type": "evidence_chosen", "rejected": {"1-2": LEFT_OUT}}
+    page = report_page(QUESTION, [found, chosen, report])
+    # What the writer stresses is no warning, and a number stands right behind its statement.
+    assert "It <em>often</em> saves 24%<button" in page
+    assert "<span class=warning>Only one source</span>" in page
+    assert "<b>savings</b>: " in page and "It saves &lt;b&gt;a quarter&lt;/b&gt;" in page
+    assert "example.org, published 2025-03-04, <a href=" in page and "read in a copy</a>" in page
+    assert "<li>Dealers promise more (Shop)</li>" in page
 
 
 def test_sources_for_a_reference_manager():
