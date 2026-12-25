@@ -7,7 +7,17 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect y='4' width='16' height='8' fill='%23ffe45c'/><path d='M2 8h12' stroke='%2316283a' stroke-width='2'/></svg>">
 <link rel="stylesheet" href="/static/style.css">
 </head>
-<body>
+<body class="locked">
+<form id="sign-in" hidden>
+  <p class="name"><mark>Research team</mark></p>
+  <h1 id="sign-in-title"></h1>
+  <p id="sign-in-note" class="note"></p>
+  <input id="username" autocomplete="username" value="owner" hidden>
+  <label for="password">Password</label>
+  <input id="password" type="password" maxlength="200" required>
+  <button class="primary" id="sign-in-button"></button>
+  <p id="sign-in-error" class="error" role="alert"></p>
+</form>
 <aside>
   <p class="name"><mark>Research team</mark></p>
   <button id="new" class="primary">New question</button>
@@ -24,6 +34,7 @@
     <p id="upload-note" class="note" role="status"></p>
   </section>
   <p id="model" class="note"></p>
+  <button id="sign-out">Sign out</button>
 </aside>
 
 <main>

@@ -63,15 +63,19 @@ jobs:
         with:
           persist-credentials: false
       - run: docker build -t research-team .
-      - name: Start it in demo mode and call the API
+      - name: Set a password, sign in and call the API
         run: |
-          docker run -d --name app -p 127.0.0.1:8000:8000 research-team
-          for _ in $(seq 30); do
-            curl -fsS http://localhost:8000/api/info && exit 0
-            sleep 1
-          done
-          docker logs app
-          exit 1
+          if docker run --rm research-team; then echo "Started without a password"; exit 1; fi
+          password=$(openssl rand -hex 16)
+          echo "$password" | docker run --rm -i -v data:/app/data research-team \
+            python -m research_team.password
+          docker run -d --name app -p 127.0.0.1:8000:8000 -v data:/app/data research-team
+          trap 'docker logs app' ERR
+          curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://localhost:8000/api/session
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8000/api/info)
+          test "$code" = 401
+          curl -fsS -c cookies --json "{\"password\": \"$password\"}" http://localhost:8000/api/session
+          curl -fsS -b cookies http://localhost:8000/api/info
 
   gate:
     name: Quality gate

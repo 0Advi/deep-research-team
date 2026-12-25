@@ -8,8 +8,7 @@ COPY research_team research_team
 RUN useradd --create-home app && mkdir data && chown app data
 USER app
 VOLUME /app/data
-# Inside the container it must listen on every address. Publish the port on 127.0.0.1 only: the
-# app has no login.
-ENV HOST=0.0.0.0
+# Inside the container it must listen on every address, so it only starts once a password is set.
+ENV BIND_HOST=0.0.0.0
 EXPOSE 8000
 CMD ["python", "-m", "research_team"]

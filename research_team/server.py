@@ -16,6 +16,7 @@ from langgraph.store.sqlite.aio import AsyncSqliteStore
 from pydantic import BaseModel, Field, StringConstraints
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .auth import COOKIE, LOCAL, MIN_PASSWORD, SESSION_SECONDS, Auth, RequireSession
 from .config import Settings, load_settings
 from .errors import explain
 from .graph import build_graph
@@ -28,6 +29,10 @@ log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
 MAX_UPLOAD = 20_000_000
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=1000)]
+
+
+class Password(BaseModel):
+    password: str = Field(min_length=1, max_length=200)
 
 
 class NewRun(BaseModel):
@@ -47,10 +52,11 @@ class PlanDecision(BaseModel):
 
 
 def create_app(settings: Settings | None = None, deps: Deps | None = None) -> FastAPI:
+    config = settings or load_settings()
+    auth = Auth(config.data_dir)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        config = settings or load_settings()
-        config.data_dir.mkdir(parents=True, exist_ok=True)
         library = Library(config.data_dir / "library.db")
         app.state.deps = deps or Deps(
             config, build_llm(config), library, build_research_llm(config)
@@ -70,11 +76,11 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
                 await manager.close()
 
     app = FastAPI(title="Research team", lifespan=lifespan)
-    # The app has no login, so only answer when addressed as this machine. That stops other
-    # websites from reaching it by pointing their own domain name at 127.0.0.1.
-    app.add_middleware(
-        TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"]
-    )
+    app.add_middleware(RequireSession, auth=auth)
+    # Only answer to known names. That stops other websites from reaching the app by pointing
+    # their own domain name at this machine.
+    extra = [h.strip() for h in config.allowed_hosts.split(",") if h.strip()]
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=[*LOCAL, *extra])
 
     def runs(request: Request) -> RunManager:
         return request.app.state.manager
@@ -92,6 +98,57 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
         return Response(
             json.dumps({"detail": str(error)}), status_code=409, media_type="application/json"
         )
+
+    def signed_in(request: Request) -> Response:
+        response = Response(status_code=204)
+        response.set_cookie(
+            COOKIE,
+            auth.open_session(),
+            max_age=SESSION_SECONDS,
+            httponly=True,
+            samesite="strict",
+            secure=request.url.hostname not in LOCAL,  # anywhere else it needs HTTPS
+        )
+        return response
+
+    @app.get("/api/session")
+    async def session(request: Request):
+        ready = auth.has_password()
+        return {
+            "signed_in": auth.valid_session(request.cookies.get(COOKIE)),
+            "has_password": ready,
+            "can_set_up": not ready and config.local_only,
+        }
+
+    @app.post("/api/setup", status_code=204)
+    async def set_up(body: Password, request: Request):
+        """Choose the first password. Only on this computer: online, a stranger could be first."""
+        if not config.local_only:
+            raise HTTPException(403, "Set the password on the server itself.")
+        if len(body.password) < MIN_PASSWORD:
+            raise HTTPException(422, f"Use at least {MIN_PASSWORD} characters.")
+        if auth.has_password() or not await asyncio.to_thread(auth.set_password, body.password):
+            raise HTTPException(409, "A password is already set. Sign in with it.")
+        return signed_in(request)
+
+    @app.post("/api/session", status_code=204)
+    async def sign_in(body: Password, request: Request):
+        address = request.client.host if request.client else ""
+        if not auth.allow_attempt(address):
+            raise HTTPException(429, "Too many attempts. Wait a minute, then try again.")
+        async with auth.hashing:
+            correct = await asyncio.to_thread(auth.check_password, body.password)
+        if not correct:
+            raise HTTPException(401, "That password is not right.")
+        auth.attempts.pop(address, None)
+        return signed_in(request)
+
+    @app.delete("/api/session", status_code=204)
+    async def sign_out(request: Request):
+        auth.close_session(request.cookies.get(COOKIE))
+        response = Response(status_code=204)
+        response.delete_cookie(COOKIE)
+        return response
 
     @app.get("/api/info")
     async def info(request: Request):

@@ -29,6 +29,13 @@ class Settings(BaseSettings):
     max_findings: int = 6  # kept from each researcher
     data_dir: Path = Path("data")
 
+    bind_host: str = "127.0.0.1"  # the address to listen on; the default is this computer only
+    allowed_hosts: str = ""  # extra names the app answers to, separated by commas
+
+    @property
+    def local_only(self) -> bool:
+        return self.bind_host in ("127.0.0.1", "localhost", "::1")
+
     @property
     def model(self) -> str:
         return self.llm_model or DEFAULT_MODELS[self.llm_provider]
