@@ -108,7 +108,8 @@ export function thread(run, list = stages(run)) {
 }
 
 /** The same line lying down, for the first page. Whoever is left out keeps a small stop on it, so that the
- *  line only makes room when they join. Each stop tells what it is for, unless the line is only a picture. */
+ *  line only makes room when they join. Each stop tells what it is for, unless the line is only a picture.
+ *  The Tab key stops at the first one, and arrow keys go on from there (home.js). */
 export function route(list, picture = false) {
   let last; // whose ink the line has where it passes a stop
   return list.map(({ id, kind, name, note, off, lanes }, i) => {
@@ -120,9 +121,9 @@ export function route(list, picture = false) {
       lanes
         ? svg("svg", { class: "way", viewBox: "0 0 100 72", preserveAspectRatio: "none", "aria-hidden": "true" },
           [6, 26, 46, 66].map((y) => svg("path", { class: "ink", d: `M0 36C12 36 10 ${y} 22 ${y}H76C90 ${y} 88 36 100 36` })))
-        : drawing(i < list.length - 1 && svg("line", { x1: 16, x2: "100%", y1: 36, y2: 36, class: `ink by-${last}` })),
+        : drawing(i < list.length - 1 && svg("line", { x1: off ? 0 : 16, x2: "100%", y1: 36, y2: 36, class: `ink by-${last}` })),
       picture ? stop : [
-        el("button", { type: "button", class: "bare stop", "aria-describedby": `does-${id}` }, stop),
+        el("button", { type: "button", class: "bare stop", tabindex: i > 0 && "-1", "aria-describedby": `does-${id}` }, stop),
         el("span", { class: "what", id: `does-${id}`, role: "tooltip" }, note, off && ". Takes part if you choose so above")]);
   });
 }

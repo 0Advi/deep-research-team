@@ -76,6 +76,13 @@ export function startHome(info) {
   // The line draws itself, but only once.
   $("team").dataset.draw = "";
   $("team").onanimationend = ({ target }) => { delete target.dataset.draw; };
+  $("team").addEventListener("keydown", (event) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    const stops = [...$("team").querySelectorAll(".stop")];
+    if (!step || !stops.includes(event.target)) return;
+    event.preventDefault();
+    stops.at((stops.indexOf(event.target) + step) % stops.length).focus();
+  });
   // What somebody does may lie over other things, so it can be sent away.
   addEventListener("keydown", ({ key }) => { if (key === "Escape") $("team").classList.add("hushed"); });
   for (const back of ["pointerover", "focusin"]) $("team").addEventListener(back, () => $("team").classList.remove("hushed"));

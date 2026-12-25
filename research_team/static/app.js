@@ -19,7 +19,7 @@ import * as runs from "./runs.js";
 import { startSettings } from "./settings.js";
 
 let page = ""; // the one on screen
-let left = null; // how the first page was left: { id, y }, the run that was opened and how far down that was
+let left = null; // how the first page was left: { id, y }, the run on screen since then and how far down that was
 
 function show(next) {
   page = next;
@@ -40,7 +40,7 @@ async function route(anew = false) {
   const again = !anew && Boolean(history.state?.seen);
   history.replaceState({ seen: true }, "");
   if (known()) {
-    if (page === "home") left = { id, y: scrollY };
+    left = { id, y: page === "home" ? scrollY : left?.y ?? 0 };
     const open = () => {
       show("run");
       nextQuestion();
@@ -56,25 +56,25 @@ async function route(anew = false) {
     show("home");
     onScreen(null, "Research team");
     drawRuns();
-    arrive(id, again && left);
+    arrive(id, again);
   };
   if (page && page !== "home") cross(home, { from: $("title"), to: () => left && questionOf(left.id) });
   else home();
 }
 
-/** Go to the right place on the first page. Coming `back`, that is where you left it. */
+/** Go to the right place on the first page: the field, the list, or, coming `back`, where you left it. Coming
+ *  from a run, its entry is in sight and has the focus. */
 function arrive(id, back) {
   if (id && id !== "research") say("That research is not here any more.");
-  if (back) {
-    scrollTo(0, back.y);
-    const entry = questionOf(back.id)?.querySelector("a");
-    if (entry) return entry.focus({ preventScroll: true });
+  const entry = left && (back || id === "research") && $("runs").querySelector(`[data-key="${CSS.escape(left.id)}"] a`);
+  if (back && left) scrollTo(0, left.y);
+  else if (id === "research") $("research").scrollIntoView();
+  else scrollTo(0, 0);
+  if (entry) {
+    if (!questionOf(left.id)) entry.scrollIntoView({ block: "center" });
+    return entry.focus({ preventScroll: true });
   }
-  if (id === "research" || back) {
-    if (!back) $("research").scrollIntoView();
-    return $("research").focus({ preventScroll: true });
-  }
-  scrollTo(0, 0);
+  if (id === "research") return $("research").focus({ preventScroll: true });
   // On a phone, the field would open the keyboard over the page.
   const field = matchMedia("(pointer: fine)").matches;
   (field ? $("question") : document.querySelector("#home h1")).focus({ preventScroll: true });

@@ -41,8 +41,8 @@ let hold = 0; // draw nothing until this many events are back, after connecting 
 let target = ""; // the part of the page to go to once it is there
 let opening = () => {}; // to call once there is something to see
 let told = false; // the past is on the page, so whatever comes in now is news
-let readable = false; // the report is on the page
-let crossing = false; // the page is about to cross over to it, and will show whatever has come in by then
+let scene = ""; // what the page is about at the moment
+let crossing = false; // the page is about to cross over to the next scene, and then draws whatever has come in
 
 /* ---------- The stream ---------- */
 
@@ -78,7 +78,9 @@ export function closeRun() {
   remember(run);
   run = null;
   hold = 0;
-  told = readable = false;
+  told = false;
+  scene = "";
+  $("run").classList.remove("fresh");
   view.note = null;
   view.here = "";
   toggleRail(false);
@@ -185,7 +187,7 @@ function keepUp() {
   if (!run) return;
   const listed = runs.find(run.id);
   if (!listed) {
-    location.hash = "";
+    location.hash = "research";
     say("The research was deleted.");
   } else if (live && RESTING.has(run.status) && !RESTING.has(listed.status)) {
     reconnect(); // the work goes on, and the stream had ended with it
@@ -225,12 +227,20 @@ function flush() {
   if (!run || run.events < hold) return;
   hold = 0;
   if (crossing) return;
-  // The moment that everyone waited for may be noticed: the page crosses over to the report.
-  crossing = told && !readable && run.report !== null;
-  readable = run.report !== null;
-  if (crossing) cross(paint, { slowly: true });
-  else paint();
+  // When the page gets another subject while you look, it crosses over. For the report that takes a little
+  // longer, because it is the moment that everyone waited for.
+  const next = subject();
+  crossing = told && next !== scene;
+  scene = next;
+  if (!crossing) return paint();
+  const fresh = scene === "report";
+  $("run").classList.toggle("fresh", fresh);
+  cross(paint, { slowly: fresh });
 }
+
+/** What the page is about: the report, a decision, why nothing goes on, the draft, or the team at work. */
+const subject = () => (run.report !== null ? "report" : waitsFor(run)
+  || (RESTING.has(run.status) ? run.status : run.text || run.before ? "draft" : "work"));
 
 function paint() {
   crossing = false;

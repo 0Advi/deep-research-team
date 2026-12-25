@@ -369,9 +369,9 @@ input[type="radio"] { border-radius: 50%; }
 .chip input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
 .chip:has(:checked) { color: var(--on-ink); background: var(--action); }
 .chip:has(:focus-visible) { outline: 3px solid var(--action); outline-offset: 2px; }
-/* One coloured shape goes from the last choice to the next. */
+/* One coloured shape goes from the last choice to the next, which takes the colour itself once it is there. */
 @supports (anchor-name: --a) {
-  .chip:has(:checked) { background: none; anchor-name: --chosen; }
+  .chip:has(:checked) { anchor-name: --chosen; transition: color var(--calm), background-color 0s var(--calm); }
   #filters::before {
     content: ""; position: absolute; z-index: -1; inset: anchor(--chosen top) anchor(--chosen right) anchor(--chosen bottom) anchor(--chosen left);
     border-radius: 2rem; background: var(--action); transition: inset var(--calm) var(--ease);
@@ -457,7 +457,7 @@ input[type="radio"] { border-radius: 50%; }
 /* Nothing here yet, or nothing found */
 #runs-note:not(:empty) { padding: 2rem 1.5rem; border: 1.5px dashed var(--edge); border-radius: 14px; text-align: center; }
 
-.who-works { padding: 2rem var(--side) 2.5rem; }
+.who-works { order: 1; padding: 2rem var(--side) 2.5rem; } /* standing up it is long, so there the list goes first */
 .who-works h2 { font-size: 1.1875rem; margin-bottom: 1.25rem; }
 
 /* ---------- Things that float ---------- */
@@ -559,9 +559,8 @@ dialog form { display: grid; gap: 1rem; }
   .front { display: grid; grid-template: repeat(4, auto) 1fr / minmax(0, 1fr) 17.5rem; column-gap: 3rem; }
   #ask { grid-row: 1 / -1; grid-template-rows: subgrid; }
   .places { grid-area: 2 / 2 / -1; margin-top: 1.1rem; }
-  /* The line stands below the question that will go along it. */
-  .front { order: -2; }
-  .who-works { order: -1; padding-top: .5rem; }
+  /* The line lies below the question that will go along it. */
+  .who-works { order: 0; padding-top: .5rem; }
   /* Who has asked before knows the team. The line gets shorter, so that their research is in view. */
   .known .front { padding-bottom: 1.25rem; }
   .known .who-works { padding-block: 0 1.5rem; }
