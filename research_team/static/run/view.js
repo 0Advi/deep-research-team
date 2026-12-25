@@ -238,9 +238,14 @@ function flush() {
   cross(paint, { slowly: fresh });
 }
 
-/** What the page is about: the report, a decision, why nothing goes on, the draft, or the team at work. */
-const subject = () => (run.report !== null ? "report" : waitsFor(run)
-  || (RESTING.has(run.status) ? run.status : run.text || run.before ? "draft" : "work"));
+/** What the page is about: the report, a decision, why nothing goes on, the draft, or the team at work, and
+ *  there it matters how many of the researchers have come back. */
+function subject() {
+  if (run.report !== null) return "report";
+  if (RESTING.has(run.status)) return run.status;
+  return waitsFor(run) || (run.text || run.before ? "draft"
+    : `work-${Object.values(run.lanes).filter((lane) => lane.findings).length}`);
+}
 
 function paint() {
   crossing = false;

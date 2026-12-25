@@ -174,6 +174,18 @@ test("a researcher's log tells the pages that opened from those that were closed
   assert.match(effort(run), /made 1 search and opened 2 pages/);
 });
 
+test("whoever is at work is named on top once somebody has come back, and results stand before steps", () => {
+  const run = after(RUNNING, ROUND, ["progress", { id: "1", stage: "searching", detail: "x" }]);
+  const page = () => work(run).flat(9).join("");
+  const top = () => page().match(/<a\.going (\S+)>(.*?)<\/a>/)?.slice(1).map((text) => text.replace(/<[^>]*>/g, ""));
+  assert.equal(top(), undefined); // it is the first one on the page anyway
+  more(run, findings("1", found("1-1")), ["progress", { id: "2", stage: "thinking" }]);
+  assert.deepEqual(top(), ["#a/q2", "2Researcher 2 Deciding what to do next"]);
+  assert.match(page(), /1 quote kept.*1 search.*First steps/);
+  more(run, findings("2"));
+  assert.deepEqual(top(), ["#a/review1", "Reviewer Judging the evidence"]);
+});
+
 test("the clock counts work only, and is silent about logs without times", () => {
   const timed = after(["status", { status: "running" }, 1000], ["usage", { input: 1, output: 1, seconds: 5 }], WAITING,
     ["status", { status: "running" }, 60_000]);

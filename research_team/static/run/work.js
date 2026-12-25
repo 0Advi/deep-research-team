@@ -47,7 +47,7 @@ function turns(steps) {
   return list.filter((turn) => turn.length);
 }
 
-function log(lane) {
+function log(run, lane) {
   if (!lane.steps.length) return null;
   const count = (stage) => lane.steps.filter((step) => step.stage === stage).length;
   const live = lane.state === "live";
@@ -63,11 +63,14 @@ function log(lane) {
         ? el("time", { "data-since": shown.at(-1).at }, duration((Date.now() - shown.at(-1).at) / 1000, true))
         : time(at)));
   });
+  // While somebody works, the newest step comes first, so that it stays in view. It goes on like that for as
+  // long as you are here: a list that turns around loses its reader. Next time it is a record.
+  const newest = run.lanes[lane.id].watched ||= live;
   const sums = [plural(count("searching"), "search", "searches"), `${plural(count("reading"), "page")} opened`];
   // The key changes when the work goes on after a stop, so that it opens again.
   return el("details", { open: live, "data-key": `log-${count("restarted")}` },
     el("summary", {}, sums.filter((sum) => !sum.startsWith("0")).join(", ") || "First steps"),
-    el("ol", { class: "log" }, entries));
+    el("ol", { class: "log", "data-newest": newest }, entries));
 }
 
 function evidence(run, lane) {
@@ -103,7 +106,8 @@ const PARTS = {
       el("strong", {}, stage.reused ? "From the earlier version" : `Researcher ${lane.id}`), " ",
       el("span", { dir: "auto" }, REASONS[lane.why] ?? lane.why)),
     lane.state === "failed" && el("p", { class: "objection" }, "Failed. Continue to try this one again."),
-    log(lane), evidence(run, lane))),
+    // What somebody brought back stands before how they found it.
+    lane.findings ? [evidence(run, lane), log(run, lane)] : [log(run, lane), evidence(run, lane)])),
   review: (run, stage) => part(stage, "Reviewer",
     stage.review ? el("p", { dir: "auto" }, stage.review.assessment) : el("p", {}, `${stage.note}.`),
     stage.review && el("p", { class: "quiet-text" }, `${stage.note}.`),
@@ -135,10 +139,15 @@ export const memories = (run) => run.memories.length > 0 && el("details", { clas
     el("p", { dir: "auto" }, memory.summary),
     memory.date && el("p", { class: "quiet-text" }, published(memory.date))))));
 
-/** Who is at work, and the way there: after the first round, that is far below everything found so far. */
-const going = (run, { id, kind, name, note, state, round, lanes } = {}) => state === "live" && kind !== "plan" && round !== 1
-  && el("a", { class: "going", href: `#${run.id}/${lanes ? `q${lanes[0].id}` : id}`, "data-key": "going" },
-    sign(kind, "live"), el("p", {}, el("strong", {}, name), " ", note));
+/** Who is at work, and the way there: once somebody has come back, that is below everything found so far. */
+function going(run, { id, kind, name, note, state, round, lanes, finished } = {}) {
+  if (state !== "live" || kind === "plan" || (round === 1 && !finished)) return null;
+  const busy = (lanes ?? []).filter((lane) => lane.state === "live"), [one] = busy;
+  const alone = busy.length === 1; // a small computer sends one after another
+  return el("a", { class: "going", href: `#${run.id}/${lanes ? `q${(one ?? lanes[0]).id}` : id}`, "data-key": "going" },
+    sign(kind, "live", alone ? one.id : null),
+    el("p", {}, el("strong", {}, alone ? `Researcher ${one.id}` : name), " ", alone ? doing(one).text : note));
+}
 
 export function work(run) {
   if (waitsFor(run) === "plan") return null;

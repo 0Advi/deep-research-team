@@ -395,9 +395,8 @@ thead { border-bottom: 2px solid var(--edge); }
 .part > .sign { position: absolute; inset: 0 auto auto 0; --size: 2rem; }
 .part h3 { padding-top: .2rem; }
 .part > p > strong { margin-inline-end: .4em; color: var(--role); font-weight: 500; }
-/* While somebody works, the newest step comes first, so that it stays in view. Afterwards the list is a record. */
 .log { display: flex; flex-direction: column; gap: .6rem; padding: .5rem 0 .25rem; color: var(--soft); }
-.live .log { flex-direction: column-reverse; }
+.log[data-newest] { flex-direction: column-reverse; }
 /* What comes in while you look is seen to arrive. The past is simply there. */
 .news :is(.log li, .part, .finding, .answer) { transition: opacity var(--glide), translate var(--glide) var(--ease); }
 @starting-style {
