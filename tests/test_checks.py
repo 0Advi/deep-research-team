@@ -340,7 +340,7 @@ def test_long_pages_are_cut_to_the_relevant_parts():
     answer = "The measured savings on electricity were 24 percent over the winter. " * 6
     page = "\n".join(["An introduction to the page. " * 15, *filler, answer, *filler])
     short = relevant_parts(page, "How large were the savings on electricity?", 3000)
-    assert len(short) < 3200 and short.startswith("An introduction") and "24 percent" in short
+    assert len(short) <= 3000 and short.startswith("An introduction") and "24 percent" in short
     assert "left out here" in short
     assert relevant_parts("Short page", "Anything?", 3000) == "Short page"
 
@@ -349,7 +349,7 @@ def test_a_page_in_another_script_takes_no_more_room_in_the_model():
     filler = "यह पंक्ति मौसम और दूसरी छोटी बातों के बारे में है। " * 90
     page = f"{filler}\nएक सर्दी में बिजली की बचत 24 प्रतिशत मापी गई।\n{filler}"
     short = relevant_parts(page, "बिजली की बचत कितनी मापी गई?", 3000)
-    assert 2000 < len(short.encode()) < 3200 and "24" in short
+    assert 2000 < len(short.encode()) <= 3000 and "24" in short
 
 
 def test_the_same_file_is_added_once(tmp_path):

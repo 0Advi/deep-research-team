@@ -57,14 +57,13 @@ def relevant_parts(text: str, question: str, limit: int) -> str:
     is in bytes."""
     if size(text) <= limit:
         return text
-    limit = limit * len(text) // size(text)  # in characters of this text
     blocks, block = [], ""
     for line in text.splitlines():
         block += line + "\n"
         if len(block) >= 400:
             blocks.append(block)
             block = ""
-    longest = min(1500, limit // 2)
+    longest = min(1500, limit * len(text) // size(text) // 3)  # in characters
     blocks = [b[i : i + longest] for b in [*blocks, block] for i in range(0, len(b), longest)]
     found = [set(terms(b)) for b in blocks]
     # A word that is on every part of the page says little about where the answer is.
@@ -72,14 +71,16 @@ def relevant_parts(text: str, question: str, limit: int) -> str:
         w: math.log(1 + len(blocks) / (1 + sum(w in f for f in found))) for w in terms(question)
     }
     order = sorted(range(len(blocks)), key=lambda n: -sum(weight.get(w, 0) for w in found[n]))
+    gap = "[Part of this page was left out here]\n"
     keep, used = set(), 0
     for n in [0, *order]:
-        if n not in keep and used + len(blocks[n]) <= limit:
+        needed = size(blocks[n] + gap)
+        if n not in keep and used + needed <= limit:
             keep.add(n)
-            used += len(blocks[n])
+            used += needed
     out, last = "", -1
     for n in sorted(keep):
-        out += ("" if n == last + 1 else "[Part of this page was left out here]\n") + blocks[n]
+        out += ("" if n == last + 1 else gap) + blocks[n]
         last = n
     return out
 

@@ -147,11 +147,10 @@ graph TD
 at `research`, `review`, `compare`, `choose` or `write`, with what it reuses already in its state
 (`branch.py`).
 
-Small models often stop at the search results, and a search result is only a sentence or two of a page. So
-`open_pages` has each researcher read at least `MIN_PAGES` web pages in full, 3 by default, as long as that many
-can be opened. If its model opened fewer, the app tries up to ten of the search results itself and keeps the
-pages that mention most of what the question asks about, at most one from each publisher. With `MIN_PAGES=0` it
-is up to the model.
+Small models often stop at the search results, and a search result is only a sentence or two of a page. So if
+a researcher's model opened fewer than `MIN_PAGES` web pages, 3 by default, `open_pages` tries up to ten of the
+results itself. It keeps those that mention most of what the question asks about, at most one from each
+publisher, until the researcher has read five pages. With `MIN_PAGES=0` it is up to the model.
 
 | LangGraph feature | Used for | Where |
 |---|---|---|

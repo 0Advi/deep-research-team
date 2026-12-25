@@ -70,8 +70,8 @@ async def research(deps, web=WEB, opens=()):
     return state, [url for url in read if not url.startswith("doc://")], tried, steps
 
 
-async def test_the_best_pages_are_opened_if_the_model_only_searched(deps):
-    deps.settings.min_pages = 2
+async def test_the_best_pages_are_opened_if_the_model_only_searched(deps, monkeypatch):
+    monkeypatch.setattr(researcher, "FULL_PAGES", 2)
     state, read, tried, steps = await research(deps)
     assert sorted(tried) == sorted(WEB)
     assert read == [BEST, SECOND]  # not the poor one, nor a second one from the same publisher
@@ -81,10 +81,10 @@ async def test_the_best_pages_are_opened_if_the_model_only_searched(deps):
     assert steps[at + 1 : at + 3] == [("reading", BEST), ("reading", SECOND)]
 
 
-async def test_the_app_adds_only_what_the_model_left_out(deps):
+async def test_the_app_only_steps_in_if_the_model_opened_too_few(deps):
     deps.settings.min_pages = 2
     _, read, tried, _ = await research(deps, opens=[SECOND])
-    assert set(read) == {SECOND, BEST} and tried.count(SECOND) == 1
+    assert set(read) == {SECOND, BEST, WEAK} and tried.count(SECOND) == 1
     _, read, tried, steps = await research(deps, opens=[SECOND, WEAK])
     assert set(read) == {SECOND, WEAK} and len(tried) == 2 and ("opening", "") not in steps
     deps.settings.min_pages = 0
@@ -122,9 +122,9 @@ async def test_a_slow_site_does_not_hold_up_the_researcher(deps, monkeypatch):
     assert read == [SECOND]
 
 
-@pytest.mark.parametrize("found", [3, researcher.MOST_TRIED + 5])
-async def test_the_number_of_pages_tried_is_limited(deps, found):
+@pytest.mark.parametrize("found", [2, researcher.MOST_TRIED + 5])
+async def test_the_number_of_pages_is_limited(deps, found):
     web = {f"https://site{n}.example/": GOOD for n in range(found)}
     _, read, tried, _ = await research(deps, web)
     assert len(tried) == min(found, researcher.MOST_TRIED)
-    assert len(read) == deps.settings.min_pages == 3
+    assert len(read) == min(found, researcher.FULL_PAGES)

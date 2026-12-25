@@ -29,6 +29,7 @@ from .verify import quote_in_text, tidy_findings, without_citations
 from .web import FetchError, fetch_page, published, search_papers, search_web
 
 log = logging.getLogger(__name__)
+FULL_PAGES = 5  # as many pages as `extract` has room for
 MOST_TRIED, PATIENCE = 10, 10  # pages that `open_pages` tries at once, and seconds for each
 
 
@@ -213,9 +214,9 @@ def is_preview(item: dict) -> bool:
 
 
 async def open_pages(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
-    """Read the best results in full if the model read too few. Small models often stop at the
-    search. Many sites turn programs away, so this tries more pages than it needs, and keeps the
-    ones that mention most of what the question asks about."""
+    """If the model read too few pages, as small ones often do, open as many as there is room for.
+    Many sites turn programs away, so this tries more pages than it needs, and keeps the ones that
+    mention most of what the question asks about."""
     deps, task, known = runtime.context, state["task"], state.get("evidence", {})
     web = {url: item for url, item in known.items() if not url.startswith("doc://")}
     read = [url for url, item in web.items() if not is_preview(item)]
@@ -240,7 +241,7 @@ async def open_pages(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
         progress(task, "unreadable")
     for url in sorted(opened, key=lambda url: -mentions(opened[url]["text"], task)):
         have = [*read, *best]
-        if len(have) < deps.settings.min_pages and not any(same_publisher(url, u) for u in have):
+        if len(have) < FULL_PAGES and not any(same_publisher(url, other) for other in have):
             best[url] = opened[url]
             progress(task, "reading", opened[url]["title"])
     return {"evidence": best}
@@ -260,7 +261,7 @@ def pick_evidence(evidence: dict, budget: int) -> dict[str, dict]:
 
 async def extract(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
     deps, task = runtime.context, state["task"]
-    evidence = pick_evidence(state.get("evidence", {}), deps.settings.page_bytes * 5)
+    evidence = pick_evidence(state.get("evidence", {}), deps.settings.page_bytes * FULL_PAGES)
     if not evidence:
         return {"findings": []}
     progress(task, "checking", "Matching quotes to their sources")
