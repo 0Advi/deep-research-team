@@ -11,7 +11,7 @@ from research_team.config import Settings
 from research_team.errors import ModelCutOffError
 from research_team.library import Library, relevant_parts
 from research_team.llm import ChatLLM
-from research_team.schemas import FactCheck, Review, Ruling
+from research_team.schemas import Extraction, FactCheck, Review, Ruling
 from research_team.verify import (
     citation_problems,
     cited_statements,
@@ -47,7 +47,10 @@ def test_citations():
     assert citation_problems("Fine [1, 2].", 2) == []
     assert citation_problems("Bad [3] and [1].", 2) == ["These citations point to no source: [3]"]
     assert citation_problems("None.", 2) == ["The report cites no sources"]
-    assert citation_problems(f"Ok [1].\n\n{'word ' * 60}", 2) == ["1 paragraph has no citation"]
+    long, named = "word " * 60, 'The paragraph that starts with "word word word word word word" has'
+    for draft in (f"Ok [1].\n\n{long}", f"## Short answer  \n{long}\n\n## More\nOk [1]."):
+        assert citation_problems(draft, 2) == [f"{named} no citation"]
+    assert citation_problems(f"Ok [1].\n\n## Open questions\n{long}", 2) == []
     assert strip_unknown_citations("A [1, 9] b [9].", 2) == "A [1] b."
 
 
@@ -140,6 +143,22 @@ async def test_flaky_search_is_retried(monkeypatch):
     monkeypatch.setattr(web.asyncio, "sleep", no_wait)
     [result] = await web.search_web("q")
     assert answers == [] and len(result["title"]) <= 110
+
+
+def test_a_search_result_only_says_what_its_own_page_says():
+    def result(name, inside=""):  # as in Yahoo's page, where a result can hold those after it
+        title = f"<a href='https://r.example/RU=https%3a%2f%2f{name}.example%2f/RK=2'>On {name}</a>"
+        text = f"<div class='compText'><p>The <b>{name}</b> text.</p></div>"
+        head = f"<div class='compTitle'><h3>{title}</h3></div>"
+        return f"<li><div class='algo relsrch'>{head}{text}{inside}</div>"
+
+    engine = web.Yahoo()
+    page = f"<ol>{result('first')}{result('rich', inside=result('third') + result('last'))}</ol>"
+    results = engine.post_extract_results(engine.extract_results(page))
+    assert [(r.href, r.title, r.body) for r in results] == [
+        (f"https://{name}.example/", f"On {name}", f"The {name} text.")
+        for name in ("first", "rich", "third", "last")
+    ]
 
 
 def test_ollama_keeps_thoughts_out_of_free_text():
@@ -235,15 +254,43 @@ def test_cited_statements_are_split_and_figures_checked():
     assert "28000" in reasons[0] and reasons[1:] == [None, None, None]
 
 
+@pytest.mark.parametrize(
+    ("text", "missing"),
+    [
+        ("Source 1 found that homes saved 24 percent.", None),
+        ("Homes saved 24 percent, and sources 1 and 2 agree.", None),
+        ("According to source 1, 31 percent of the homes saved money.", "31"),
+        ("Of the sources 31 percent agree.", "31"),
+    ],
+)
+def test_the_number_of_a_source_is_no_figure_to_check(text, missing):
+    reason = unsupported_numbers({"text": text, "cited": [2]}, SOURCES)
+    assert reason == (missing and f"The cited quotes do not contain this figure: {missing}")
+
+
 def test_repeated_quotes_are_dropped_and_findings_capped():
     def finding(quote, source="E1"):
-        return {"quote": quote, "source": source}
+        return {"quote": quote, "source": source, "claim": f"{source} says {quote}"}
 
     long = finding("in very cold zones with cheap gas it often does not")
     part = finding("cheap gas it often does not")
     other = finding("cheap gas it often does not", "E2")
     assert tidy_findings([long, part, other], 6) == [long, other]
     assert tidy_findings([finding(f"fact number {n}") for n in range(9)], 6)[-1]["quote"][-1] == "5"
+
+
+def test_a_list_of_findings_has_a_limit_but_a_longer_one_is_still_valid():
+    one = {"claim": "c", "quote": "q", "source": "E1", "confidence": "high"}
+    assert Extraction.model_json_schema()["properties"]["findings"]["maxItems"] == 8
+    assert len(Extraction(findings=[one] * 9).findings) == 9
+
+
+def test_quotes_that_were_given_the_same_claim_speak_for_themselves():
+    said = [("Burnout fell from 70% to 36%", "It works"), ("Sales rose by 8%", "It works")]
+    said.append(("61 companies took part in the trial", "The trial was large"))
+    findings = [{"quote": quote, "source": "E1", "claim": claim} for quote, claim in said]
+    claims = [f["claim"] for f in tidy_findings(findings, 6)]
+    assert claims == ["Burnout fell from 70% to 36%", "Sales rose by 8%", "The trial was large"]
 
 
 def fake_ollama(*replies):
@@ -316,9 +363,16 @@ def test_long_pages_are_cut_to_the_relevant_parts():
     answer = "The measured savings on electricity were 24 percent over the winter. " * 6
     page = "\n".join(["An introduction to the page. " * 15, *filler, answer, *filler])
     short = relevant_parts(page, "How large were the savings on electricity?", 3000)
-    assert len(short) < 3200 and short.startswith("An introduction") and "24 percent" in short
+    assert len(short) <= 3000 and short.startswith("An introduction") and "24 percent" in short
     assert "left out here" in short
     assert relevant_parts("Short page", "Anything?", 3000) == "Short page"
+
+
+def test_a_page_in_another_script_takes_no_more_room_in_the_model():
+    filler = "यह पंक्ति मौसम और दूसरी छोटी बातों के बारे में है। " * 90
+    page = f"{filler}\nएक सर्दी में बिजली की बचत 24 प्रतिशत मापी गई।\n{filler}"
+    short = relevant_parts(page, "बिजली की बचत कितनी मापी गई?", 3000)
+    assert 2000 < len(short.encode()) <= 3000 and "24" in short
 
 
 def test_the_same_file_is_added_once(tmp_path):

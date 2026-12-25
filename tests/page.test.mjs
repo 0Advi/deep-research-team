@@ -27,6 +27,7 @@ Object.defineProperty(globalThis, "navigator", { value: { language: "en-US" }, c
 const load = (name) => import(`../research_team/static/${name}.js`);
 const { LEFT_OUT, blank, reducers, waitsFor, worked } = await load("run/state");
 const { effort, headline, stages } = await load("run/stages");
+const { work } = await load("run/work");
 const { blocks, write } = await load("run/markdown");
 const { lines } = await load("run/questions");
 const { duration, published } = await load("format");
@@ -149,6 +150,20 @@ test("a researcher that was cut off starts over", () => {
     ["status", { status: "stopped" }], RUNNING);
   assert.deepEqual(run.lanes["1"].steps.map((step) => step.stage), ["reading", "restarted"]);
   assert.deepEqual(run.lanes["2"].steps, []);
+});
+
+test("a researcher's log tells the pages that opened from those that were closed", () => {
+  const steps = [["thinking"], ["searching", "x"], ["thinking"], ["reading", "Shut"], ["reading", "A"], ["unreadable", "Shut"],
+    ["thinking"], ["opening"], ["reading", "B"], ["checking"]];
+  const run = after(RUNNING, ROUND, ...steps.map(([stage, detail]) => ["progress", { id: "1", stage, detail }]),
+    ["progress", { id: "2", stage: "opening" }], ["progress", { id: "2", stage: "unreadable" }]);
+  const logs = work(run).flat(9).join("").match(/<ol\.log>.*?<\/ol>/g).map((log) => log.split(/<[^>]*>/).filter(Boolean));
+  assert.deepEqual(logs, [
+    ["Searched the web for “x”", "Could not open “Shut”", "Opened “A”", "Opened “B”", "Matching quotes to their sources"],
+    ["Opening the best results", "Could not open any of the results"],
+  ]);
+  more(run, findings("1", found("1-1")), findings("2"));
+  assert.match(effort(run), /made 1 search and opened 2 pages/);
 });
 
 test("the clock counts work only, and is silent about logs without times", () => {

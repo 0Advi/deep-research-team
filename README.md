@@ -143,8 +143,15 @@ graph TD
   check --> remember
 ```
 
-`research` is a subgraph: `agent <-> tools`, then `extract`. A new version of a run starts at `research`,
-`review`, `compare`, `choose` or `write`, with what it reuses already in its state (`branch.py`).
+`research` is a subgraph: `agent <-> tools`, then `open_pages`, then `extract`. A new version of a run starts
+at `research`, `review`, `compare`, `choose` or `write`, with what it reuses already in its state
+(`branch.py`).
+
+Small models often stop at the search results, and a search result is only a sentence or two of a page. So if
+a researcher's model opened fewer than `MIN_PAGES` web pages, 3 by default, `open_pages` tries up to ten of the
+results itself. It keeps those that mention most of the question's words, at most one from each publisher,
+until the researcher has read five pages. A page that mentions only half as many of them as the best one, or
+fewer, counts as off topic. With `MIN_PAGES=0` it is up to the model.
 
 | LangGraph feature | Used for | Where |
 |---|---|---|
@@ -224,9 +231,9 @@ uv run python -m research_team.evals --limit 1
 ```
 
 This runs real research on the questions in `evals.json` with your `.env` settings, so paid providers
-charge for it. It scores topics covered, quotes that are real, statements that passed the fact check,
-independent sources, time and tokens, and saves everything in `data/evals`. The same model checks its own
-statements, so read some reports too.
+charge for it. It scores topics covered, quotes that are real, quotes from pages that were read in full,
+statements that passed the fact check, independent sources, time and tokens, and saves everything in
+`data/evals`. The same model checks its own statements, so read some reports too.
 
 ## CI/CD
 
@@ -246,7 +253,9 @@ deployed to a server. Dependabot proposes updates weekly.
 ## Limits
 
 - The free search engines are unreliable. Set `TAVILY_API_KEY` for steadier results.
-- Pages that need JavaScript or a login can't be read, and neither can scanned PDFs.
+- Pages that need JavaScript or a login can't be read, and neither can scanned PDFs. Many journals and
+  newspapers refuse programs: of 90 search results for ten test questions, 27 could not be opened. What the
+  search says about them can still be quoted, with a label.
 - Document search matches only words unless you set `EMBED_MODEL`.
 - Paper search covers abstracts, and its ranking is rough.
 - Runs live in one server process. Running several would need Postgres and a job queue.

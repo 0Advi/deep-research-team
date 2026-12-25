@@ -25,7 +25,7 @@ from .disagreements import MOST, current, hidden_side, listed, new_disagreements
 from .errors import RETRY, ModelOutputError, ModelRefusedError, explain, stops_everything
 from .library import terms
 from .researcher import Deps, build_researcher
-from .schemas import Comparison, FactCheck, Plan, ResearchState, Review, Ruling
+from .schemas import Comparison, FactCheck, Plan, ResearchState, Review, Ruling, one_for_each
 from .sources import describe, independent, only_copies
 from .verify import (
     citation_problems,
@@ -203,7 +203,7 @@ async def review(state: ResearchState, runtime: Runtime[Deps]) -> Command:
     listing = prompts.evidence_block(findings, describe_sources(state, findings))
     questions = "\n".join(f"{q['id']}. {q['question']}" for q in state["plan"])
     result = await deps.llm.decide(
-        Review,
+        one_for_each(Review, "findings", findings),
         prompts.system(prompts.REVIEW),
         f"Question: {state['question']}\n\nSub-questions:\n{questions}\n\n"
         f"Findings (the id starts with the sub-question's number):\n{listing or 'None'}",
@@ -465,7 +465,10 @@ async def fact_check(state: ResearchState, runtime: Runtime[Deps]) -> dict:
             blocks.append(f"Statement {i + 1}: {statements[i]['text']}\nCited quotes:\n{quotes}")
         result = await attempt(
             runtime.context.llm.decide(
-                FactCheck, prompts.system(prompts.FACT_CHECK), "\n\n".join(blocks), {}
+                one_for_each(FactCheck, "checks", batch),
+                prompts.system(prompts.FACT_CHECK),
+                "\n\n".join(blocks),
+                {},
             )
         )
         if not result:

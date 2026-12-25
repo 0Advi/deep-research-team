@@ -39,6 +39,7 @@ def score(state: dict, expected: list[list[str]]) -> dict:
     return {
         "topics": share(hits, len(expected)),
         "quotes_real": share(sum(f["verified"] for f in findings), len(findings)),
+        "read_in_full": share(sum(not f["preview"] for f in findings), len(findings)),
         "statements_ok": share(max(0, len(statements) - len(doubts)), len(statements)),
         "statements": len(statements),
         "sources": len(state["sources"]),

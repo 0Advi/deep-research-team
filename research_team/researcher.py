@@ -2,10 +2,13 @@
 
 agent <-> tools
   |
+open_pages
+  |
 extract
 """
 
 import asyncio
+import logging
 from dataclasses import dataclass
 from uuid import uuid4
 
@@ -18,12 +21,16 @@ from langgraph.runtime import Runtime
 from . import prompts
 from .config import Settings
 from .errors import RETRY, ModelCutOffError
-from .library import Library, relevant_parts
+from .library import Library, relevant_parts, size, terms
 from .llm import LLM
-from .schemas import Extraction, ResearcherState
-from .sources import fingerprint, kind
+from .schemas import Evidence, Extraction, ResearcherState
+from .sources import fingerprint, kind, same_publisher
 from .verify import quote_in_text, tidy_findings, without_citations
 from .web import FetchError, fetch_page, published, search_papers, search_web
+
+log = logging.getLogger(__name__)
+FULL_PAGES = 5  # as many pages as `extract` has room for
+MOST_TRIED, PATIENCE = 10, 10  # pages that `open_pages` tries at once, and seconds for each
 
 
 @dataclass
@@ -101,6 +108,28 @@ async def agent(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
     return {"messages": [*new, reply], "steps": state.get("steps", 0) + 1}
 
 
+def mentions(text: str, state: ResearcherState) -> int:
+    """How many words of the sub-question and of the overall question a text mentions."""
+    asked = f"{state['overall_question']} {state['task']['question']}"
+    return len(set(terms(asked)) & set(terms(text)))
+
+
+async def read_in_full(url: str, state: ResearcherState, deps: Deps) -> Evidence:
+    """What the page itself says, to replace what a search said about it."""
+    page, known = await deps.fetch(url), state["evidence"][url]
+    text = relevant_parts(page, state["task"]["question"], deps.settings.page_bytes)
+    # An error or a login page mentions next to nothing of what its search result did.
+    if 3 * mentions(text, state) < mentions(f"{known['title']} {known['text']}", state):
+        raise FetchError("The site shows something else there, such as an error or a login page")
+    return {
+        "title": known["title"],
+        "text": text,
+        "preview": False,
+        "date": published(page) or known.get("date", ""),
+        "print": await asyncio.to_thread(fingerprint, page),
+    }
+
+
 async def run_tool(call: dict, state: ResearcherState, deps: Deps) -> tuple[str, dict]:
     """Return the text for the model and any evidence to keep."""
     name, args, task = call["name"], call["args"], state["task"]
@@ -113,16 +142,12 @@ async def run_tool(call: dict, state: ResearcherState, deps: Deps) -> tuple[str,
                 raise FetchError("Only URLs from your web search results can be read")
             title = known[url]["title"]
             progress(task, "reading", title)
-            page = await deps.fetch(url)
-            text = relevant_parts(page, task["question"], deps.settings.page_chars)
-            item = {
-                "title": title,
-                "text": text,
-                "preview": False,
-                "date": published(page) or known[url].get("date", ""),
-                "print": await asyncio.to_thread(fingerprint, page),
-            }
-            return prompts.source_block(url, title, url, text), {url: item}
+            try:
+                item = await read_in_full(url, state, deps)
+            except FetchError:
+                progress(task, "unreadable", title)
+                raise
+            return prompts.source_block(url, title, url, item["text"]), {url: item}
 
         query = str(args.get("query", "")).strip()
         if not query:
@@ -178,15 +203,53 @@ async def tools(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
 
 
 def after_agent(state: ResearcherState) -> str:
-    return "tools" if state["messages"][-1].tool_calls else "extract"
+    return "tools" if state["messages"][-1].tool_calls else "open_pages"
 
 
 def after_tools(state: ResearcherState, runtime: Runtime[Deps]) -> str:
-    return "agent" if state["steps"] < runtime.context.settings.max_steps else "extract"
+    return "agent" if state["steps"] < runtime.context.settings.max_steps else "open_pages"
 
 
 def is_preview(item: dict) -> bool:
     return item.get("preview", False)  # runs saved by an older version lack the field
+
+
+async def open_pages(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
+    """If the model read too few pages, as small ones often do, open as many as there is room for.
+    Many sites turn programs away, so this tries more pages than it needs. It keeps those that
+    mention most of the question's words. A page with half as many as the best one is off topic."""
+    deps, task, known = runtime.context, state["task"], state.get("evidence", {})
+    web = {url: item for url, item in known.items() if not url.startswith("doc://")}
+    read = [url for url, item in web.items() if not is_preview(item)]
+    others = [url for url in web if url not in read][:MOST_TRIED]
+    if len(read) >= deps.settings.min_pages or not others:
+        return {}
+
+    async def attempt(url: str) -> Evidence | None:
+        try:
+            async with asyncio.timeout(PATIENCE):
+                return await read_in_full(url, state, deps)
+        except (FetchError, TimeoutError):
+            return None
+        except Exception:  # no page may cost the researcher what it has found so far
+            log.warning("Could not read %s", url, exc_info=True)
+            return None
+
+    progress(task, "opening")
+    items = zip(others, await asyncio.gather(*(attempt(url) for url in others)), strict=True)
+    opened, best = {url: item for url, item in items if item}, {}
+    if not opened:
+        progress(task, "unreadable")
+    score = {url: mentions(item["text"], state) for url, item in opened.items()}
+    for url in sorted(score, key=lambda url: -score[url]):
+        have = [*read, *best]
+        on_topic = 2 * score[url] > max(score.values())
+        if len(have) >= FULL_PAGES or not on_topic:
+            break
+        if not any(same_publisher(url, other) for other in have):
+            best[url] = opened[url]
+            progress(task, "reading", opened[url]["title"])
+    return {"evidence": best}
 
 
 def pick_evidence(evidence: dict, budget: int) -> dict[str, dict]:
@@ -195,15 +258,15 @@ def pick_evidence(evidence: dict, budget: int) -> dict[str, dict]:
     for url, item in sorted(
         evidence.items(), key=lambda kv: (is_preview(kv[1]), -len(kv[1]["text"]))
     ):
-        if used + len(item["text"]) <= budget:
+        if used + size(item["text"]) <= budget:
             picked[f"E{len(picked) + 1}"] = {"url": url, **item}
-            used += len(item["text"])
+            used += size(item["text"])
     return picked
 
 
 async def extract(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
     deps, task = runtime.context, state["task"]
-    evidence = pick_evidence(state.get("evidence", {}), deps.settings.page_chars * 5)
+    evidence = pick_evidence(state.get("evidence", {}), deps.settings.page_bytes * FULL_PAGES)
     if not evidence:
         return {"findings": []}
     progress(task, "checking", "Matching quotes to their sources")
@@ -246,9 +309,11 @@ def build_researcher():
     graph = StateGraph(ResearcherState, context_schema=Deps)
     graph.add_node("agent", agent, retry_policy=RETRY)
     graph.add_node("tools", tools)
+    graph.add_node("open_pages", open_pages)
     graph.add_node("extract", extract, retry_policy=RETRY)
     graph.add_edge(START, "agent")
-    graph.add_conditional_edges("agent", after_agent, ["tools", "extract"])
-    graph.add_conditional_edges("tools", after_tools, ["agent", "extract"])
+    graph.add_conditional_edges("agent", after_agent, ["tools", "open_pages"])
+    graph.add_conditional_edges("tools", after_tools, ["agent", "open_pages"])
+    graph.add_edge("open_pages", "extract")
     graph.add_edge("extract", END)
     return graph.compile()

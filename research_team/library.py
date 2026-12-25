@@ -47,9 +47,15 @@ def split_words(text: str) -> list[str]:
     return [" ".join(tokens[i : i + CHUNK_WORDS]) for i in range(0, last, step)] if tokens else []
 
 
+def size(text: str) -> int:
+    """Length in bytes. A model has room for far fewer characters of Hindi than of English."""
+    return len(text.encode())
+
+
 def relevant_parts(text: str, question: str, limit: int) -> str:
-    """Shorten a long page to its opening and the parts that share most with the question."""
-    if len(text) <= limit:
+    """Shorten a long page to its opening and the parts that share most with the question. `limit`
+    is in bytes."""
+    if size(text) <= limit:
         return text
     blocks, block = [], ""
     for line in text.splitlines():
@@ -57,21 +63,24 @@ def relevant_parts(text: str, question: str, limit: int) -> str:
         if len(block) >= 400:
             blocks.append(block)
             block = ""
-    blocks = [b[i : i + 1500] for b in [*blocks, block] for i in range(0, len(b), 1500)]
+    longest = min(1500, limit * len(text) // size(text) // 3)  # in characters
+    blocks = [b[i : i + longest] for b in [*blocks, block] for i in range(0, len(b), longest)]
     found = [set(terms(b)) for b in blocks]
     # A word that is on every part of the page says little about where the answer is.
     weight = {
         w: math.log(1 + len(blocks) / (1 + sum(w in f for f in found))) for w in terms(question)
     }
     order = sorted(range(len(blocks)), key=lambda n: -sum(weight.get(w, 0) for w in found[n]))
+    gap = "[Part of this page was left out here]\n"
     keep, used = set(), 0
     for n in [0, *order]:
-        if n not in keep and used + len(blocks[n]) <= limit:
+        needed = size(blocks[n] + gap)
+        if n not in keep and used + needed <= limit:
             keep.add(n)
-            used += len(blocks[n])
+            used += needed
     out, last = "", -1
     for n in sorted(keep):
-        out += ("" if n == last + 1 else "[Part of this page was left out here]\n") + blocks[n]
+        out += ("" if n == last + 1 else gap) + blocks[n]
         last = n
     return out
 

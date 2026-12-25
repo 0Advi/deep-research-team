@@ -79,7 +79,12 @@ export const reducers = {
     for (const { id } of questions) run.lanes[id] = { steps: [], findings: null, note: "" };
   },
   progress(run, { id, stage, detail }, at) {
-    run.lanes[id]?.steps.push({ stage, detail: detail ?? "", at });
+    const steps = run.lanes[id]?.steps ?? [];
+    // A page that turned out to be closed was never opened.
+    const tried = stage === "unreadable"
+      && steps.findLast((step) => step.stage === "reading" && step.detail === detail);
+    if (tried) tried.stage = stage;
+    else steps.push({ stage, detail: detail ?? "", at });
   },
   findings(run, { id, findings, note }) {
     Object.assign(run.lanes[id] ?? {}, { findings, note: note ?? "" });

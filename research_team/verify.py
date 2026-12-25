@@ -4,6 +4,8 @@ import re
 from difflib import SequenceMatcher
 
 CITATION = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
+# "Source 3" or "sources 3, 4 and 5" in a sentence. "Source 3, 24 percent" names only the first.
+NAMED = re.compile(r"\bsource \d+|\bsources \d+(?:(?:, \d+)*,? (?:and|or) \d+)?", re.I)
 MAX_SKIPPED = 0.15  # share of a quote's length that may be left out of the source's wording
 NEGATIONS = {"not", "no", "never", "without", "nor", "none", "neither", "hardly", "rarely"}
 # Chinese and Japanese put no spaces between words, so each character counts as one.
@@ -56,14 +58,16 @@ def quote_in_text(quote: str, text: str) -> bool:
 
 
 def tidy_findings(findings: list[dict], limit: int) -> list[dict]:
-    """Drop findings that repeat a quote from the same source, then keep the first few."""
+    """Drop findings that repeat a quote from the same source, then keep the first few. A small
+    model may give several quotes one and the same claim. Then each quote speaks for itself."""
     kept: list[dict] = []
     for f in findings:
         quote = f" {' '.join(words(f['quote']))} "
         seen = [f" {' '.join(words(k['quote']))} " for k in kept if k["source"] == f["source"]]
         if not any(quote in other or other in quote for other in seen):
             kept.append(f)
-    return kept[:limit]
+    claims = [f["claim"] for f in kept]
+    return [f | {"claim": f["quote"]} if claims.count(f["claim"]) > 1 else f for f in kept[:limit]]
 
 
 def number_sources(findings: list[dict]) -> list[dict]:
@@ -124,7 +128,9 @@ def unsupported_numbers(statement: dict, sources: list[dict], allowed: str = "")
     if not cited:
         return None  # citation_problems reports citations that point nowhere
     quotes = " ".join(e["quote"] for s in cited for e in s["evidence"])
-    missing = numbers(statement["text"]) - numbers(quotes) - numbers(allowed)
+    known = {str(s["n"]) for s in sources}
+    stated = NAMED.sub(lambda m: "" if numbers(m[0]) <= known else m[0], statement["text"])
+    missing = numbers(stated) - numbers(quotes) - numbers(allowed)
     if not missing:
         return None
     listed = ", ".join(sorted(missing))
@@ -140,14 +146,11 @@ def citation_problems(draft: str, source_count: int) -> list[str]:
     if not cited - set(unknown):
         problems.append("The report cites no sources")
     body = re.split(r"(?mi)^#+\s*open questions.*$", draft)[0]
-    uncited = [
-        p
-        for p in re.split(r"\n\s*\n", body)
-        if len(p) > 200 and not p.lstrip().startswith("#") and not CITATION.search(p)
-    ]
-    if uncited:
-        noun = "paragraph has" if len(uncited) == 1 else "paragraphs have"
-        problems.append(f"{len(uncited)} {noun} no citation")
+    body = re.sub(r"(?m)^#+\s.*$", "\n", body)  # a paragraph may directly follow its heading
+    for paragraph in re.split(r"\n\s*\n", body):
+        if len(paragraph) > 200 and not CITATION.search(paragraph):
+            start = " ".join(paragraph.split()[:6])[:60]
+            problems.append(f'The paragraph that starts with "{start}" has no citation')
     return problems
 
 

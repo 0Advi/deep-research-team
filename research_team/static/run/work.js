@@ -16,7 +16,9 @@ function phrase({ stage, detail }, past) {
     const [prefix, place] = PLACES.find(([start]) => detail.startsWith(start));
     return `${past ? "Searched" : "Searching"} ${place} for “${detail.slice(prefix.length)}”`;
   }
+  if (stage === "opening") return past ? "" : "Opening the best results";
   if (stage === "reading") return `${past ? "Opened" : "Reading"} “${detail}”`;
+  if (stage === "unreadable") return detail ? `Could not open “${detail}”` : "Could not open any of the results";
   if (stage === "checking") return `${past ? "Matched" : "Matching"} quotes to their sources`;
   if (stage === "thinking") return past ? "" : "Deciding what to do next";
   if (stage === "failed") return "Failed";
@@ -30,11 +32,13 @@ export function doing(lane) {
   return { text: phrase(step, false), at: step.at };
 }
 
+const STARTS = ["thinking", "opening", "checking", "restarted"]; // what comes after one of these belongs to it
+
 /** The steps in turns. What a researcher does in one turn, it does at the same time. */
 function turns(steps) {
   const list = [[]];
   for (const step of steps) {
-    if (step.stage === "thinking" || step.stage === "restarted") list.push([]);
+    if (STARTS.includes(step.stage)) list.push([]);
     list.at(-1).push(step);
   }
   return list.filter((turn) => turn.length);
