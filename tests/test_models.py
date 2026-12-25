@@ -449,3 +449,14 @@ def test_each_claude_gets_only_what_it_understands():
     assert opus.model_kwargs == {"fallbacks": "default"} and opus.thinking["type"] == "adaptive"
     assert not haiku.model_kwargs and haiku.thinking["type"] == "adaptive"
     assert not old.model_kwargs and old.thinking is None
+
+
+def test_a_key_stays_with_its_own_server(client, monkeypatch):
+    seen = answers(monkeypatch, httpx.Response(200, json={"data": [{"id": "local-model"}]}))
+    url, sent = "/api/models/providers/own", lambda: seen[-1].headers.get("authorization")
+    first, second = "http://localhost:1234/v1", "http://localhost:5678/v1"
+    assert client.put(url, json={"address": first, "key": "one"}).status_code == 204
+    assert client.put(url, json={"address": first}).status_code == 204
+    assert sent() == "Bearer one"  # nothing has changed, so nobody has to paste it again
+    assert client.put(url, json={"address": second}).status_code == 204
+    assert sent() is None and client.app.state.models.find("own:local-model").key == ""

@@ -352,11 +352,12 @@ class Models:
 
     # ---------- Providers ----------
 
-    async def offered(self, provider: str, key: str = "", address: str = "") -> list[str]:
-        """The names of a provider's models. Asking for them is free, and shows if the key works."""
+    async def offered(self, provider: str, key: str | None = None, address: str = "") -> list[str]:
+        """The names of a provider's models. Asking for them is free, and shows if the key works.
+        Without a `key`, the saved one is used."""
         known = self.providers[provider]
         address = address or known.address or self.saved.get("address", "")
-        key = key or self.key(provider)
+        key = self.key(provider) if key is None else key
         headers = {"Authorization": f"Bearer {key}"} if key else {}
         if provider == "openai":
             address = "https://api.openai.com/v1"
@@ -397,13 +398,17 @@ class Models:
 
     async def connect(self, provider: str, key: str = "", address: str = "") -> None:
         """Save a key, or the address of one's own server, if it works."""
-        key = "".join(key.split())
+        key, keys = "".join(key.split()), dict(self.saved.get("keys", {}))
         if provider == OWN:
             address = checked_address(address)
+            if address != self.saved.get("address"):
+                keys.pop(OWN, None)  # it belongs to another server
         elif not key:
             raise ModelSetupError("Paste the key first.")
-        names = await self.offered(provider, key, address)
-        changes: dict = {"keys": self.saved.get("keys", {}) | ({provider: key} if key else {})}
+        if key:
+            keys[provider] = key
+        names = await self.offered(provider, keys.get(provider, ""), address)
+        changes: dict = {"keys": keys}
         if provider == OWN:
             changes |= {"address": address, "added": self.added | {OWN: names[:20]}}
         self.save(**changes)
