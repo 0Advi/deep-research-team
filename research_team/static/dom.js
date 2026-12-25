@@ -18,8 +18,10 @@ function build(node, props, children) {
   return node;
 }
 
-/** Set custom properties. The page's policy forbids style attributes, but not this. */
+/** Give a node these custom properties and no others. The page's policy forbids setting a style
+ *  attribute, but not this. */
 function style(node, vars) {
+  node.removeAttribute("style");
   for (const [name, value] of Object.entries(vars)) node.style.setProperty(name, value);
 }
 
@@ -88,8 +90,8 @@ function update(old, fresh) {
   for (const { name, value } of [...fresh.attributes]) {
     // Once drawn, whether <details> is open is up to the reader.
     if (name === "open" || old.getAttribute(name) === value) continue;
-    if (name === "style") style(old, Object.fromEntries([...fresh.style].map((key) => [key, fresh.style.getPropertyValue(key)])));
-    else old.setAttribute(name, value);
+    if (name !== "style") old.setAttribute(name, value);
+    else style(old, Object.fromEntries([...fresh.style].map((key) => [key, fresh.style.getPropertyValue(key)])));
   }
   for (const { name } of [...old.attributes]) {
     if (name !== "open" && !fresh.hasAttribute(name)) old.removeAttribute(name);

@@ -5,7 +5,7 @@
 
    Each colour has one job:
      action   you: whatever you can press, and your turn
-     marker   words that really are in a source, and nothing else
+     marker   words that really are in a source, and nothing else but the app's own name
      red      somebody objected, or something failed
      check    checked, so done
      round    at work
@@ -66,7 +66,7 @@
 /* In the room every colour takes its dark value. Paper that lies in it goes back to the theme. */
 .room { color-scheme: dark; background: var(--room); color: var(--ink); --ground: var(--room); }
 .room :is(.paper, #sheet) { color-scheme: var(--scheme); color: var(--ink); }
-.paper { background: var(--sheet); --ground: var(--sheet); border-radius: 14px; }
+.paper { background: var(--sheet); --ground: var(--sheet); border: 1px solid light-dark(transparent, var(--line)); border-radius: 14px; }
 
 /* ---------- Ground rules ---------- */
 
@@ -84,7 +84,6 @@ h1 { line-height: 1.16; }
 h2 { font-size: 1.375rem; line-height: 1.25; }
 h3 { font-size: 1.125rem; line-height: 1.35; }
 p, li, blockquote, label { overflow-wrap: anywhere; }
-b { font-weight: 700; }
 a { color: var(--action); text-decoration-thickness: 1px; text-underline-offset: .2em; }
 a:hover { color: var(--action-deep); text-decoration-thickness: 2px; }
 s { text-decoration-color: var(--red); }
@@ -243,6 +242,7 @@ input[type="radio"] { border-radius: 50%; }
   min-height: 100vh; display: grid; align-content: center; gap: 2.5rem clamp(2.5rem, 7vw, 6rem);
   padding: 2rem max(var(--gap), calc(50% - 32rem));
 }
+#trouble { padding-inline: max(var(--gap), calc(50% - 20rem)); }
 :is(#sign-in, #trouble) .paper { display: grid; gap: 1rem; padding: clamp(1.5rem, 5vw, 2.5rem); }
 :is(#sign-in, #trouble) h1 { font-size: 1.625rem; }
 :is(#sign-in, #trouble) .primary { justify-self: start; }
@@ -251,16 +251,16 @@ input[type="radio"] { border-radius: 50%; }
 .promise { display: grid; gap: 1.5rem; align-content: center; justify-items: start; }
 .promise .says { font: 700 clamp(1.5rem, 1rem + 2.4vw, 2.25rem)/1.22 var(--title); letter-spacing: -.01em; text-wrap: balance; }
 .promise blockquote { font: 1.125rem/1.7 var(--text); }
-#cast { grid-template-columns: repeat(6, minmax(0, 1fr)) 2rem; width: 100%; margin-top: 1rem; }
+#cast { display: none; grid-template-columns: repeat(6, minmax(0, 1fr)) 2rem; width: 100%; margin-top: 1rem; }
 #cast .stage { padding-inline-end: 0; }
 #cast :is(.who, .what) { display: none; }
 
 /* ---------- The first page ---------- */
 
-.front { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2.25rem; padding: 1.25rem var(--side) 2.25rem; }
+.front { padding: 1.25rem var(--side) 2.25rem; }
 #ask { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.1rem; align-content: start; }
 #ask h1 { font-size: clamp(1.625rem, 1.1rem + 2vw, 2.5rem); }
-#ask .paper { overflow: clip; border: 1px solid light-dark(transparent, var(--edge)); }
+#ask .paper { overflow: clip; border-color: light-dark(transparent, var(--edge)); } /* the outline of the field */
 #ask .paper:has(#question:focus-visible) { outline: 3px solid var(--action); outline-offset: 2px; }
 .room #ask .paper:has(#question:focus-visible) { outline-color: #e0aef5; } /* it lies in the room, whatever the theme */
 /* The field is at least as high as the example in it. Safari would only count what is typed. */
@@ -280,16 +280,16 @@ input[type="radio"] { border-radius: 50%; }
 #examples ul { display: flex; flex-wrap: wrap; gap: .6rem; }
 #examples button { text-align: start; }
 
-.places { display: grid; gap: .75rem; align-content: start; justify-items: start; }
+.places { display: grid; gap: .75rem; align-content: start; justify-items: start; margin-top: 2.25rem; }
 .places h2 { font-size: 1.1875rem; }
 .places ul { display: grid; gap: .35rem; }
 .places [data-icon] .icon { color: var(--round); }
 .places .button .icon { color: var(--action); }
-#documents { width: 100%; max-height: 13rem; overflow: auto; gap: 0; border-block: 1px solid var(--line); }
+#documents { justify-self: stretch; max-height: 13rem; overflow: auto; margin-inline: -.5rem; padding-inline: .5rem; gap: 0; border-block: 1px solid var(--line); }
 #documents:empty { display: none; }
 #documents li { display: flex; justify-content: space-between; align-items: center; gap: .75rem; padding: .3rem 0; }
 #documents li + li { border-top: 1px solid var(--line); }
-#documents button { flex: none; margin-inline-end: -.25rem; }
+#documents button { flex: none; }
 #documents li.note { color: var(--pencil); }
 #documents li.error { color: var(--red); }
 .add-files:focus-within { outline: 3px solid var(--action); outline-offset: 2px; }
@@ -304,6 +304,8 @@ input[type="radio"] { border-radius: 50%; }
 #find { padding-inline-start: 2.5rem; background: var(--sheet); }
 #runs { overflow: clip; border: 1px solid var(--line); border-radius: 14px; background: var(--sheet); --ground: var(--sheet); }
 #runs:empty { display: none; }
+/* Nothing here yet, or nothing found */
+#runs:empty + p:not(:empty) { padding: 2rem 1.5rem; border: 1.5px dashed var(--edge); border-radius: 14px; text-align: center; }
 #runs li + li { border-top: 1px solid var(--line); }
 #runs a { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .1rem 1rem; padding: .8rem 1.1rem; color: var(--ink); text-decoration: none; }
 #runs a:hover { background: var(--inset); }
@@ -364,23 +366,21 @@ dialog form { display: grid; gap: 1rem; }
   #bar nav .icon { display: none; }
   #waiting span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
-
-/* ---------- More room ---------- */
-
 @media (max-width: 22.99em) {
   .brand svg { display: none; }
 }
+
+/* ---------- More room ---------- */
+
 @media (min-width: 40em) {
   #find-box { flex-grow: 0; }
   #runs a { grid-template-columns: auto minmax(0, 1fr) auto; }
   #runs .sign { grid-row: 1 / span 2; }
   #runs a > time { grid-area: 1 / 3 / span 2; }
 }
-@media (max-width: 47.99em) {
-  #cast { display: none; }
-}
 @media (min-width: 48em) {
   #sign-in { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: center; }
+  #cast { display: grid; }
 }
 @media (min-width: 60em) {
   #runs { display: grid; grid-template-columns: auto minmax(0, 1fr) fit-content(17rem) auto; }
@@ -390,8 +390,10 @@ dialog form { display: grid; gap: 1rem; }
   #runs .status { grid-area: 1 / 3; }
   #runs a > time { grid-area: 1 / 4; text-align: end; margin-inline-start: 2rem; }
   #runs .question { margin-inline: 1rem 1.5rem; }
-  .front { grid-template-columns: minmax(0, 1fr) 17.5rem; gap: 3rem; }
-  .places { margin-top: calc(clamp(1.625rem, 1.1rem + 2vw, 2.5rem) * 1.16 + 1.1rem); } /* level with the paper */
+  /* Where the team looks stands level with the paper, however many lines the heading above that takes. */
+  .front { display: grid; grid-template: repeat(4, auto) 1fr / minmax(0, 1fr) 17.5rem; gap: 1.1rem 3rem; }
+  #ask { grid-row: 1 / -1; grid-template-rows: subgrid; }
+  .places { grid-area: 2 / 2 / -1; margin: 0; }
   /* The line stands below the question that will go along it. */
   .front { order: -2; }
   .who-works { order: -1; padding-top: .5rem; }

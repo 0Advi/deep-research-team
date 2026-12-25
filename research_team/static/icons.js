@@ -28,7 +28,6 @@ const ICONS = {
   cross: "M5 5L15 15M15 5L5 15",
   pause: "M7 5V15M13 5V15",
   alert: "M10 3L18 16.75H2ZM10 8.25V11.75M10 14.1V14.11",
-  dash: "M5 10H15",
 
   // What you can do
   go: "M6 3.75L15.5 10L6 16.25Z",
