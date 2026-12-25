@@ -213,16 +213,20 @@ function flush() {
   if (everything) header();
   everything = false;
   rail();
-  steadily(() => names.forEach((name) => {
-    let nodes = null;
-    try {
-      nodes = PANELS[name](run, view);
-    } catch (error) {
-      reportError(error); // to the console, while the other panels go on
+  steadily(() => {
+    for (const name of names) {
+      let nodes = null;
+      try {
+        nodes = PANELS[name](run, view);
+      } catch (error) {
+        reportError(error); // to the console, while the other panels go on
+      }
+      $(name).hidden = !nodes;
+      patch($(name), nodes ?? []);
     }
-    $(name).hidden = !nodes;
-    patch($(name), nodes ?? []);
-  }));
+    // While the team works and there is nothing to read yet, its work is the page.
+    $("run").classList.toggle("at-work", run.status === "running" && $("report").hidden);
+  });
   follows();
   // What had the focus may be gone, such as the button that started the next step.
   if (!focused.isConnected) focusTitle();
@@ -244,7 +248,7 @@ function header() {
   const { question } = run;
   setText($("title"), question);
   $("title").dataset.size = question.length < 90 ? "large" : question.length < 220 ? "medium" : "small";
-  $("run").dataset.report = run.report === null ? "none" : "ready"; // without one, the team's work is the page
+  $("run").classList.toggle("ready", run.report !== null);
   patch($("byline"), byline());
   patch($("actions"), actions(run, $("run-error")));
   const news = run.status === "done" ? "" : `${headline(run).split(/[:,]/)[0]}: `;

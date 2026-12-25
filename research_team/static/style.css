@@ -400,4 +400,9 @@ dialog form { display: grid; gap: 1rem; }
   /* The line stands below the question that will go along it. */
   .front { order: -2; }
   .who-works { order: -1; padding-top: .5rem; }
+  /* Who has asked before knows the team. The line gets shorter, so that their research is in view. */
+  .known .front { padding-bottom: 1.25rem; }
+  .known .who-works { padding-block: 0 1.5rem; }
+  .known .who-works h2 { position: absolute; clip-path: inset(50%); }
+  .known .route .what { display: none; }
 }

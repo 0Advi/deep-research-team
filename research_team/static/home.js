@@ -53,6 +53,7 @@ export function drawRuns() {
 
   $("find-box").hidden = list.length <= FEW;
   $("examples").hidden = list.length > 0;
+  $("home").classList.toggle("known", list.length > 0);
   patch($("runs"), found.map((run) => {
     const [text, ...shape] = STATUS[runs.stateOf(run)] ?? [run.status, "rest", "todo"];
     return el("li", { "data-key": run.id },

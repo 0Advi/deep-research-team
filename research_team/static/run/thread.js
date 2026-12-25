@@ -19,8 +19,9 @@ const STATES = { todo: "Not started", live: "Working", yours: "Your turn", pause
 
 const drawing = (...parts) => svg("svg", { class: "way", "aria-hidden": "true" }, parts);
 const ink = (kind, inked) => (inked ? `ink by-${kind}` : null);
+// Every piece reaches a little into the next one, so that no gap shows between them.
 const line = (at, from, to, kind, inked) =>
-  svg("line", { x1: at, x2: at, y1: from, y2: to, class: ink(kind, inked) });
+  svg("line", { x1: at, x2: at, y1: from, y2: to === Y ? Y + 1 : to, class: ink(kind, inked) });
 
 /** Lines that leave one point for each lane, or come together again. */
 function fork(lanes, inked, joining) {
@@ -28,7 +29,7 @@ function fork(lanes, inked, joining) {
     const at = x(i, lanes.length);
     const [from, to] = joining ? [at, TRUNK] : [TRUNK, at];
     return svg("path", { class: ink("round", inked(lane)),
-      d: `M${from} 0C${from} ${FORK * 0.6} ${to} ${FORK * 0.4} ${to} ${FORK}` });
+      d: `M${from} 0C${from} ${FORK * 0.6} ${to} ${FORK * 0.4} ${to} ${FORK}v1` });
   })));
 }
 

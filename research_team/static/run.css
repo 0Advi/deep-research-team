@@ -6,7 +6,7 @@
 /* ---------- The line: dotted where nobody has been, in the ink of whoever has ---------- */
 
 .stage { position: relative; }
-.way { position: absolute; inset: 0 auto 0 0; width: 100%; height: 100%; overflow: visible; }
+.way { position: absolute; inset: 0 auto auto 0; width: 100%; height: calc(100% + 1px); overflow: visible; } /* it reaches into the next */
 .way :is(line, path, circle) { fill: none; stroke: var(--edge); stroke-width: 3; stroke-linecap: round; stroke-dasharray: .1 7; }
 .way .ink { stroke: var(--role); stroke-linecap: butt; stroke-dasharray: none; }
 .way circle { fill: var(--ground); stroke-width: 2; stroke-dasharray: none; }
@@ -85,7 +85,7 @@
 #title[data-size="small"] { max-width: 78ch; }
 #byline { color: var(--soft); }
 #actions { display: flex; flex-wrap: wrap; gap: .25rem; align-items: center; }
-[data-report="ready"] #actions { flex: 1 0 100%; }
+.ready #actions { flex: 1 0 100%; }
 #actions .delete { position: relative; margin-inline-start: 1rem; }
 #actions .delete::before { content: ""; position: absolute; inset: .5rem auto .5rem -.75rem; border-inline-start: 1px solid var(--line); }
 #actions .delete:hover, #actions .delete:hover .icon { background-color: var(--red-tint); color: var(--red); }
@@ -292,6 +292,7 @@ thead { border-bottom: 2px solid var(--edge); }
 .part { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: .5rem; padding: 0 0 1.75rem 3rem; }
 .part::before { content: ""; position: absolute; inset: 1rem auto 0 calc(1rem - 1.5px); border-inline-start: 3px solid var(--role); }
 .part.lane::before { bottom: 1.75rem; } /* researchers work side by side: one doesn't lead to the next */
+.part.todo::before { border-inline-start: 3px dotted var(--edge); }
 .part:last-child { padding-bottom: 0; }
 .part:last-child::before { display: none; }
 .part.lane:last-child::before { display: block; bottom: 0; }
@@ -399,11 +400,11 @@ thead { border-bottom: 2px solid var(--edge); }
   /* The decision lies in the margin, and stays in view along the whole panel. */
   .decide { position: absolute; inset: 0 0 0 auto; width: var(--margin); }
   .decide > div { position: sticky; top: 1.25rem; flex-direction: column; align-items: stretch; padding: 1rem 1.1rem 1.1rem; border-width: 1px; border-radius: 12px; }
-  /* While there is no report, the work is the page: researchers side by side, as they work. */
-  [data-report="none"] #work:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; column-gap: 3rem; padding-inline-end: var(--pad); }
-  [data-report="none"] #work::before { inset: 0; }
-  [data-report="none"] #work > :not(.lane) { grid-column: 1 / -1; }
-  [data-report="none"] #work .row { grid-template-columns: minmax(0, 1fr); margin: 0; }
+  /* While there is nothing to read yet, the researchers stand side by side, as they work. */
+  .at-work #work:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; column-gap: 3rem; padding-inline-end: var(--pad); }
+  .at-work #work::before { inset: 0; }
+  .at-work #work > :not(.lane) { grid-column: 1 / -1; }
+  .at-work #work .row { grid-template-columns: minmax(0, 1fr); margin: 0; }
 }
 
 /* A finger needs more room than a citation takes up in the text. */
