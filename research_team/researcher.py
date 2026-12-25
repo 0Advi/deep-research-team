@@ -1,0 +1,220 @@
+"""One researcher: a subgraph that loops over tools, then extracts checked findings.
+
+agent <-> tools
+  |
+extract
+"""
+
+import asyncio
+from dataclasses import dataclass
+
+from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
+from langchain_core.tools import tool
+from langgraph.config import get_stream_writer
+from langgraph.graph import END, START, StateGraph
+from langgraph.runtime import Runtime
+
+from . import prompts
+from .config import Settings
+from .errors import RETRY
+from .library import Library
+from .llm import LLM
+from .schemas import Extraction, ResearcherState
+from .verify import CITATION, quote_in_text, tidy_findings
+from .web import FetchError, fetch_page, search_web
+
+
+@dataclass
+class Deps:
+    """What nodes need from outside. Passed as LangGraph runtime context, never saved."""
+
+    settings: Settings
+    llm: LLM
+    library: Library
+    research_llm: LLM | None = None  # None means the researchers share `llm`
+    search = staticmethod(search_web)
+    fetch = staticmethod(fetch_page)
+
+    @property
+    def researcher(self) -> LLM:
+        return self.research_llm or self.llm
+
+
+# These functions only describe the tools to the model; run_tool below does the work.
+@tool
+def web_search(query: str) -> str:
+    """Search the web. Returns titles, URLs and short snippets."""
+    raise NotImplementedError
+
+
+@tool
+def read_page(url: str) -> str:
+    """Read a web page or PDF in full. Only works for URLs that a search returned."""
+    raise NotImplementedError
+
+
+@tool
+def search_documents(query: str) -> str:
+    """Search the user's own uploaded documents. Returns matching passages."""
+    raise NotImplementedError
+
+
+TOOLS = [web_search, read_page, search_documents]
+
+
+def progress(task: dict, stage: str, detail: str = "") -> None:
+    get_stream_writer()({"type": "progress", "id": task["id"], "stage": stage, "detail": detail})
+
+
+async def agent(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
+    deps, task = runtime.context, state["task"]
+    messages, new = state.get("messages", []), []
+    if not messages:
+        new = [
+            SystemMessage(prompts.system(prompts.RESEARCH, max_steps=deps.settings.max_steps)),
+            HumanMessage(
+                f"Overall question: {state['overall_question']}\n\n"
+                f"Your sub-question: {task['question']}\nWhy it matters: {task['why']}"
+            ),
+        ]
+    progress(task, "thinking")
+    reply = await deps.researcher.act([*messages, *new], TOOLS, {"question": task["question"]})
+    return {"messages": [*new, reply], "steps": state.get("steps", 0) + 1}
+
+
+async def run_tool(call: dict, state: ResearcherState, deps: Deps) -> tuple[str, dict]:
+    """Return the text for the model and any evidence to keep."""
+    name, args, task = call["name"], call["args"], state["task"]
+    known = state.get("evidence", {})
+    try:
+        if name == "read_page":
+            url = str(args.get("url", ""))
+            # Only pages a search returned: a hostile page can't send us to a URL of its own.
+            if url not in known or url.startswith("doc://"):
+                raise FetchError("Only URLs from your web search results can be read")
+            title = known[url]["title"]
+            progress(task, "reading", title)
+            text = await deps.fetch(url)
+            limit = deps.settings.page_chars
+            if len(text) > limit:
+                text = text[:limit] + "\n[The rest of this page was cut off]"
+            return prompts.source_block(url, title, url, text), {
+                url: {"title": title, "text": text, "preview": False}
+            }
+
+        query = str(args.get("query", "")).strip()
+        if not query:
+            raise FetchError("The query was empty")
+        if name == "web_search":
+            progress(task, "searching", query)
+            results = await deps.search(query, deps.settings.tavily_api_key)
+        elif name == "search_documents":
+            results = await asyncio.to_thread(deps.library.search, query)
+            if results:
+                progress(task, "searching", f"Your documents: {query}")
+        else:
+            raise FetchError(f"There is no tool called {name}")
+    except FetchError as e:
+        return f"Error: {e}.", {}
+    if not results:
+        return "No results.", {}
+    blocks = [prompts.source_block(r["url"], r["title"], r["url"], r["text"]) for r in results]
+    # A snippet must not replace a page that was already read in full.
+    fresh = {
+        r["url"]: {"title": r["title"], "text": r["text"], "preview": name == "web_search"}
+        for r in results
+        if r["url"] not in known
+    }
+    return "\n\n".join(blocks), fresh
+
+
+async def tools(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
+    calls = state["messages"][-1].tool_calls
+    outcomes = await asyncio.gather(*(run_tool(c, state, runtime.context) for c in calls))
+    evidence: dict = {}
+    for _, found in outcomes:
+        for url, item in found.items():
+            if url not in evidence or not item["preview"]:
+                evidence[url] = item
+    return {
+        "messages": [
+            ToolMessage(text, tool_call_id=call["id"], name=call["name"])
+            for call, (text, _) in zip(calls, outcomes, strict=True)
+        ],
+        "evidence": evidence,
+    }
+
+
+def after_agent(state: ResearcherState) -> str:
+    return "tools" if state["messages"][-1].tool_calls else "extract"
+
+
+def after_tools(state: ResearcherState, runtime: Runtime[Deps]) -> str:
+    return "agent" if state["steps"] < runtime.context.settings.max_steps else "extract"
+
+
+def is_preview(item: dict) -> bool:
+    return item.get("preview", False)  # runs saved by an older version lack the field
+
+
+def pick_evidence(evidence: dict, budget: int) -> dict[str, dict]:
+    """Label evidence E1, E2..., pages read in full first, within a size budget."""
+    picked, used = {}, 0
+    for url, item in sorted(
+        evidence.items(), key=lambda kv: (is_preview(kv[1]), -len(kv[1]["text"]))
+    ):
+        if used + len(item["text"]) <= budget:
+            picked[f"E{len(picked) + 1}"] = {"url": url, **item}
+            used += len(item["text"])
+    return picked
+
+
+async def extract(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
+    deps, task = runtime.context, state["task"]
+    evidence = pick_evidence(state.get("evidence", {}), deps.settings.page_chars * 5)
+    if not evidence:
+        return {"findings": []}
+    progress(task, "checking", "Matching quotes to their sources")
+    blocks = [
+        prompts.source_block(
+            i, e["title"] + (" (search preview)" if is_preview(e) else ""), e["url"], e["text"]
+        )
+        for i, e in evidence.items()
+    ]
+    result = await deps.researcher.decide(
+        Extraction,
+        prompts.system(prompts.EXTRACT),
+        f"Overall question: {state['overall_question']}\nSub-question: {task['question']}\n\n"
+        + "\n\n".join(blocks),
+        {"question": task["question"], "evidence": evidence},
+    )
+    findings = []
+    for n, f in enumerate(tidy_findings(result["findings"], deps.settings.max_findings), 1):
+        source = evidence.get(f["source"])
+        findings.append(
+            {
+                "id": f"{task['id']}-{n}",
+                "question_id": task["id"],
+                "claim": CITATION.sub("", f["claim"]).strip(),  # the page's own footnote marks
+                "quote": f["quote"],
+                "confidence": f["confidence"],
+                "url": source["url"] if source else "",
+                "title": source["title"] if source else "Unknown source",
+                "preview": bool(source) and is_preview(source),
+                "verified": bool(source)
+                and await asyncio.to_thread(quote_in_text, f["quote"], source["text"]),
+            }
+        )
+    return {"findings": findings}
+
+
+def build_researcher():
+    graph = StateGraph(ResearcherState, context_schema=Deps)
+    graph.add_node("agent", agent, retry_policy=RETRY)
+    graph.add_node("tools", tools)
+    graph.add_node("extract", extract, retry_policy=RETRY)
+    graph.add_edge(START, "agent")
+    graph.add_conditional_edges("agent", after_agent, ["tools", "extract"])
+    graph.add_conditional_edges("tools", after_tools, ["agent", "extract"])
+    graph.add_edge("extract", END)
+    return graph.compile()

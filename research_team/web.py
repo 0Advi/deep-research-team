@@ -1,0 +1,128 @@
+"""Web search and a page reader that refuses to reach private networks.
+
+Models choose which URLs to open, and web pages can try to steer models. So every hop is
+resolved here, checked, and then connected to by that same IP address: the name cannot be
+re-resolved to something private between the check and the request.
+"""
+
+import asyncio
+import ipaddress
+import socket
+import textwrap
+
+import httpx
+import trafilatura
+from ddgs import DDGS
+from ddgs.exceptions import DDGSException
+
+from .library import pdf_pages
+
+MAX_BYTES, MAX_REDIRECTS, SEARCH_ATTEMPTS = 5_000_000, 5, 3
+USER_AGENT = "Mozilla/5.0 (compatible; research-reader/1.0)"
+
+
+class FetchError(Exception):
+    """A page or search that could not be used. The message is shown to the model."""
+
+
+async def public_address(host: str, port: int) -> str:
+    try:
+        infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except (socket.gaierror, UnicodeError) as e:
+        raise FetchError(f"Could not find the site {host}") from e
+    addresses = [ipaddress.ip_address(info[4][0].split("%")[0]) for info in infos]
+    if not addresses or not all(a.is_global and not a.is_multicast for a in addresses):
+        raise FetchError("That address is not on the public internet")
+    return str(min(addresses, key=lambda a: a.version))  # prefer IPv4
+
+
+async def _get(client: httpx.AsyncClient, url: httpx.URL) -> tuple[httpx.Response, bytes]:
+    if url.scheme not in ("http", "https") or not url.host:
+        raise FetchError("Only http and https pages can be read")
+    port = url.port or (443 if url.scheme == "https" else 80)
+    address = await public_address(url.host, port)
+    request = client.build_request(
+        "GET",
+        url.copy_with(host=address),
+        headers={"Host": url.netloc.decode().rsplit("@", 1)[-1], "User-Agent": USER_AGENT},
+        extensions={"sni_hostname": url.raw_host.decode()},
+    )
+    response = await client.send(request, stream=True)
+    try:
+        body = b""
+        if not response.is_redirect:
+            async for part in response.aiter_bytes():
+                body += part
+                if len(body) > MAX_BYTES:
+                    raise FetchError("The page is too large to read")
+        return response, body
+    finally:
+        await response.aclose()
+
+
+async def fetch_page(link: str) -> str:
+    """Return the readable text of a public web page or PDF."""
+    try:
+        url = httpx.URL(link)
+        async with asyncio.timeout(30), httpx.AsyncClient(timeout=15, trust_env=False) as client:
+            for _ in range(MAX_REDIRECTS):
+                response, body = await _get(client, url)
+                if not response.is_redirect:
+                    break
+                url = url.join(response.headers["location"])
+            else:
+                raise FetchError("The page redirected too many times")
+    except (httpx.HTTPError, httpx.InvalidURL, TimeoutError) as e:
+        raise FetchError(f"Could not open the page ({type(e).__name__})") from e
+    if response.status_code >= 400:
+        raise FetchError(f"The site answered with error {response.status_code}")
+
+    kind = response.headers.get("content-type", "").split(";")[0].strip().lower()
+    if kind == "application/pdf" or body.startswith(b"%PDF"):
+        try:
+            text = "\n\n".join(await asyncio.to_thread(pdf_pages, body))
+        except Exception as e:
+            raise FetchError("The PDF could not be read") from e
+    elif kind in ("text/html", "application/xhtml+xml", ""):
+        text = await asyncio.to_thread(trafilatura.extract, body, include_comments=False)
+    elif kind.startswith("text/") or kind == "application/json":
+        text = body.decode(response.encoding or "utf-8", "replace")
+    else:
+        raise FetchError(f"Cannot read this type of file ({kind})")
+    if not text or not text.strip():
+        raise FetchError("The page has no readable text. It may need JavaScript or a login")
+    return text
+
+
+async def search_web(query: str, tavily_key: str | None = None, limit: int = 6) -> list[dict]:
+    """Return [{url, title, text}] for a query, using Tavily if a key is set."""
+    if tavily_key:
+        try:
+            async with httpx.AsyncClient(timeout=30) as client:
+                response = await client.post(
+                    "https://api.tavily.com/search",
+                    headers={"Authorization": f"Bearer {tavily_key}"},
+                    json={"query": query, "max_results": limit},
+                )
+                response.raise_for_status()
+        except httpx.HTTPError as e:
+            raise FetchError(f"Tavily search failed ({type(e).__name__})") from e
+        return [
+            {"url": r["url"], "title": r["title"], "text": r["content"]}
+            for r in response.json()["results"]
+        ]
+    # The free engines often answer "no results" to a query that works a moment later.
+    for attempt in range(SEARCH_ATTEMPTS):
+        try:
+            async with asyncio.timeout(30):
+                rows = await asyncio.to_thread(DDGS(timeout=10).text, query, max_results=limit)
+            break
+        except (DDGSException, TimeoutError) as e:
+            if attempt == SEARCH_ATTEMPTS - 1:
+                raise FetchError("The search returned nothing. Try different words") from e
+            await asyncio.sleep(attempt + 1)
+    return [
+        {"url": r["href"], "title": textwrap.shorten(r["title"], 110), "text": r["body"]}
+        for r in rows
+        if r["href"]
+    ]

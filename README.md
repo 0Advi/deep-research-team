@@ -1,0 +1,152 @@
+# Research team
+
+[![CI/CD](https://github.com/0Advi/deep-research-team/actions/workflows/ci.yml/badge.svg)](https://github.com/0Advi/deep-research-team/actions/workflows/ci.yml)
+
+Ask a question and a team of AI agents researches it in parallel, checks the evidence, and writes a
+report where every citation links to a quote. Built with LangGraph, FastAPI and plain JavaScript.
+
+## Run it
+
+You need [uv](https://docs.astral.sh/uv/).
+
+```bash
+cp .env.example .env
+```
+
+```bash
+uv run python -m research_team
+```
+
+Open http://localhost:8000. It starts in **demo mode**, which needs no key: searches are real, but
+simple rules stand in for the model, so reports are only copied sentences. For real reports, set
+`LLM_PROVIDER` in `.env` and restart:
+
+| `LLM_PROVIDER` | Also needed | Default model |
+|---|---|---|
+| `anthropic` | `ANTHROPIC_API_KEY` | `claude-opus-5-6` |
+| `openai` | `OPENAI_API_KEY` | `gpt-6.2-sol` |
+| `ollama` | `ollama serve` running and `ollama pull qwen3:4b` | `qwen3:4b` |
+
+Set `LLM_MODEL` to use another model, and `RESEARCH_MODEL` to give the researchers a cheaper one from
+the same provider: they use most of the tokens. `MAX_QUESTIONS`, `MAX_ROUNDS` and `MAX_STEPS` limit cost.
+Claude Opus 5.6 requires 30-day data retention; if your organization has zero data retention, use
+`claude-opus-5-5`. If Claude's safety system declines a request, the API retries it on a fallback
+model.
+
+Local models are slow and make more mistakes. On an M1 Mac with 8 GB of memory, one `qwen3:4b` report
+took 62 minutes with `MAX_QUESTIONS=2`, `MAX_ROUNDS=1` and `MAX_STEPS=3`. Check its claims against the
+quotes behind each citation.
+
+When a report is done, you can ask questions about it. **Answer from this evidence** uses only what was
+already found; **Start new research** plans a new run that knows about the first.
+
+### In a container
+
+```bash
+docker build -t research-team .
+```
+
+```bash
+docker run --rm -p 127.0.0.1:8000:8000 --env-file .env -v research-data:/app/data research-team
+```
+
+Keep `127.0.0.1` in the port setting, because the app has no login. To reach Ollama on your own computer
+from Docker Desktop, add `-e OLLAMA_HOST=http://host.docker.internal:11434`.
+
+## How it works
+
+```mermaid
+graph TD
+  recall[recall: earlier reports] --> plan
+  plan --> approve{approve: you check the plan}
+  approve -- feedback --> plan
+  approve -- one branch per question --> research[[research, in parallel]]
+  research --> collect
+  collect -- only the failed ones --> research
+  collect --> review
+  review -- gaps found --> research
+  review --> write
+  write --> facts[fact check]
+  facts --> check[check citations]
+  check -- problems, once --> write
+  check --> remember
+```
+
+`research` is a subgraph: `agent <-> tools`, then `extract`.
+
+| LangGraph feature | Used for | Where |
+|---|---|---|
+| `Send` | One parallel researcher per question, each with private state | `graph.py`, `fan_out` |
+| `interrupt` and `Command(resume=...)` | Approving or editing the plan | `graph.py`, `approve` |
+| `interrupt` after a join | Re-running only the researchers that failed | `graph.py`, `collect` |
+| Subgraph | The tool-using researcher | `researcher.py` |
+| Reducers | Merging findings from parallel branches | `schemas.py` |
+| Checkpointer (SQLite) | Continuing after a stop, crash or restart | `runs.py`, `resume` |
+| Store (SQLite) | Long-term memory across runs | `recall`, `remember` |
+| Custom streaming | Live progress and report text | `emit`, `progress` |
+| Retry policies | Rate limits, dropped connections, malformed output | `errors.py` |
+| Runtime context | Passing in the model and tools, which also makes tests simple | `researcher.py`, `Deps` |
+
+### What keeps reports honest
+
+Plain code, not a model, does these checks (`verify.py`):
+
+- Each finding needs a quote that really appears in the page the agent read. Others are thrown out,
+  and shown struck through.
+- Every figure in a cited statement must appear in the quotes it cites, or in your question.
+- Each citation must point to a real source. A draft with problems goes back once. Anything still
+  wrong is removed or shown as a warning.
+- Findings that repeat a quote are dropped, and quotes from a search preview are labelled.
+
+Then a fact-checking agent compares each cited statement with its quotes. Doubtful statements go back
+to the writer once, and any that remain are listed above the report under "Double-check".
+
+This proves a quote exists, not that its source is right or that the claim interprets it well. The
+reviewer and the fact checker judge that, and they can be wrong.
+
+### Security
+
+Web pages can contain text that tries to steer an agent. Agents can only open URLs that a search
+returned, and the reader refuses private network addresses, including through redirects. The app has
+no login: it listens only on your own computer, so add authentication before you put it on a server.
+
+## Tests
+
+```bash
+uv run pytest
+```
+
+They use the rule-based model and a fake internet, so they are free and take a few seconds.
+
+### Compare models and settings
+
+```bash
+uv run python -m research_team.evals --limit 1
+```
+
+This runs real research on the questions in `evals.json` with your `.env` settings, so paid providers
+charge for it. It scores topics covered, quotes that are real, statements that passed the fact check, time
+and tokens, and saves everything in `data/evals`. The same model checks its own statements, so read some
+reports too.
+
+## CI/CD
+
+Every pull request and every push to `main` runs these checks (`.github/workflows/ci.yml`):
+
+| Check | Fails when |
+|---|---|
+| Lint and format | `ruff` finds a problem, the lock file is out of date, or the JavaScript does not parse |
+| Tests and coverage | A test fails, or coverage drops below 80% |
+| Dependency audit | A dependency has a known vulnerability |
+| Container starts | The image does not build, or the app in it does not answer |
+| Quality gate | Any check above did not pass |
+
+After the gate passes on `main`, the image is published to `ghcr.io/0advi/deep-research-team`. Nothing is
+deployed to a server, because the app has no login yet. Dependabot proposes updates weekly.
+
+## Limits
+
+- The free search engines are unreliable. Set `TAVILY_API_KEY` for steadier results.
+- Pages that need JavaScript or a login can't be read, and neither can scanned PDFs.
+- Document search matches words, not meaning.
+- Runs live in one server process. Running several would need Postgres and a job queue.

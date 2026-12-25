@@ -1,0 +1,31 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "research-team",
+      "runtimeExecutable": "uv",
+      "runtimeArgs": [
+        "run",
+        "python",
+        "-m",
+        "research_team"
+      ],
+      "port": 8000
+    },
+    {
+      "name": "research-team-demo",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "LLM_PROVIDER=demo",
+        "DATA_DIR=data/demo",
+        "PORT=8001",
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "research_team"
+      ],
+      "port": 8001
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+[
+  {
+    "question": "Do heat pumps save money in cold climates?",
+    "expect": [["electricity price", "electricity rate", "electricity cost"], ["gas", "oil", "propane"], ["install", "upfront"], ["insulat", "weatheriz"]]
+  },
+  {
+    "question": "What are the main trade-offs between SQLite and PostgreSQL for a small web app?",
+    "expect": [["concurren", "writer", "simultaneous"], ["server", "serverless", "embedded"], ["file"], ["scal"]]
+  },
+  {
+    "question": "Is intermittent fasting better for weight loss than ordinary calorie restriction?",
+    "expect": [["calorie", "energy"], ["trial", "study", "studies"], ["similar", "no difference", "comparable", "not superior", "equivalent"], ["adher", "stick"]]
+  }
+]

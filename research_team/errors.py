@@ -1,0 +1,55 @@
+"""Which failures are worth retrying, and how to explain the rest to the user."""
+
+from langgraph.types import RetryPolicy
+
+
+class ModelOutputError(Exception):
+    """The model's reply was unusable. Trying again can work."""
+
+
+class ModelCutOffError(ModelOutputError):
+    """The reply hit the length limit."""
+
+
+class ModelRefusedError(Exception):
+    """The provider's safety system declined. Trying again won't help."""
+
+
+CONNECTION_ERRORS = ("ConnectError", "ConnectionError", "APIConnectionError", "APITimeoutError")
+
+
+def is_transient(error: Exception) -> bool:
+    if isinstance(error, ModelRefusedError):
+        return False
+    status = getattr(error, "status_code", None)
+    if isinstance(status, int) and status > 0:
+        return status in (408, 409, 429) or status >= 500
+    return (
+        isinstance(error, (ModelOutputError, ConnectionError, TimeoutError))
+        or type(error).__name__ in CONNECTION_ERRORS
+    )
+
+
+RETRY = RetryPolicy(max_attempts=3, retry_on=is_transient)
+
+
+def explain(error: Exception) -> str:
+    """Turn an error into something the user can act on."""
+    status, text = getattr(error, "status_code", None), str(error)
+    if isinstance(error, (ModelOutputError, ModelRefusedError)):
+        return text
+    if status in (401, 403) or "api_key" in text.lower() or "authentication" in text.lower():
+        return (
+            "The model provider rejected the API key, or none is set. Check your .env file, "
+            "restart the server, then continue this run."
+        )
+    if status == 404:
+        return (
+            "The provider does not have this model. Check LLM_MODEL in your .env file. "
+            "With Ollama, download the model first."
+        )
+    if status == 429:
+        return "The provider's rate limit or credit limit was reached. Continue this run later."
+    if type(error).__name__ in CONNECTION_ERRORS:
+        return "Could not reach the model provider. Check your connection, or start Ollama."
+    return f"{type(error).__name__}: {text[:300]}"

@@ -1,0 +1,190 @@
+import socket
+
+import httpx
+import pytest
+from langchain_core.messages import AIMessageChunk
+
+from research_team import web
+from research_team.config import Settings
+from research_team.library import Library
+from research_team.llm import ChatLLM
+from research_team.verify import (
+    citation_problems,
+    cited_statements,
+    number_sources,
+    quote_in_text,
+    strip_unknown_citations,
+    tidy_findings,
+    unsupported_numbers,
+)
+
+TEXT = 'The study, run in 2023, found "savings of 24 percent" across 77 homes in Norway.'
+
+
+@pytest.mark.parametrize(
+    ("quote", "expected"),
+    [
+        ("found savings of 24 percent across 77 homes", True),  # punctuation differs
+        ("The study run in 2023 found savings of 24 percent across 77 houses in Norway", True),
+        ("The study run in 2023 found savings of 42 percent across 77 homes in Norway", False),
+        ("Heat pumps always pay for themselves within two years", False),
+        ("24 percent", False),  # too short to prove anything
+    ],
+)
+def test_quote_must_be_in_source(quote, expected):
+    assert quote_in_text(quote, TEXT) is expected
+
+
+def test_citations():
+    finding = {"url": "u1", "title": "T", "claim": "c", "quote": "q"}
+    assert [s["n"] for s in number_sources([finding, finding, finding | {"url": "u2"}])] == [1, 2]
+    assert citation_problems("Fine [1, 2].", 2) == []
+    assert citation_problems("Bad [3] and [1].", 2) == ["These citations point to no source: [3]"]
+    assert citation_problems("None.", 2) == ["The report cites no sources"]
+    assert citation_problems(f"Ok [1].\n\n{'word ' * 60}", 2) == ["1 paragraph has no citation"]
+    assert strip_unknown_citations("A [1, 9] b [9].", 2) == "A [1] b ."
+
+
+def test_library_search_and_delete(tmp_path):
+    library = Library(tmp_path / "l.db")
+    doc = library.add("notes.txt", b"Our Bergen office pays 1.20 kroner for each unit of power.")
+    library.add("other.txt", b"Lunch is served at noon in the canteen.")
+    [hit] = library.search('What does the "Bergen" office pay? NEAR(x) *')
+    assert hit["title"] == "notes.txt, part 1"
+    library.delete(doc["id"])
+    assert library.search("Bergen") == []
+    with pytest.raises(ValueError, match="not a PDF"):
+        library.add("x.bin", b"\xff\xfe\x00")
+    with pytest.raises(ValueError, match="No text"):
+        library.add("empty.txt", b"  ")
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1/",
+        "http://localhost:8000/api/runs",
+        "http://169.254.169.254/latest/meta-data",
+        "http://10.0.0.1/",
+        "http://[::1]/",
+        "http://[::ffff:127.0.0.1]/",
+        "http://0.0.0.0/",
+        "http://2130706433/",
+        "file:///etc/passwd",
+    ],
+)
+async def test_reader_refuses_private_addresses(url):
+    with pytest.raises(web.FetchError, match="public internet|Only http|Could not"):
+        await web.fetch_page(url)
+
+
+async def test_reader_checks_every_redirect(monkeypatch):
+    """A public page must not be able to bounce the reader to a private one."""
+    asked = []
+
+    async def address(host, port):
+        asked.append(host)
+        return "93.184.216.34" if host == "example.com" else await real(host, port)
+
+    real = web.public_address
+    monkeypatch.setattr(web, "public_address", address)
+
+    def respond(request):
+        assert request.url.host == "93.184.216.34"  # connects to the address it checked
+        assert request.headers["host"] == "example.com"
+        return httpx.Response(302, headers={"location": "http://127.0.0.1/secret"})
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(
+        web.httpx, "AsyncClient", lambda **_: client(transport=httpx.MockTransport(respond))
+    )
+    with pytest.raises(web.FetchError, match="public internet"):
+        await web.fetch_page("http://example.com/")
+    assert asked == ["example.com", "127.0.0.1"]
+
+
+async def test_mixed_dns_answers_are_refused(monkeypatch):
+    import asyncio
+
+    async def getaddrinfo(*_, **__):
+        kind = (socket.AF_INET, socket.SOCK_STREAM, 6, "")
+        return [(*kind, ("93.184.216.34", 80)), (*kind, ("192.168.1.1", 80))]
+
+    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", getaddrinfo, raising=False)
+    with pytest.raises(web.FetchError):
+        await web.public_address("sneaky.example", 80)
+
+
+async def test_flaky_search_is_retried(monkeypatch):
+    answers = [web.DDGSException("No results found."), None]
+
+    class FakeSearch:
+        def __init__(self, timeout):
+            pass
+
+        def text(self, query, max_results):
+            if error := answers.pop(0):
+                raise error
+            return [{"href": "https://example.com", "title": "Long " * 60, "body": "b"}]
+
+    async def no_wait(_):
+        pass
+
+    monkeypatch.setattr(web, "DDGS", FakeSearch)
+    monkeypatch.setattr(web.asyncio, "sleep", no_wait)
+    [result] = await web.search_web("q")
+    assert answers == [] and len(result["title"]) <= 110
+
+
+def test_ollama_thinks_only_where_no_schema_applies():
+    # With thinking off, qwen3 writes its thoughts into the answer itself.
+    llm = ChatLLM(Settings(llm_provider="ollama"))
+    assert llm.model.reasoning is False
+    assert llm.free_model.reasoning is True
+
+
+SOURCES = [
+    {"n": 1, "evidence": [{"claim": "", "quote": "Ducted systems cost $12,000–$24,000."}]},
+    {"n": 2, "evidence": [{"claim": "", "quote": "Savings were 24.0 percent."}]},
+]
+
+
+def test_cited_statements_are_split_and_figures_checked():
+    draft = (
+        "## Costs in 2026 [9]\n\nDucted costs $12,000 to $28,000 [1]. No source here.\n\n"
+        "- Savings reach 24% [2]\n- In 2026 homes saved 24 percent. [2] Prices vary [1]."
+    )
+    found = cited_statements(draft)
+    assert [(s["text"], s["cited"]) for s in found] == [
+        ("Ducted costs $12,000 to $28,000.", [1]),
+        ("Savings reach 24%", [2]),
+        ("In 2026 homes saved 24 percent.", [2]),
+        ("Prices vary.", [1]),
+    ]
+    reasons = [unsupported_numbers(s, SOURCES, "Costs in 2026?") for s in found]
+    assert "28000" in reasons[0] and reasons[1:] == [None, None, None]
+
+
+def test_repeated_quotes_are_dropped_and_findings_capped():
+    def finding(quote, source="E1"):
+        return {"quote": quote, "source": source}
+
+    long = finding("in very cold zones with cheap gas it often does not")
+    part = finding("cheap gas it often does not")
+    other = finding("cheap gas it often does not", "E2")
+    assert tidy_findings([long, part, other], 6) == [long, other]
+    assert tidy_findings([finding(f"fact number {n}") for n in range(9)], 6)[-1]["quote"][-1] == "5"
+
+
+async def test_local_model_that_only_thinks_is_asked_again_with_a_schema():
+    llm = ChatLLM(Settings(_env_file=None, llm_provider="ollama"))
+
+    class Thinker:
+        async def astream(self, _):
+            yield AIMessageChunk("", response_metadata={"done_reason": "length"})
+
+    async def decide(schema, *_):
+        return {"text": "The answer [1]."}
+
+    llm.free_model, llm.decide = Thinker(), decide
+    assert [t async for t in llm.write("", "", {})] == ["The answer [1]."]

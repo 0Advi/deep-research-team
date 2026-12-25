@@ -1,0 +1,202 @@
+"""HTTP API and web page."""
+
+import asyncio
+import json
+import logging
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Annotated, Literal
+
+import aiosqlite
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+from langgraph.store.sqlite.aio import AsyncSqliteStore
+from pydantic import BaseModel, Field, StringConstraints
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from .config import Settings, load_settings
+from .errors import explain
+from .graph import build_graph
+from .library import Library
+from .llm import build_llm, build_research_llm
+from .researcher import Deps
+from .runs import END_STATES, Conflict, RunManager
+
+log = logging.getLogger(__name__)
+STATIC = Path(__file__).parent / "static"
+MAX_UPLOAD = 20_000_000
+Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=1000)]
+
+
+class NewRun(BaseModel):
+    question: Text
+    auto_approve: bool = False
+    follows: str = ""  # id of a finished run this question follows up on
+
+
+class FollowUp(BaseModel):
+    question: Text
+
+
+class PlanDecision(BaseModel):
+    action: Literal["approve", "revise"]
+    questions: list[Text] | None = Field(default=None, min_length=1, max_length=8)
+    feedback: str = Field(default="", max_length=1000)
+
+
+def create_app(settings: Settings | None = None, deps: Deps | None = None) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        config = settings or load_settings()
+        config.data_dir.mkdir(parents=True, exist_ok=True)
+        library = Library(config.data_dir / "library.db")
+        app.state.deps = deps or Deps(
+            config, build_llm(config), library, build_research_llm(config)
+        )
+        async with (
+            AsyncSqliteSaver.from_conn_string(str(config.data_dir / "checkpoints.db")) as saver,
+            AsyncSqliteStore.from_conn_string(str(config.data_dir / "memory.db")) as store,
+            aiosqlite.connect(config.data_dir / "runs.db") as db,
+        ):
+            await store.setup()
+            manager = RunManager(build_graph(saver, store), app.state.deps, db, saver, store)
+            await manager.start()
+            app.state.manager = manager
+            try:
+                yield
+            finally:
+                await manager.close()
+
+    app = FastAPI(title="Research team", lifespan=lifespan)
+    # The app has no login, so only answer when addressed as this machine. That stops other
+    # websites from reaching it by pointing their own domain name at 127.0.0.1.
+    app.add_middleware(
+        TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"]
+    )
+
+    def runs(request: Request) -> RunManager:
+        return request.app.state.manager
+
+    def existing_run(run_id: str, request: Request) -> str:
+        if run_id not in runs(request).runs:
+            raise HTTPException(404, "This run does not exist.")
+        return run_id
+
+    Runs = Annotated[RunManager, Depends(runs)]
+    RunId = Annotated[str, Depends(existing_run)]
+
+    @app.exception_handler(Conflict)
+    async def conflict(_: Request, error: Conflict):
+        return Response(
+            json.dumps({"detail": str(error)}), status_code=409, media_type="application/json"
+        )
+
+    @app.get("/api/info")
+    async def info(request: Request):
+        s = request.app.state.deps.settings
+        return {"provider": s.llm_provider, "model": s.model, "research_model": s.research_model}
+
+    @app.get("/api/runs")
+    async def list_runs(manager: Runs):
+        return list(reversed(manager.runs.values()))
+
+    @app.post("/api/runs", status_code=201)
+    async def create_run(body: NewRun, manager: Runs):
+        if body.follows and body.follows not in manager.runs:
+            raise HTTPException(404, "The run you are following up on does not exist.")
+        return await manager.create(body.question, body.auto_approve, body.follows)
+
+    @app.post("/api/runs/{run_id}/ask")
+    async def ask(run_id: RunId, body: FollowUp, manager: Runs):
+        try:
+            return await manager.ask(run_id, body.question)
+        except Conflict:
+            raise
+        except Exception as error:
+            log.exception("Follow-up on %s failed", run_id)
+            raise HTTPException(502, explain(error)) from error
+
+    @app.post("/api/runs/{run_id}/plan", status_code=202)
+    async def decide_plan(run_id: RunId, body: PlanDecision, manager: Runs):
+        if body.action == "revise" and not body.feedback.strip():
+            raise HTTPException(422, "Say what to change in the plan.")
+        manager.answer(run_id, body.model_dump())
+
+    @app.post("/api/runs/{run_id}/resume", status_code=202)
+    async def resume_run(run_id: RunId, manager: Runs):
+        await manager.resume(run_id)
+
+    @app.post("/api/runs/{run_id}/stop", status_code=202)
+    async def stop_run(run_id: RunId, manager: Runs):
+        await manager.stop(run_id)
+
+    @app.delete("/api/runs/{run_id}", status_code=204)
+    async def delete_run(run_id: RunId, manager: Runs):
+        await manager.delete(run_id)
+
+    @app.get("/api/runs/{run_id}/events")
+    async def events(run_id: RunId, manager: Runs, last_event_id: Annotated[int, Header()] = 0):
+        async def stream():
+            async for seq, event in manager.follow(run_id, last_event_id):
+                prefix = f"id: {seq}\n" if seq else ""
+                yield f"{prefix}data: {json.dumps(event)}\n\n"
+            if manager.runs.get(run_id, {}).get("status") in END_STATES:
+                yield "event: end\ndata: {}\n\n"
+
+        return StreamingResponse(
+            stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"}
+        )
+
+    @app.get("/api/runs/{run_id}/report.md")
+    async def download(run_id: RunId, manager: Runs):
+        reports = [e for e in manager.events[run_id] if e["type"] == "report"]
+        if not reports:
+            raise HTTPException(404, "This run has no report yet.")
+        report = reports[-1]
+        lines = [f"# {manager.runs[run_id]['question']}", "", report["report"], "", "## Sources"]
+        lines += [
+            f"{s['n']}. {s['title']}" + ("" if s["url"].startswith("doc:") else f" <{s['url']}>")
+            for s in report["sources"]
+        ]
+        if report.get("doubts"):
+            lines += ["", "## Statements to double-check"]
+            lines += [f"- {d['statement']} ({d['reason']})" for d in report["doubts"]]
+        answers = [e for e in manager.events[run_id] if e["type"] == "answer"]
+        if answers:
+            lines += ["", "## Follow-up questions"]
+            for a in answers:
+                lines += ["", f"### {a['question']}", "", a["text"]]
+                lines += [f"\nDouble-check: {d['reason']}" for d in a["doubts"]]
+        return Response(
+            "\n".join(lines) + "\n",
+            media_type="text/markdown",
+            headers={"Content-Disposition": 'attachment; filename="report.md"'},
+        )
+
+    @app.get("/api/documents")
+    def list_documents(request: Request):
+        return request.app.state.deps.library.all()
+
+    @app.post("/api/documents", status_code=201)
+    async def add_document(file: UploadFile, request: Request):
+        data = await file.read(MAX_UPLOAD + 1)
+        if len(data) > MAX_UPLOAD:
+            raise HTTPException(413, "Files can be up to 20 MB.")
+        name = Path(file.filename or "document").name
+        try:
+            return await asyncio.to_thread(request.app.state.deps.library.add, name, data)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from e
+
+    @app.delete("/api/documents/{doc_id}", status_code=204)
+    def delete_document(doc_id: str, request: Request):
+        request.app.state.deps.library.delete(doc_id)
+
+    @app.get("/")
+    async def page():
+        return FileResponse(STATIC / "index.html")
+
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    return app
