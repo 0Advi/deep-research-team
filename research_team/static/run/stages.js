@@ -60,7 +60,7 @@ export function stages(run) {
   if (!first) {
     stage("round1", "round", "Researchers", false, {
       todo: "Search and read, one for each question", live: "Getting started",
-    }, { lanes: Array(run.plan?.length ?? 4).fill(null), to: null });
+    }, { lanes: Array(run.lanesPlanned || (run.plan?.length ?? 4)).fill(null), to: null });
     stage("review1", "review", "Reviewer", false, { todo: "Throws out weak evidence" });
     if (run.options.settle_disagreements) judge(1, false, []);
     if (run.options.choose_evidence) choose(1, null);

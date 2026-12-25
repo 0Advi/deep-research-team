@@ -25,7 +25,10 @@ export function plan(run, view) {
 
 function build(run, view, key) {
   const error = el("p", { class: "error", role: "alert" });
-  const questions = editor(run.plan, MOST);
+  const questions = editor(run.plan, MOST, undefined, (left) => {
+    run.lanesPlanned = left; // the line beside it has a lane for each
+    view.draw();
+  });
   const start = el("button", { class: "primary" }, icon("go"), "Start research");
   const again = el("button", { type: "button" }, icon("again"), "Plan again");
   const feedback = el("input", { id: "feedback", maxlength: 1000, autocomplete: "off",

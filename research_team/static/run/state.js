@@ -17,6 +17,7 @@ export function blank({ id, question, model, created, status, branch_of }) {
     memories: [], // earlier reports the planner looked at
     plan: null, // the questions that wait, or waited, for approval
     plans: 0, // how many plans there have been
+    lanesPlanned: null, // how many questions the reader has left in a plan that waits, if they changed that
     approved: false, // the reader approved the plan just now. The log does not say that.
     // [{ questions, review: { assessment, rejected, gaps }, cases, asked, chosen }]: `cases` are the
     // disagreements known by then, `asked` and `chosen` tell of the reader's choice of evidence.
@@ -73,6 +74,7 @@ export const reducers = {
   approval(run, { questions }) {
     run.plan = questions;
     run.plans += 1;
+    run.lanesPlanned = null;
   },
   round(run, { round, questions }) {
     run.rounds[round - 1] = { questions, review: null };

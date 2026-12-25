@@ -20,7 +20,7 @@ export const disputes = (items, sources) => items.map((item) => {
   const sides = item.sides.map((side) => ({ ...side, n: sources.find((source) => source.url === side.url)?.n }));
   return el("section", { class: "dispute", "data-key": `dispute-${item.id}` },
     el("h3", { dir: "auto" }, item.about),
-    el("div", { class: "sides" }, sides.map((side) => el("div", {},
+    el("div", { class: "sides" }, sides.map((side) => el("div", { "data-kin": side.n && `source-${side.n}` },
       heading({ url: side.url, title: side.title, n: side.n }),
       side.claim !== side.quote && el("p", { class: "claim", dir: "auto" }, side.claim),
       quote(side.quote)))),

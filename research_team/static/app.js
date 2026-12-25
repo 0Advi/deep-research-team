@@ -7,15 +7,22 @@ import { api, post } from "./api.js";
 import { $, act, patch, say, setText } from "./dom.js";
 import { loadDocuments, startDocuments } from "./documents.js";
 import { duration } from "./format.js";
-import { drawRuns, startHome, team } from "./home.js";
+import { asked, nextQuestion, startHome, team } from "./home.js";
 import { startIcons } from "./icons.js";
+import { startKin } from "./kin.js";
+import { drawRuns, questionOf, startList } from "./list.js";
+import { cross } from "./motion.js";
 import { announce, onScreen } from "./notify.js";
 import { route as line } from "./run/thread.js";
-import { closeRun, openRun, startRunPage } from "./run/view.js";
+import { closeRun, isOpen, openRun, startRunPage } from "./run/view.js";
 import * as runs from "./runs.js";
 import { startSettings } from "./settings.js";
 
-function show(page) {
+let page = ""; // the one on screen
+let left = null; // how the first page was left: { id, y }, the run that was opened and how far down that was
+
+function show(next) {
+  page = next;
   for (const main of document.querySelectorAll("main")) main.hidden = main.id !== page;
   $("bar").hidden = page === "sign-in" || page === "trouble";
   $("nav-ask").ariaCurrent = page === "home" ? "page" : null;
@@ -23,26 +30,50 @@ function show(page) {
 
 /* ---------- Signed in ---------- */
 
-async function route() {
+/** Show what the address asks for. `anew` if a link to where the address already points was pressed. */
+async function route(anew = false) {
   const [id, part] = location.hash.slice(1).split("/");
   const known = () => runs.find(id);
   // It may have been asked in another tab.
   if (id && id !== "research" && !known()) await runs.refresh().catch(() => {});
+  // The browser keeps a note for each step of its history, so a step back can be told from a new visit.
+  const again = !anew && Boolean(history.state?.seen);
+  history.replaceState({ seen: true }, "");
   if (known()) {
-    show("run");
-    openRun(known(), part);
+    if (page === "home") left = { id, y: scrollY };
+    const open = () => {
+      show("run");
+      nextQuestion();
+      return openRun(known(), part);
+    };
+    // The question that was pressed, or just asked, becomes the title of the run.
+    if (page && !isOpen(id)) cross(open, { from: page === "home" ? asked() ?? questionOf(id) : $("title"), to: () => $("title") });
+    else open();
     return;
   }
-  closeRun();
-  show("home");
-  onScreen(null, "Research team");
-  drawRuns();
-  if (id === "research") {
-    $("research").scrollIntoView();
-    $("research").focus({ preventScroll: true });
-    return;
+  const home = () => {
+    closeRun();
+    show("home");
+    onScreen(null, "Research team");
+    drawRuns();
+    arrive(id, again && left);
+  };
+  if (page && page !== "home") cross(home, { from: $("title"), to: () => left && questionOf(left.id) });
+  else home();
+}
+
+/** Go to the right place on the first page. Coming `back`, that is where you left it. */
+function arrive(id, back) {
+  if (id && id !== "research") say("That research is not here any more.");
+  if (back) {
+    scrollTo(0, back.y);
+    const entry = questionOf(back.id)?.querySelector("a");
+    if (entry) return entry.focus({ preventScroll: true });
   }
-  if (id) say("That research is not here any more.");
+  if (id === "research" || back) {
+    if (!back) $("research").scrollIntoView();
+    return $("research").focus({ preventScroll: true });
+  }
   scrollTo(0, 0);
   // On a phone, the field would open the keyboard over the page.
   const field = matchMedia("(pointer: fine)").matches;
@@ -53,14 +84,17 @@ async function enter() {
   const [info] = await Promise.all([api("info"), runs.refresh(), loadDocuments()]);
   startSettings(info);
   startHome(info);
+  startList();
+  startKin();
   startDocuments();
   startRunPage();
   runs.watch((news) => news.forEach(announce));
-  addEventListener("hashchange", route);
+  history.scrollRestoration = "manual"; // the page does it itself, once the list is back
+  addEventListener("hashchange", () => route());
   // A link to where the address already points changes nothing, but it should still go there.
   addEventListener("click", ({ target }) => {
     const link = target.closest("a[href^='#']");
-    if (link && link.hash === location.hash) route();
+    if (link && link.hash === location.hash) route(true);
   });
   // While the page was in the background, runs may have moved on, or the session may be over.
   document.addEventListener("visibilitychange", () => {
@@ -81,7 +115,7 @@ function tick() {
 /* ---------- Signing in ---------- */
 
 function askToSignIn({ can_set_up: first, has_password: ready }) {
-  patch($("cast"), line(team({})));
+  patch($("cast"), line(team({}).filter(({ off }) => !off), true));
   setText($("sign-in-title"), first ? "Choose a password" : "Sign in");
   setText($("sign-in-button"), first ? "Save password" : "Sign in");
   setText($("sign-in-note"), first ? "Use at least 12 characters. You will need it each time you sign in."

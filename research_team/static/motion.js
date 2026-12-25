@@ -1,0 +1,50 @@
+/** Motion that explains a change. Where the browser can't show it, or the reader wants no movement, the
+ *  change simply happens. */
+
+const GLIDE = { duration: 280, easing: "cubic-bezier(.2, .7, .3, 1)" }; // --glide and --ease in style.css
+
+const still = () => document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function name(node, called) {
+  if (called) node?.style.setProperty("view-transition-name", called);
+  else node?.style.removeProperty("view-transition-name");
+}
+
+/** Change the whole page: the old one fades into the new.
+ *
+ *  `from` is something on the old page, and `to()` finds what it turns into on the new one, such as a
+ *  question in the list and the title of its report. `change` may be async. Until it is done the page
+ *  stands still, so it must not take long. `slowly` is for a moment that may be noticed. */
+export async function cross(change, { from = null, to = () => null, slowly = false } = {}) {
+  if (!document.startViewTransition || still()) return change();
+  let same;
+  const root = document.documentElement;
+  root.classList.toggle("slowly", slowly);
+  name(from, "same");
+  const { ready, finished } = document.startViewTransition(async () => {
+    name(from);
+    await change();
+    name(same = to(), "same");
+  });
+  ready.catch(() => {}); // skipped, because the next one has begun. The change is made all the same.
+  await finished;
+  name(same);
+  root.classList.remove("slowly");
+}
+
+/** Change the children of a list. Those that are somewhere else afterwards glide there, new ones fade in. */
+export function glide(list, change) {
+  if (still()) return change();
+  const place = (child) => child.getBoundingClientRect();
+  const id = (child) => child.dataset.key ?? child;
+  const before = new Map([...list.children].map((child) => [id(child), place(child)]));
+  change();
+  const children = [...list.children];
+  for (const child of children) for (const move of child.getAnimations()) if (move.id === "glide") move.cancel();
+  children.map((child) => [child, before.get(id(child)), place(child)]).forEach(([child, from, to]) => {
+    if (to.bottom < 0 || to.top > innerHeight) return; // nobody would see it
+    const x = from && from.left - to.left, y = from && from.top - to.top;
+    if (from && !x && !y) return;
+    child.animate(from ? { transform: [`translate(${x}px, ${y}px)`, "none"] } : { opacity: [0, 1] }, GLIDE).id = "glide";
+  });
+}

@@ -1,8 +1,8 @@
 /** The buttons beside a run's title.
  *
  *  To add something to do with a finished report, add an entry to `REPORT`: a `label`, the name of an
- *  `icon`, and either `run(run)`, which may be async and may return a new label to confirm, or
- *  `href(run)` for a link. With `when(run)`, it is only there if that is true. */
+ *  `icon`, and either `run(run)`, which may be async and may return a word to confirm, or `href(run)` for a
+ *  link, with a `word` if the page stays. With `when(run)`, it is only there if that is true. */
 
 import { post, remove } from "../api.js";
 import { act, confirmed, el, patch } from "../dom.js";
@@ -16,7 +16,7 @@ const reportFile = (run) => `/api/runs/${run.id}/report.md`;
 const REPORT = [
   // Browsers only let secure pages use the clipboard.
   navigator.clipboard && { label: "Copy report", icon: "copy", run: copy },
-  { label: "Download", icon: "save", href: reportFile },
+  { label: "Download", icon: "save", href: reportFile, word: "On its way" },
   { label: "Print", icon: "print", run: () => window.print() },
   { label: "New version", icon: "version", when: reusable, href: (run) => `#${run.id}/version-form` },
 ].filter(Boolean);
@@ -64,19 +64,30 @@ async function deleteRun(run) {
   drop(run.id); // its page closes itself
 }
 
+/** Say on the button itself that it worked, for a moment. It keeps its width, so nothing beside it moves. */
+function confirm(button, word, before) {
+  button.style.setProperty("min-width", `${button.offsetWidth}px`);
+  button.classList.add("did");
+  patch(button, icon("tick"), word);
+  setTimeout(() => {
+    button.style.removeProperty("min-width");
+    button.classList.remove("did");
+    patch(button, before);
+  }, 2500);
+}
+
 export function actions(run, error) {
   const button = (label, name, task, props = {}) => el("button", { type: "button", "data-key": label, ...props,
     onclick: ({ currentTarget }) => act(currentTarget, error, async () => {
-      const news = await task(run);
-      if (!news) return;
-      patch(currentTarget, icon("tick"), news);
-      setTimeout(() => patch(currentTarget, icon(name), label), 2500);
+      const word = await task(run);
+      if (word) confirm(currentTarget, word, [icon(name), label]);
     }) }, icon(name), label);
+  const link = ({ label, icon: name, href, word }) => el("a", { class: "button quiet", href: href(run), "data-key": label,
+    onclick: word && (({ currentTarget }) => confirm(currentTarget, word, [icon(name), label])) }, icon(name), label);
   return [
     run.status === "running" && button("Stop", "stop", () => post(`runs/${run.id}/stop`)),
     run.report !== null && REPORT.filter(({ when }) => !when || when(run)).map((action) => (action.href
-      ? el("a", { class: "button quiet", href: action.href(run), "data-key": action.label }, icon(action.icon), action.label)
-      : button(action.label, action.icon, action.run, { class: action.run === copy ? null : "quiet" }))),
+      ? link(action) : button(action.label, action.icon, action.run, { class: action.run === copy ? null : "quiet" }))),
     button("Delete", "bin", deleteRun, { class: "quiet delete" }),
   ];
 }

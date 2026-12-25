@@ -69,7 +69,7 @@
         <div class="foot">
           <fieldset id="options">
             <legend class="sr">Options</legend>
-            <label class="check"><input id="auto" type="checkbox"> Start without asking me to approve the plan</label>
+            <label class="check" data-kin="stop-you"><input id="auto" type="checkbox"> Start without asking me to approve the plan</label>
           </fieldset>
           <button class="primary" id="start">Plan the research</button>
         </div>
@@ -98,6 +98,7 @@
   <section id="research" aria-labelledby="research-title" tabindex="-1">
     <div class="head">
       <h2 id="research-title">Your research</h2>
+      <div id="filters" role="radiogroup" aria-label="Show" hidden></div>
       <label id="find-box" hidden data-icon="round"><span class="sr">Find</span>
         <input id="find" type="search" autocomplete="off" placeholder="Find a question"></label>
     </div>

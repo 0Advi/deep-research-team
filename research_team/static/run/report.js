@@ -19,26 +19,27 @@ export function prose(run, view, scope, text, { doubts = [], from = 0, className
     const cite = (n, statement) => {
       cited.add(n);
       const open = view.note?.scope === scope && view.note.row === key && view.note.n === n;
-      return el("button", { type: "button", class: "cite", "aria-label": `Source ${n}, show the quotes`,
+      return el("button", { type: "button", class: "cite", "data-kin": `source-${n}`, "aria-label": `Source ${n}, show the quotes`,
         "aria-expanded": String(open), "aria-controls": open && "note",
         onclick: () => view.toggleNote({ scope, row: key, n, statement }) }, n);
     };
     const cell = Array.isArray(content) ? table(content, cite)
       : write(el(tag, { dir: "auto", ...props }), content, cite, ids);
     const marks = [...cell.querySelectorAll(".doubt")];
-    const objections = doubts.filter((_, i) => marks.some((mark) => mark.id === `${scope}-doubt-${i}`));
+    const objections = doubts.map((doubt, i) => ({ ...doubt, kin: `${scope}-doubt-${i}` }))
+      .filter(({ kin }) => marks.some((mark) => mark.id === kin));
     const open = view.note?.scope === scope && view.note.row === key;
     return el("div", { class: `row ${className}`, "data-key": key },
       cell,
       open && note(run, view.note, () => view.toggleNote(null)),
       el("div", { class: "side" },
         objections.length > 0 && el("div", { class: "reasons" },
-          objections.map(({ reason }) => el("p", { class: "objection" }, reason))),
+          objections.map(({ reason, kin }) => el("p", { class: "objection", "data-kin": kin }, reason))),
         // The same as the citations in the text, for the eye and the mouse. Keyboards and screen
         // readers already have those, so these stay out of their way.
         el("ul", { class: "refs", "aria-hidden": "true" }, [...cited].sort((a, b) => a - b).map((n) => {
           const source = run.sources.find((s) => s.n === n);
-          return source && el("li", {}, el("button", { type: "button", tabindex: "-1",
+          return source && el("li", {}, el("button", { type: "button", tabindex: "-1", "data-kin": `source-${n}`,
             onclick: () => view.toggleNote({ scope, row: key, n, statement: content.toString() }) },
           el("b", { class: "num" }, n), el("span", {}, origin(source))));
         }))));
@@ -127,12 +128,12 @@ function state(run) {
 /** The statements to double-check, each with a way to its place in `rows`. With `onlyLost`, just those
  *  that could not be marked in the text. */
 export function doubtList(run, scope, doubts, rows, onlyLost = false) {
-  const list = doubts.map((doubt, i) => ({ ...doubt, place: rows.querySelector(`#${scope}-doubt-${i}`) }))
+  const list = doubts.map((doubt, i) => ({ ...doubt, kin: `${scope}-doubt-${i}`, place: rows.querySelector(`#${scope}-doubt-${i}`) }))
     .filter(({ place }) => !onlyLost || !place);
   return list.length > 0 && el("details",
     { class: "doubts", open: matchMedia("(min-width: 48em)").matches, "data-key": `${scope}-doubts` },
     el("summary", {}, `Double-check ${plural(list.length, "statement")}`),
-    el("ul", {}, list.map(({ statement, reason, place }) => el("li", {},
+    el("ul", {}, list.map(({ statement, reason, place, kin }) => el("li", { "data-kin": kin },
       el("p", { class: "statement", dir: "auto" }, statement),
       el("p", {}, el("span", { class: "objection" }, reason), " ",
         place && el("a", { href: `#${run.id}/${place.id}` }, "Show it in the text"))))));

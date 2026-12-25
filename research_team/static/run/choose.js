@@ -35,6 +35,7 @@ function build(run, view, key) {
   const { sources, rejected, pinned } = run.asked;
   const error = el("p", { class: "error", role: "alert" });
   const sum = el("p", { role: "status" });
+  const tally = el("p", { class: "strokes tally", "aria-hidden": "true" });
   const more = el("textarea", { id: "more", rows: 2, maxlength: 8000, dir: "auto" });
   const go = el("button", { class: "primary" });
 
@@ -63,6 +64,7 @@ function build(run, view, key) {
     if (!list.length) throw new Error("Write down what to look for, one question on each line.");
     return list;
   };
+  tally.append(...groups.map(({ entries }) => el("span", {}, entries.map((entry) => entry.stroke))));
   more.oninput = show;
   show();
 
@@ -85,7 +87,7 @@ function build(run, view, key) {
     el("label", { for: "more" }, "Is something missing? Write one question on each line"),
     more,
     el("p", { class: "quiet-text" }, "The team looks into them first, and then you choose again.")),
-  el("div", { class: "decide" }, el("div", {}, sum, go, error)));
+  el("div", { class: "decide" }, el("div", {}, sum, sources.length > 0 && tally, go, error)));
 }
 
 /** A source with its quotes. */
@@ -96,10 +98,11 @@ function group(source, entries, changed) {
     changed();
   } });
   const node = el("li", {},
-    el("div", { class: "source-row" }, heading(source), all),
+    el("div", { class: "source-row", "data-kin": source.n && `source-${source.n}` }, heading(source), all),
     el("ul", {}, entries.map((entry) => entry.node)));
   const label = () => {
     const used = entries.some((entry) => entry.used());
+    node.classList.toggle("unused", !used);
     if (all) patch(all, icon(used ? "cross" : "add"), used ? "Leave out this source" : "Use this source");
   };
   entries.forEach((entry) => entry.watch(label));
@@ -114,9 +117,11 @@ function entry(items, rejected, pinned, changed) {
   const { id, claim, quote, preview } = first;
   const why = rejected[id], insisted = pinned.includes(id);
   let watcher = () => {};
+  const kin = `quote-${id}`;
+  const stroke = el("i", { "data-kin": kin }); // stands for this quote in the tally beside the button
   const use = el("input", { type: "checkbox", checked: !why });
   const pin = el("button", { type: "button", class: "pin", "aria-pressed": String(insisted) }, icon("pin"), "Insist on this quote");
-  const node = el("li", {},
+  const node = el("li", { "data-kin": kin },
     el("label", { class: "check" }, use, el("span", { dir: "auto" }, el("mark", {}, quote))),
     claim !== quote && el("p", { class: "claim", dir: "auto" }, claim),
     why === LEFT_OUT ? el("p", { class: "yours" }, why)
@@ -127,7 +132,10 @@ function entry(items, rejected, pinned, changed) {
   const set = (used, insist = used && insists()) => {
     use.checked = used;
     pin.ariaPressed = String(insist);
-    node.classList.toggle("out", !used);
+    for (const { classList } of [node, stroke]) {
+      classList.toggle("out", !used);
+      classList.toggle("insisted", insist);
+    }
     watcher();
   };
   use.onchange = () => { set(use.checked); changed(); };
@@ -135,7 +143,7 @@ function entry(items, rejected, pinned, changed) {
   set(!why);
 
   return {
-    node, set,
+    node, stroke, set,
     used: () => use.checked,
     watch: (call) => { watcher = call; },
     /** What the server has to know, as [[finding id, choice]]: only what is different from before. */

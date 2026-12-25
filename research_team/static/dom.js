@@ -105,7 +105,8 @@ export function setText(node, text) {
   if (node.textContent !== text) node.textContent = text;
 }
 
-/** Run a button's task. Presses during the task are ignored, and an error lands in `error`.
+/** Run a button's task. Presses during the task are ignored. An error lands in `error`, and the button
+ *  shows for a moment that it was this one.
  *  The button is not `disabled`, because that would take the keyboard focus away from it. */
 export async function act(button, error, task) {
   if (button.ariaDisabled === "true") return;
@@ -115,6 +116,8 @@ export async function act(button, error, task) {
     await task();
   } catch (problem) {
     setText(error, problem.message);
+    button.classList.add("failed");
+    setTimeout(() => button.classList.remove("failed"), 4000);
   } finally {
     button.ariaDisabled = null;
   }
@@ -151,9 +154,17 @@ let quiet;
 /** A short message at the foot of the page, for things that happen away from where you look. With
  *  `inView`, everyone can already see what it is about, so only screen readers get it. */
 export function say(message, inView = false) {
+  const line = $("say");
+  const leave = () => {
+    clearTimeout(quiet);
+    line.classList.add("leaving");
+    quiet = setTimeout(() => patch(line), 200); // empty once it is out of sight
+  };
+  // Whoever points at it, or has tabbed to its link, still needs it.
+  const stay = () => { quiet = setTimeout(() => (line.matches(":hover, :focus-within") ? stay() : leave()), 8000); };
   clearTimeout(quiet);
-  $("say").classList.toggle("unseen", inView);
-  patch($("say"), message);
-  quiet = setTimeout(() => patch($("say")), 8000);
-  $("say").onclick = () => patch($("say"));
+  line.className = inView ? "room unseen" : "room";
+  patch(line, message);
+  line.onclick = leave;
+  stay();
 }

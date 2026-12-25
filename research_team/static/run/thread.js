@@ -46,7 +46,8 @@ function row(run, item, ...art) {
     item.strokes,
     item.since && el("time", { "data-since": item.since }, duration((Date.now() - item.since) / 1000, true)),
   ];
-  return el("li", { class: `stage by-${item.kind} ${item.state ?? ""}`, "data-key": item.id, vars: beside(item.count ?? 1) },
+  return el("li", { class: `stage by-${item.kind} ${item.state ?? ""}`, "data-key": item.id, "data-kin": `${run ? "part" : "stop"}-${item.id}`,
+    vars: beside(item.count ?? 1) },
     art, run && to && item.state !== "todo" ? el("a", { href: `#${run.id}/${to}` }, text) : el("div", {}, text));
 }
 
@@ -83,7 +84,8 @@ function roundRow(run, stage, over) {
   const { lanes } = stage, count = lanes.length, inked = over || !run;
   const art = drawing(lanes.map((_, i) => [
     line(x(i, count), 0, "100%", "round", inked),
-    svg("circle", { cx: x(i, count), cy: Y, r: Math.min(5.5, spacing(count) / 2 - 1), class: ink("round", inked) })]));
+    svg("circle", { cx: x(i, count), cy: Y, r: Math.min(5.5, spacing(count) / 2 - 1), class: ink("round", inked),
+      "data-kin": `lane-${i + 1}` })])); // the question for this researcher answers to it (questions.js)
   return row(run, { ...stage, count, ...(over && { to: `q${lanes[0].id}`, ...brought(run, lanes) }) }, art);
 }
 
@@ -105,15 +107,30 @@ export function thread(run, list = stages(run)) {
   });
 }
 
-/** The same line lying down, for the first page. */
-export const route = (list) => list.map((stage, i) => el("li", { class: `stage by-${stage.kind}`, "data-key": stage.id },
-  stage.lanes
-    ? [svg("svg", { class: "way", viewBox: "0 0 100 72", preserveAspectRatio: "none", "aria-hidden": "true" },
-      [6, 26, 46, 66].map((y) => svg("path", { class: "ink", d: `M0 36C12 36 10 ${y} 22 ${y}H76C90 ${y} 88 36 100 36` }))),
-    stage.lanes.map((_, n) => sign("round", "done", n + 1))]
-    : [drawing(i < list.length - 1 && svg("line", { x1: 16, x2: "100%", y1: 36, y2: 36, class: "ink" })), sign(stage.kind)],
-  el("span", { class: "who" }, stage.name),
-  el("span", { class: "what" }, stage.note)));
+/** The same line lying down, for the first page. Whoever is left out keeps a small stop on it, so that the
+ *  line only makes room when they join. Each stop tells what it is for, unless the line is only a picture. */
+export function route(list, picture = false) {
+  let last; // whose ink the line has where it passes a stop
+  return list.map(({ id, kind, name, note, off, lanes }, i) => {
+    if (!off) last = kind;
+    const stop = [
+      lanes ? lanes.map((_, n) => sign("round", "done", n + 1)) : sign(kind, off ? "todo" : "done"),
+      el("span", { class: "who" }, name)];
+    return el("li", { class: `stage by-${kind}${off ? " off" : ""}`, "data-key": id, "data-kin": `stop-${id}` },
+      lanes
+        ? svg("svg", { class: "way", viewBox: "0 0 100 72", preserveAspectRatio: "none", "aria-hidden": "true" },
+          [6, 26, 46, 66].map((y) => svg("path", { class: "ink", d: `M0 36C12 36 10 ${y} 22 ${y}H76C90 ${y} 88 36 100 36` })))
+        : drawing(i < list.length - 1 && svg("line", { x1: 16, x2: "100%", y1: 36, y2: 36, class: `ink by-${last}` })),
+      picture ? stop : [
+        el("button", { type: "button", class: "bare stop", "aria-describedby": `does-${id}` }, stop),
+        el("span", { class: "what", id: `does-${id}`, role: "tooltip" }, note, off && ". Takes part if you choose so above")]);
+  });
+}
+
+/** How far a run is, one piece for each of the team and for each researcher. */
+export const pieces = (list) => list.flatMap(({ id, kind, state, lanes }) =>
+  (lanes?.[0] ? lanes.map((lane) => [lane.state, `${id}-${lane.id}`]) : [[state, id]]).map(([how, key]) =>
+    el("i", { class: `by-${kind} ${how}`, "data-key": key })));
 
 /** The parts of a finished report, as [{ id, text, deep }]. */
 export const parts = (run) => [...headings(run),
@@ -126,6 +143,7 @@ export const parts = (run) => [...headings(run),
 /** Links to them. */
 export function contents(run, here) {
   if (run.report === null) return null;
-  return parts(run).map(({ id, text, deep }) => el("li", { "data-key": id, class: deep && "deep" },
+  const list = parts(run), at = list.findIndex(({ id }) => id === here);
+  return list.map(({ id, text, deep }, i) => el("li", { "data-key": id, class: `${deep ? "deep" : ""}${i < at ? " read" : ""}` },
     el("a", { href: `#${run.id}/${id}`, "aria-current": id === here && "location" }, el("span", { dir: "auto" }, text))));
 }

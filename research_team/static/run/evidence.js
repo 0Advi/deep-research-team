@@ -63,7 +63,7 @@ function provenance(run, url, text) {
     const found = lane.findings?.find((f) => f.url === url && f.quote === text);
     if (found) {
       return el("p", { class: "found" }, sign("round", "done", id),
-        el("span", {}, "Found by ", el("a", { href: `#${run.id}/q${id}` }, `researcher ${id}`),
+        el("span", {}, "Found by ", el("a", { href: `#${run.id}/q${id}`, "data-kin": `part-q${id}` }, `researcher ${id}`),
           found.preview && ", in a search preview. The page was not read in full"));
     }
   }
@@ -83,7 +83,7 @@ export function note(run, { n, statement }, close) {
 
 /** The numbered list at the end of a report, with every quote used. */
 export const sourceList = (sources) => el("ol", { class: "sources" }, sources.map((source) =>
-  el("li", { "data-key": `source-${source.n}` },
+  el("li", { "data-key": `source-${source.n}`, "data-kin": `source-${source.n}` },
     heading(source),
     el("details", {},
       el("summary", {}, source.evidence.length === 1 ? "1 quote used" : `${source.evidence.length} quotes used`),

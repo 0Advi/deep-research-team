@@ -4,6 +4,9 @@ import { post } from "../api.js";
 import { $, act, el, patch, say, setText } from "../dom.js";
 import { duration, number, plural, when } from "../format.js";
 import { icon, sign } from "../icons.js";
+import { markKin } from "../kin.js";
+import { remember } from "../live.js";
+import { cross } from "../motion.js";
 import { onScreen } from "../notify.js";
 import * as runs from "../runs.js";
 import { actions } from "./actions.js";
@@ -13,7 +16,7 @@ import { plan } from "./plan.js";
 import { report } from "./report.js";
 import { headline, stages } from "./stages.js";
 import { blank, reducers, waitsFor, worked } from "./state.js";
-import { contents, parts, thread } from "./thread.js";
+import { contents, parts, pieces, thread } from "./thread.js";
 import { reusable, version } from "./version.js";
 import { work } from "./work.js";
 
@@ -27,6 +30,7 @@ const PANELS = { notice, plan, choose, report, follow, version, work };
 
 const RESTING = new Set(["done", "failed", "stopped"]);
 const QUIET = 400; // ms without a message, after which the past has been told and news begins
+const PATIENCE = 150; // ms that opening a run waits for its log, so that the page can turn straight to it
 
 // Run id -> what this tab knows about it. Coming back to a run fills the same object again, because its
 // forms, and an answer that is still on its way, hold on to it.
@@ -35,11 +39,19 @@ let run = null; // what the events say so far
 let source, live, settling, retry; // the stream
 let hold = 0; // draw nothing until this many events are back, after connecting again
 let target = ""; // the part of the page to go to once it is there
+let opening = () => {}; // to call once there is something to see
+let shown = ""; // the status that is on the page
+let told = false; // the past is on the page, so whatever comes in now is news
 
 /* ---------- The stream ---------- */
 
-export function openRun(listed, part = "") {
-  if (run?.id === listed.id) return goTo(part);
+/** Whether the page shows this run already. */
+export const isOpen = (id) => run?.id === id;
+
+/** Show a run, or another part of the one on the page. The promise is kept once there is something to see,
+ *  or after a short while. */
+export async function openRun(listed, part = "") {
+  if (isOpen(listed.id)) return goTo(part);
   closeRun();
   run = fresh(listed);
   target = part;
@@ -49,6 +61,7 @@ export function openRun(listed, part = "") {
   flush();
   scrollTo(0, 0);
   if (!part) focusTitle();
+  await new Promise((resolve) => { opening = resolve; setTimeout(resolve, PATIENCE); });
 }
 
 /** An empty run, ready to be filled from its log. Only a question that is being answered stays. */
@@ -61,8 +74,11 @@ function fresh(listed) {
 export function closeRun() {
   if (!run) return;
   disconnect();
+  remember(run);
   run = null;
   hold = 0;
+  shown = "";
+  told = false;
   view.note = null;
   view.here = "";
   toggleRail(false);
@@ -119,7 +135,7 @@ function connect(listed) {
       mine.cut = mine.status === "stopped";
     }
     caughtUp();
-    draw();
+    view.draw(); // at once: that was all
   });
   source.onerror = () => {
     mine.offline = true;
@@ -208,10 +224,20 @@ function flush() {
   timer = null;
   if (!run || run.events < hold) return;
   hold = 0;
+  // The moment that everyone waited for may be noticed: the page crosses over to the report.
+  const ready = live && run.status === "done" && shown === "running";
+  shown = run.status;
+  if (ready) cross(paint, { slowly: true });
+  else paint();
+}
+
+function paint() {
+  if (!run) return;
   const focused = document.activeElement;
   const names = everything ? Object.keys(PANELS) : ["report"];
   if (everything) header();
   everything = false;
+  $("run").classList.toggle("news", told); // for the styles: news is seen to arrive, the past is simply there
   rail();
   steadily(() => {
     for (const name of names) {
@@ -224,12 +250,17 @@ function flush() {
       $(name).hidden = !nodes;
       patch($(name), nodes ?? []);
     }
+    const { classList } = $("run");
+    classList.toggle("loading", !run.events);
     // While the team works and there is nothing to read yet, its work is the page.
-    $("run").classList.toggle("at-work", run.status === "running" && $("report").hidden);
+    classList.toggle("at-work", run.status === "running" && $("report").hidden);
   });
+  told = live;
   follows();
+  markKin();
   // What had the focus may be gone, such as the button that started the next step.
   if (!focused.isConnected) focusTitle();
+  if (run.events) opening();
 }
 
 const focusTitle = () => $("title").focus({ preventScroll: true });
@@ -275,7 +306,7 @@ function rail() {
   const list = stages(run);
   const now = list.find(({ state }) => state !== "done");
   patch($("who-now"), run.offline ? sign("rest", "failed") : now ? sign(now.kind, now.state) : sign("tick"));
-  patch($("progress"), list.map(({ id, kind, state }) => el("i", { class: `by-${kind} ${state}`, "data-key": id })));
+  patch($("progress"), pieces(list));
   setText($("status"), run.offline ? "Connection lost. Trying again"
     : headline(run).replace(/\d+ of \d+ done/, (count) => count.replaceAll(" ", "\u00a0"))); // stays on one line
   $("status").dataset.state = run.offline ? "offline" : run.status;
@@ -323,6 +354,10 @@ function goTo(part) {
   for (let box = place.closest("details"); box; box = box.parentElement.closest("details")) box.open = true;
   place.scrollIntoView();
   place.focus({ preventScroll: true });
+  // A light on it, so that nobody has to look for the place after the jump.
+  place.classList.remove("landed");
+  void place.offsetWidth; // so that it shines again after a second jump
+  place.classList.add("landed");
 }
 
 function toggleRail(open) {
@@ -341,6 +376,8 @@ function follows() {
 }
 
 export function startRunPage() {
+  // Where a paper will be, in case the log takes a while.
+  $("sheet").append(el("div", { id: "blank", class: "panel", "aria-hidden": "true" }, Array.from({ length: 7 }, () => el("i"))));
   for (const name of Object.keys(PANELS)) {
     $("sheet").append(el("section", { id: name, class: "panel", tabindex: "-1", hidden: true }));
   }

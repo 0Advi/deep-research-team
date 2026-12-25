@@ -13,6 +13,9 @@
    Each of the team also has an ink of its own, which follows it wherever it appears. The shape of a
    sign tells how somebody is doing, so nothing is told by colour alone.
 
+   Whatever can be pressed answers the hand: it comes closer, gives way, and says when it is busy, done or
+   failed. Things that belong together answer together (kin.js). What moves, moves to explain something.
+
    Superclarendon is for what was asked and for headings (its kind was cut to pick out the entries of a
    dictionary), Charter for what is written and quoted, and Seravek for the interface. */
 
@@ -61,7 +64,14 @@
   --veil: color-mix(in srgb, var(--ink) 9%, transparent); /* in the room: under the pointer */
   --here: color-mix(in srgb, var(--ink) 13%, transparent); /* in the room: where you are */
   --shade: light-dark(color-mix(in srgb, var(--deep) 18%, transparent), color-mix(in srgb, #000 50%, transparent));
+  --near: 0 .35rem 1rem var(--shade); /* the shadow of a thing under the hand */
   --float: 0 1rem 2.75rem var(--shade), 0 2px 6px var(--shade); /* the shadow of what floats */
+
+  /* Motion leaves at once and arrives softly. motion.js repeats the last two. */
+  --quick: .12s; /* an answer under the hand */
+  --calm: .2s; /* something opens, or is different now */
+  --glide: .28s; /* something goes to another place */
+  --ease: cubic-bezier(.2, .7, .3, 1);
 
   --title: Superclarendon, "Bookman Old Style", "URW Bookman", Rockwell, Georgia, serif;
   --text: Charter, "Bitstream Charter", "Sitka Text", Cambria, Georgia, serif;
@@ -115,6 +125,8 @@ mark {
 .quiet-text { color: var(--soft); font-size: 1rem; }
 .error { color: var(--red); font-weight: 500; }
 .error:empty { display: none; }
+.error { transition: opacity var(--calm), translate var(--calm) var(--ease); }
+@starting-style { .error:not(:empty) { opacity: 0; translate: 0 -.25rem; } }
 
 /* ---------- Icons and signs ---------- */
 
@@ -173,42 +185,65 @@ mark {
 
 /* ---------- Things to press ---------- */
 
-/* The lower edge is thick, like that of a key, and gives way when it is pressed. */
+/* Like a key: it has a lower edge and gives way. The shadow says that the hand is near. */
 button, .button {
+  --rim: var(--edge);
   display: inline-flex; align-items: center; justify-content: center; gap: .5em; font: 500 1.0625rem/1.25 var(--ui); color: var(--ink);
-  background: var(--raised); text-decoration: none; border: 1px solid var(--edge); border-bottom-width: 3px; border-radius: 9px;
-  padding: .5rem .85rem .4375rem; cursor: pointer; transition: background-color .15s, border-color .15s;
+  background: var(--raised); text-decoration: none; border: 1px solid var(--rim); border-radius: 9px; padding: .5rem .85rem; cursor: pointer;
+  box-shadow: 0 2px 0 var(--rim), 0 0 0 var(--shade);
+  transition: translate var(--quick) var(--ease), box-shadow var(--quick) var(--ease), background-color var(--quick), border-color var(--quick), color var(--quick);
 }
-:is(button, .button) .icon { color: var(--action); }
-:is(button, .button):hover { background: var(--tint); border-color: var(--action); color: var(--ink); }
-:is(button, .button):active { border-bottom-width: 1px; margin-top: 2px; }
-button.primary { background: var(--action); border-color: var(--action-deep); color: var(--on-ink); padding: .6875rem 1.15rem .625rem; }
-button.primary:hover { background: var(--action-deep); color: var(--on-ink); }
-button.primary .icon { color: inherit; }
-button.danger { background: var(--red); border-color: color-mix(in srgb, var(--red), var(--deep) 30%); color: var(--on-ink); }
-button.danger:hover { background: color-mix(in srgb, var(--red), var(--deep) 15%); color: var(--on-ink); }
-.quiet:is(button, .button, :active) { border: 0; margin: 0; background: none; color: var(--action); padding: .375rem .625rem; text-align: start; border-radius: 7px; }
+:is(button, .button) > .icon { color: var(--action); transition: color var(--quick); }
+:is(button, .button):hover { --rim: var(--action); background: var(--tint); color: var(--ink); box-shadow: 0 2px 0 var(--rim), var(--near); }
+:is(button, .button):active { translate: 0 2px; box-shadow: 0 0 0 var(--rim), 0 0 0 var(--shade); transition-duration: 40ms; }
+button:is(.primary, .danger) { --face: var(--action); --rim: color-mix(in srgb, var(--face), var(--deep) 40%); background: var(--face); color: var(--on-ink); }
+button.primary { padding: .6875rem 1.15rem; }
+button.danger { --face: var(--red); }
+button:is(.primary, .danger):hover { background: color-mix(in srgb, var(--face), var(--deep) 14%); color: var(--on-ink); }
+button:is(.primary, .danger) > .icon { color: inherit; }
+/* Without the look of a key. The first ones still answer, the others look after themselves. */
+:is(.quiet, .bare):is(button, .button, :hover, :active) { border: 0; margin: 0; background: none; box-shadow: none; }
+.quiet:is(button, .button) { color: var(--action); padding: .375rem .625rem; text-align: start; border-radius: 7px; }
 .quiet:is(button, .button):hover { background: var(--tint); color: var(--action-deep); }
+.quiet:is(button, .button):active { translate: 0 1px; }
+.bare:active { translate: none; }
 :is(.add-files, #examples button, #rail-toggle):not(:hover) { background: var(--veil); } /* these lie in the room */
 /* While its task runs, the icon of a button turns. */
 button[aria-disabled="true"] { cursor: progress; }
-button[aria-disabled="true"] .icon { border: 2px solid; border-inline-color: transparent; border-radius: 50%; animation: turn 1s linear infinite; }
-button[aria-disabled="true"] .icon path { visibility: hidden; }
+button[aria-disabled="true"] > .icon { border: 2px solid; border-inline-color: transparent; border-radius: 50%; animation: turn 1s linear infinite; }
+button[aria-disabled="true"] > .icon path { visibility: hidden; }
+/* It worked, or it did not. The reason stands beside it. */
+button.failed, button.failed:hover { --rim: var(--red); --face: var(--red); }
+button.failed:not(.primary, .danger) > .icon { color: var(--red); }
+.did:is(button, .button) { --rim: var(--check); }
+.did:is(button, .button), .did:is(button, .button) > .icon { color: var(--check); }
+.did .icon path { stroke-dasharray: 1; animation: write .3s var(--ease); }
+@keyframes write { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 
-summary { display: flex; align-items: baseline; gap: .65rem; width: fit-content; max-width: 100%; padding-block: .25rem; cursor: pointer; font-weight: 500; border-radius: 4px; list-style: none; }
+summary { display: flex; align-items: baseline; gap: .65rem; width: fit-content; max-width: 100%; padding-block: .25rem; cursor: pointer; font-weight: 500; border-radius: 4px; list-style: none; transition: color var(--quick); }
 summary::-webkit-details-marker { display: none; }
 summary::before {
   content: ""; flex: none; width: .62em; height: .62em; border: solid var(--action); border-width: 0 2px 2px 0; border-radius: 1px;
-  translate: 0 -.1em; rotate: -45deg; transition: rotate .15s;
+  translate: 0 -.1em; rotate: -45deg; transition: rotate var(--calm) var(--ease), translate var(--calm) var(--ease);
 }
 details[open] > summary::before { translate: 0 -.25em; rotate: 45deg; }
 summary:hover { color: var(--action); }
+summary:hover::before { translate: .15em -.1em; }
+details[open] > summary:hover::before { translate: 0 -.1em; }
+/* It opens softly. Safari can't move to a height that follows from the content yet, so there it only fades in.
+   The cut lets out what hangs at the side of a log, and the frame of what has the focus. */
+:root { interpolate-size: allow-keywords; }
+details::details-content {
+  block-size: 0; opacity: 0; clip-path: inset(-.5rem -3.25rem);
+  transition: block-size var(--calm) var(--ease), opacity var(--calm), content-visibility var(--calm) allow-discrete;
+}
+details[open]::details-content { block-size: auto; opacity: 1; }
 
 /* ---------- Things to fill in ---------- */
 
 input:not([type]), input[type="password"], input[type="text"], input[type="search"], textarea {
   width: 100%; font: inherit; color: inherit; background: var(--inset);
-  border: 1px solid var(--edge); border-radius: 9px; padding: .55rem .75rem; caret-color: var(--action);
+  border: 1px solid var(--edge); border-radius: 9px; padding: .55rem .75rem; caret-color: var(--action); transition: border-color var(--quick);
 }
 :is(input, textarea):hover { border-color: var(--action); }
 /* As high as its text, but never wider than its place, however long a word is. */
@@ -216,16 +251,18 @@ textarea { display: block; resize: vertical; field-sizing: content; contain: inl
 ::placeholder { color: var(--pencil); opacity: 1; }
 input[type="checkbox"], input[type="radio"] {
   appearance: none; flex: none; display: grid; place-content: center; width: 1.25rem; height: 1.25rem; margin: .1rem 0 0;
-  border: 1.5px solid var(--edge); border-radius: 5px; background: var(--inset); cursor: pointer;
+  border: 1.5px solid var(--edge); border-radius: 5px; background: var(--inset); cursor: pointer; transition: background-color var(--quick), border-color var(--quick);
 }
+:is([type="checkbox"], [type="radio"]):enabled:active { scale: .9; }
 input[type="radio"] { border-radius: 50%; }
-:is([type="checkbox"], [type="radio"])::before { content: ""; width: .75rem; height: .75rem; background: var(--on-ink); scale: 0; transition: scale .12s; }
+:is([type="checkbox"], [type="radio"])::before { content: ""; width: .75rem; height: .75rem; background: var(--on-ink); scale: 0; transition: scale var(--quick) var(--ease); }
 [type="checkbox"]::before { clip-path: polygon(12% 48%, 0 62%, 40% 96%, 100% 20%, 86% 7%, 38% 70%); }
 [type="radio"]::before { width: .5rem; height: .5rem; border-radius: 50%; }
 :is([type="checkbox"], [type="radio"]):checked { background: var(--action); border-color: var(--action); }
 :is([type="checkbox"], [type="radio"]):checked::before { scale: 1; }
 :is([type="checkbox"], [type="radio"]):disabled { opacity: .5; cursor: not-allowed; }
 .check { display: flex; gap: .65rem; align-items: start; line-height: 1.4; padding-block: .25rem; cursor: pointer; }
+.check:hover input:enabled { border-color: var(--action); }
 .actions { display: flex; flex-wrap: wrap; gap: .75rem; }
 .join { display: flex; gap: .6rem; }
 .join button { flex: none; }
@@ -236,10 +273,10 @@ input[type="radio"] { border-radius: 50%; }
 #bar nav { display: flex; align-items: center; gap: clamp(.25rem, 1vw, .75rem); }
 #bar nav > * {
   display: flex; align-items: center; gap: .45em; margin: 0; padding: .4rem .7rem; border: 0; border-radius: 8px; background: none;
-  color: var(--ink); font: 500 1.0625rem/1.4 var(--ui); text-decoration: none; white-space: nowrap;
+  color: var(--ink); font: 500 1.0625rem/1.4 var(--ui); text-decoration: none; white-space: nowrap; box-shadow: none; transition: background-color var(--quick);
 }
 #bar nav > :hover { background: var(--veil); }
-#bar nav > [aria-current] { background: var(--here); }
+#bar nav > :is([aria-current], :active) { background: var(--here); translate: none; }
 #waiting { display: flex; gap: .25em; background: var(--action); color: var(--on-ink); border-radius: 1rem; padding: .1rem .6rem; font-size: .9375rem; }
 
 /* The lines of the team come together in marked words. */
@@ -289,7 +326,10 @@ input[type="radio"] { border-radius: 50%; }
 #left { padding: 0 1.5rem .5rem; }
 #left:empty, #examples:empty { display: none; }
 .foot { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 1rem 2rem; padding: .9rem 1.5rem 1.35rem; border-top: 1px solid var(--line); }
-#options { display: grid; gap: .1rem; }
+#options { display: grid; margin-inline: -.6rem; }
+/* Each option belongs to a stop on the line below, and both answer when you point at one of them. */
+#options .check { padding: .3rem .6rem; border-radius: 8px; transition: background-color var(--quick); }
+#options .check:is(:hover, .kin) { background: var(--tint); }
 #examples { display: grid; gap: .6rem; }
 #examples ul { display: flex; flex-wrap: wrap; gap: .6rem; }
 #examples button { text-align: start; }
@@ -313,32 +353,103 @@ input[type="radio"] { border-radius: 50%; }
 #research { flex: 1; padding: 2.25rem var(--side) 4.5rem; background: var(--page); }
 #research .head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .75rem 1.5rem; margin-bottom: 1rem; }
 #research h2 { font-size: 1.625rem; }
-#find-box { position: relative; flex: 1 1 19rem; }
+#find-box { position: relative; flex: 1 1 17rem; }
 #find-box .icon { position: absolute; inset-inline-start: .75rem; color: var(--soft); pointer-events: none; }
 #find { padding-inline-start: 2.5rem; background: var(--sheet); }
-#runs { overflow: clip; border: 1px solid var(--line); border-radius: 14px; background: var(--sheet); --ground: var(--sheet); }
-#runs:empty { display: none; }
+#filters { position: relative; isolation: isolate; flex: 1 1 auto; display: flex; flex-wrap: wrap; gap: .25rem; }
+.chip { display: flex; align-items: baseline; gap: .4em; padding: .35rem .85rem; border-radius: 2rem; color: var(--soft); font-weight: 500; white-space: nowrap; cursor: pointer; transition: color var(--calm), background-color var(--quick); }
+.chip b { font-weight: 500; font-variant-numeric: tabular-nums lining-nums; }
+.chip:hover { background: var(--tint); color: var(--ink); }
+.chip input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.chip:has(:checked) { color: var(--on-ink); background: var(--action); }
+.chip:has(:focus-visible) { outline: 3px solid var(--action); outline-offset: 2px; }
+/* One coloured shape goes from the last choice to the next. */
+@supports (anchor-name: --a) {
+  .chip:has(:checked) { background: none; anchor-name: --chosen; }
+  #filters::before {
+    content: ""; position: absolute; z-index: -1; inset: anchor(--chosen top) anchor(--chosen right) anchor(--chosen bottom) anchor(--chosen left);
+    border-radius: 2rem; background: var(--action); transition: inset var(--calm) var(--ease);
+  }
+}
+
+/* An entry is a paper with room for an answer, or a line on a sheet that holds everything older. The question
+   is the link, and it reaches over the whole entry. */
+#runs { display: grid; grid-template-columns: minmax(0, 1fr); --ground: var(--sheet); }
+:where(.entry) { --role: var(--soft); }
+.entry .sign { --size: 1.625rem; }
+.entry:not(.stopped) .sign.done { border-color: transparent; background: color-mix(in srgb, var(--role) 16%, var(--sheet)); color: var(--role); }
+.entry .sign:is(.done, .paused, .failed) .icon { stroke-width: 2.6; }
+.entry .sign:is(.paused, .failed) { border-color: transparent; background: color-mix(in srgb, var(--role) 16%, var(--sheet)); }
+.entry .sign.yours::after { animation: none; }
+.face { position: relative; height: 100%; display: grid; background: var(--sheet); transition: translate var(--calm) var(--ease), box-shadow var(--calm) var(--ease), background-color var(--quick), border-color var(--quick); }
+.face :is(.status, .facts, time) { color: var(--soft); line-height: 1.4; }
+.face .question {
+  font: 700 1.0625rem/1.4 var(--title); letter-spacing: -.005em; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.question a { color: var(--ink); text-decoration: underline 1px transparent; text-underline-offset: .2em; transition: text-decoration-color var(--quick); }
+.question a::after { content: ""; position: absolute; inset: 0; border-radius: 13px; }
+.question a:focus-visible { outline: none; }
+.question a:focus-visible::after { outline: 3px solid var(--action); outline-offset: 2px; }
+.entry:hover .question a { text-decoration-color: currentColor; }
+.face > .icon { justify-self: end; color: var(--role); stroke-width: 2; opacity: 0; translate: -.35rem; transition: opacity var(--calm), translate var(--calm) var(--ease); }
+.entry:is(:hover, :focus-within) .face > .icon { opacity: 1; translate: 0; }
+/* What goes on, or waits for you, stands out from what rests. */
+.entry.running .status { color: var(--role); font-weight: 500; }
+.entry.failed .status { color: var(--red); }
+.entry.waiting .status { color: var(--action); font-weight: 700; }
+.entry.waiting .face { background: var(--tint); }
+::highlight(found) { background-color: color-mix(in srgb, var(--action) 24%, transparent); }
+
+.leaf { margin-bottom: 1rem; }
+.leaf .face {
+  grid-template: auto auto 1fr auto / minmax(0, 1fr) auto; gap: .55rem 1rem; align-items: center; padding: 1.05rem 1.25rem 1.1rem;
+  border: 1px solid var(--line); border-radius: 14px;
+}
+.leaf.waiting .face { border-color: color-mix(in srgb, var(--action) 30%, var(--line)); }
+.leaf .status { grid-area: 1 / 1 / 2 / -1; display: flex; align-items: center; gap: .65rem; padding-inline-end: 1.75rem; }
+.leaf .question { grid-area: 2 / 1 / 3 / -1; -webkit-line-clamp: 3; font-size: 1.125rem; }
+.leaf .body { display: contents; }
+.leaf .short {
+  grid-area: 3 / 1 / 4 / -1; align-self: start; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+  color: var(--soft); font: 1.0625rem/1.55 var(--text);
+}
+.leaf.done .short { min-height: 4.65em; } /* the place for an answer that is still on its way */
+.leaf div.short { display: block; font-family: var(--ui); }
+.leaf .now { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.leaf .facts { grid-row: 4; display: flex; flex-wrap: wrap; gap: 0 1rem; }
+.leaf time { grid-area: 4 / 2; font-variant-numeric: tabular-nums; }
+.leaf .face > .icon { grid-area: 1 / 2; }
+.leaf:is(:hover, :focus-within) .face { translate: 0 -2px; border-color: color-mix(in srgb, var(--role) 55%, var(--line)); box-shadow: var(--near); }
+.leaf:active .face { translate: 0; box-shadow: 0 0 0 var(--shade); transition-duration: 40ms; }
+/* What just came in is seen to arrive. */
+.leaf :is(.short, .facts, .pieces, .now) { transition: opacity var(--calm), translate var(--calm) var(--ease); }
+@starting-style { .leaf :is(.short, .facts, .pieces, .now) { opacity: 0; translate: 0 .25rem; } }
+
+/* How far the work is: a piece for each of the team, and one for each researcher */
+.pieces, #progress { display: flex; gap: 3px; }
+:is(.pieces, #progress) i { flex: 1; height: 5px; border-radius: 3px; background: var(--role); transition: background-color var(--calm); }
+:is(.pieces, #progress) .todo { background: color-mix(in srgb, var(--soft) 24%, var(--ground)); }
+:is(.pieces, #progress) :is(.live, .yours, .paused, .failed) { background: linear-gradient(90deg, var(--role) 50%, color-mix(in srgb, var(--role) 30%, var(--ground)) 50%); }
+
+.line .face {
+  grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .1rem 1rem; padding: .75rem 1.1rem;
+  border: solid var(--line); border-width: 0 1px 1px;
+}
+.line:nth-child(1 of .line) .face { border-top-width: 1px; border-start-start-radius: 14px; border-start-end-radius: 14px; }
+.line:last-child .face { border-end-start-radius: 14px; border-end-end-radius: 14px; }
+.line .status { display: contents; }
+.line .sign { grid-area: 1 / 1 / span 3; }
+.line .question { grid-area: 1 / 2; }
+.line .status > span:last-child { grid-area: 2 / 2; }
+.line time { grid-area: 3 / 2; }
+.line .face > .icon { display: none; }
+.line .face::before { content: ""; position: absolute; inset: -1px auto 0 -1px; width: 3px; background: var(--role); scale: 1 0; transition: scale var(--calm) var(--ease); }
+.line:is(:hover, :focus-within) .face { background: var(--inset); }
+.line:is(:hover, :focus-within) .face::before { scale: 1; }
+.line:active .face { background: var(--tint); }
+
 /* Nothing here yet, or nothing found */
-#runs:empty + p:not(:empty) { padding: 2rem 1.5rem; border: 1.5px dashed var(--edge); border-radius: 14px; text-align: center; }
-#runs li + li { border-top: 1px solid var(--line); }
-#runs a { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .1rem 1rem; padding: .8rem 1.1rem; color: var(--ink); text-decoration: none; }
-#runs a:hover { background: var(--inset); }
-#runs a:hover .question { text-decoration: underline; text-underline-offset: .2em; }
-#runs a:focus-visible { outline-offset: -3px; border-radius: 12px; }
-#runs .question { font: 700 1.0625rem/1.4 var(--title); letter-spacing: -.005em; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
-#runs :is(.status, time) { color: var(--soft); line-height: 1.4; }
-#runs .sign { grid-area: 1 / 1 / span 3; }
-#runs .question { grid-area: 1 / 2; }
-#runs .status { grid-area: 2 / 2; }
-#runs a > time { grid-area: 3 / 2; }
-/* What rests is quiet, so that what goes on, or waits for you, stands out. */
-#runs :is(.done, .stopped, .failed) .sign { border-color: transparent; background: color-mix(in srgb, var(--role, var(--soft)) 16%, var(--sheet)); color: var(--role, var(--soft)); }
-#runs :is(.done, .stopped, .failed) .icon { stroke-width: 2.6; }
-#runs .running :is(.status, .status time) { color: var(--round); font-weight: 500; }
-#runs .failed .status { color: var(--red); }
-#runs .waiting { background: var(--tint); }
-#runs .waiting .status { color: var(--action); font-weight: 700; }
-#runs .waiting .sign::after { animation: none; }
+#runs-note:not(:empty) { padding: 2rem 1.5rem; border: 1.5px dashed var(--edge); border-radius: 14px; text-align: center; }
 
 .who-works { padding: 2rem var(--side) 2.5rem; }
 .who-works h2 { font-size: 1.1875rem; margin-bottom: 1.25rem; }
@@ -348,6 +459,17 @@ input[type="radio"] { border-radius: 50%; }
 #settings, dialog {
   border: 1px solid var(--line); border-radius: 16px; background: var(--raised); color: var(--ink); padding: 1.5rem;
   box-shadow: var(--float); --ground: var(--raised);
+}
+/* They come down a little when they open, and go back when they close. */
+#settings, dialog, dialog::backdrop {
+  opacity: 0; transition: opacity var(--calm) var(--ease), translate var(--calm) var(--ease), display var(--calm) allow-discrete, overlay var(--calm) allow-discrete;
+}
+#settings, dialog { translate: 0 -.5rem; }
+:is(#settings:popover-open, dialog[open]) { opacity: 1; translate: none; }
+dialog[open]::backdrop { opacity: 1; }
+@starting-style {
+  :is(#settings:popover-open, dialog[open]) { opacity: 0; translate: 0 -.5rem; }
+  dialog[open]::backdrop { opacity: 0; }
 }
 #settings { inset: calc(var(--bar) + .25rem) max(1rem, calc(50vw - 44rem)) auto auto; width: min(22rem, calc(100vw - 2rem)); }
 #settings:popover-open { display: grid; gap: 1.25rem; justify-items: start; }
@@ -364,6 +486,8 @@ dialog form { display: grid; gap: 1rem; }
   position: fixed; right: 1rem; bottom: 1rem; z-index: 8; width: max-content; max-width: min(30rem, calc(100vw - 2rem));
   border: 1px solid var(--line); border-radius: 12px; padding: .8rem 1.1rem; font-weight: 500; box-shadow: var(--float);
 }
+#say { transition: opacity var(--calm), translate var(--calm) var(--ease); }
+#say:is(:empty, .leaving) { opacity: 0; translate: 0 .5rem; }
 #say:is(:empty, .unseen) { clip-path: inset(50%); pointer-events: none; }
 #drop {
   position: fixed; inset: 0; z-index: 10; pointer-events: none; display: grid; place-items: center; text-align: center; padding: 2rem;
@@ -371,6 +495,19 @@ dialog form { display: grid; gap: 1rem; }
 }
 #drop span { flex-direction: column; justify-content: center; gap: 1rem; width: 100%; height: 100%; border: 3px dashed var(--action); border-radius: 20px; padding: 2rem; }
 #drop .icon { width: 3.5rem; height: 3.5rem; color: var(--action); }
+
+/* ---------- From one page to the next (motion.js) ---------- */
+
+/* The old page fades into the new one. The header stays, and the question goes to its new place. Of these,
+   only the new ones are seen, because two copies of the same words over each other can't be read. */
+#bar .brand { view-transition-name: brand; }
+#bar nav { view-transition-name: nav; }
+::view-transition { pointer-events: none; } /* the new page answers at once */
+::view-transition-group(*) { animation-duration: var(--glide); animation-timing-function: var(--ease); }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .18s; }
+::view-transition-old(brand), ::view-transition-old(nav), ::view-transition-old(same) { display: none; }
+::view-transition-new(brand), ::view-transition-new(nav), ::view-transition-new(same) { animation: none; }
+.slowly::view-transition-old(root), .slowly::view-transition-new(root) { animation-duration: .6s; }
 
 @media (max-width: 29.99em) {
   #bar { gap: .25rem; padding-inline: .75rem .5rem; }
@@ -389,22 +526,26 @@ dialog form { display: grid; gap: 1rem; }
 
 @media (min-width: 40em) {
   #find-box { flex-grow: 0; }
-  #runs a { grid-template-columns: auto minmax(0, 1fr) auto; }
-  #runs .sign { grid-row: 1 / span 2; }
-  #runs a > time { grid-area: 1 / 3 / span 2; }
+  /* Papers lie side by side, and the last ones share what is left of their row. */
+  #runs { grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: 1rem; }
+  .entry { grid-column: 1 / -1; }
+  .leaf { grid-column: span 3; }
+  .leaf:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .line .face { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .line .sign { grid-row: 1 / span 2; }
+  .line time { grid-area: 1 / 3 / span 2; }
 }
 @media (min-width: 48em) {
   #sign-in { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: center; }
   #cast { display: grid; }
 }
 @media (min-width: 60em) {
-  #runs { display: grid; grid-template-columns: auto minmax(0, 1fr) fit-content(17rem) auto; }
-  #runs :is(li, a) { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
-  #runs a { column-gap: 0; }
-  #runs .sign { grid-row: 1; }
-  #runs .status { grid-area: 1 / 3; }
-  #runs a > time { grid-area: 1 / 4; text-align: end; margin-inline-start: 2rem; }
-  #runs .question { margin-inline: 1rem 1.5rem; }
+  [data-papers="3"] .leaf, [data-papers="5"] .leaf:nth-child(-n + 3), [data-papers="6"] .leaf { grid-column: span 2; }
+  .line .face { grid-template-columns: auto minmax(0, 1fr) 15rem 10.5rem 1.25rem; }
+  .line :is(.sign, .question) { grid-row: 1; }
+  .line .status > span:last-child { grid-area: 1 / 3; }
+  .line time { grid-area: 1 / 4; text-align: end; }
+  .line .face > .icon { display: block; grid-area: 1 / 5; }
   /* Where the team looks stands level with the paper, however many lines the heading above that takes. */
   .front { display: grid; grid-template: repeat(4, auto) 1fr / minmax(0, 1fr) 17.5rem; column-gap: 3rem; }
   #ask { grid-row: 1 / -1; grid-template-rows: subgrid; }
@@ -416,5 +557,14 @@ dialog form { display: grid; gap: 1rem; }
   .known .front { padding-bottom: 1.25rem; }
   .known .who-works { padding-block: 0 1.5rem; }
   .known .who-works h2 { position: absolute; clip-path: inset(50%); }
-  .known .route .what { display: none; }
+  /* What everybody does is there when it is asked for. */
+  .known .who-works { position: relative; z-index: 1; }
+  .known .route .what {
+    position: absolute; top: calc(100% + .4rem); inset-inline-start: -.8rem; display: block; width: max-content; max-width: 17rem; padding: .6rem .85rem .65rem;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--raised); color: var(--ink); box-shadow: var(--float);
+    visibility: hidden; opacity: 0; translate: 0 -.25rem; transition: opacity var(--quick), translate var(--calm) var(--ease), visibility 0s var(--quick);
+  }
+  .known .route .what::before { content: ""; position: absolute; inset: -1rem 0 100%; } /* the way there, for the mouse */
+  .known .route .stage:nth-last-child(-n + 2) .what { inset-inline: auto 0; }
+  .known .route:not(.hushed) .stage:is(:hover, :focus-within) .what { visibility: visible; opacity: 1; translate: none; transition-delay: .1s, .1s, 0s; }
 }

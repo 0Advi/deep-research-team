@@ -31,6 +31,7 @@ const ICONS = {
 
   // What you can do
   go: "M6 3.75L15.5 10L6 16.25Z",
+  next: "M4 10H16M11 5L16 10L11 15",
   stop: "M5 5H15V15H5Z",
   add: "M10 4V16M4 10H16",
   undo: "M7.25 3.75L3.5 7.5L7.25 11.25M3.5 7.5H12A4.5 4.5 0 0 1 12 16.5H8",
@@ -59,7 +60,7 @@ const ICONS = {
 };
 
 export const icon = (name) => svg("svg", { class: "icon", viewBox: "0 0 20 20", "aria-hidden": "true" },
-  svg("path", { d: ICONS[name] }));
+  svg("path", { d: ICONS[name], pathLength: 1 })); // so that any of them can draw itself
 
 const STATES = { paused: "pause", failed: "cross" }; // what these say comes before who it is
 
