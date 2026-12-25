@@ -104,6 +104,7 @@ export function stages(run) {
       live: i ? "Correcting the draft" : "Writing the draft",
       done: draft.planned ? "Had no evidence to write from" : `Wrote ${which}`,
     }, { draft, to: "report" });
+    if (!run.checked) return;
     stage(`check${i + 1}`, "check", "Fact checker", checked, {
       todo: "Compares each statement with its quotes",
       live: `Comparing ${plural(draft.count, "statement")} with the quotes`,

@@ -35,6 +35,7 @@ export function blank({ id, question, model, created, status, branch_of }) {
     report: null,
     warnings: [],
     doubts: [], // [{ statement, reason }]
+    checked: true, // whether there is a fact checker: the first reports were made without one
     answers: [], // [{ question, text, doubts }]
     tokens: 0,
     seconds: 0, // of finished work
@@ -132,7 +133,8 @@ export const reducers = {
   },
   report(run, { report, sources, independent, warnings, doubts, disagreements }) {
     Object.assign(run, { report, sources, independent: independent ?? null,
-      warnings: warnings ?? [], doubts: doubts ?? [], disagreements: disagreements ?? [] });
+      warnings: warnings ?? [], doubts: doubts ?? [], checked: Boolean(doubts),
+      disagreements: disagreements ?? [] });
     run.text = run.before = "";
   },
   answer(run, answer) {
