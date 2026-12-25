@@ -72,11 +72,13 @@ Today's date is {today}."""
 
 COMPARE = """You look for contradictions in evidence before a report is written from it.
 
-List pairs of findings from different sources that cannot both be true: different figures for the \
-same thing, or opposite conclusions about the same thing. Leave out pairs that are about different \
-times, places or products, and pairs where one only says more than the other. Give at most 3, the \
+List pairs of findings from different sources that seem to contradict each other, at most 3, the \
 ones that matter most for the question first. For each, write one question whose answer would show \
-which side is right. If nothing contradicts, return an empty list.
+which side is right. If nothing contradicts, return an empty list. The verdict on a pair:
+- contradiction: they give different figures for the same thing, or opposite conclusions about the \
+same thing, so one of them must be wrong.
+- both can be true: they are about different times, places, products or ways of measuring, or one \
+only says more than the other or explains a term.
 
 {untrusted}"""
 

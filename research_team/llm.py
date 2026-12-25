@@ -199,7 +199,8 @@ class DemoLLM:
             if all(figures) and figures[0].isdisjoint(figures[1]) and len(shared) >= 4:
                 about = " ".join(sorted(shared, key=one["claim"].lower().index)[:4])
                 pair = {"first_id": one["id"], "second_id": other["id"], "about": about}
-                pairs.append(pair | {"question": f"{about}: which figures are right"})
+                pair |= {"question": f"{about}: which figures are right"}
+                pairs.append(pair | {"reason": "Other figures.", "verdict": "contradiction"})
         return {"contradictions": pairs}
 
     def _ruling(self, data):

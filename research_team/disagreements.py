@@ -35,7 +35,7 @@ def new_disagreements(pairs: list[dict], sources: list[dict], known: list[dict])
     for pair in pairs:
         # Small models like to decorate an id: "[1-2]" or "finding 1-2".
         one, other = (re.search(r"\d+-\d+|$", pair[key])[0] for key in ("first_id", "second_id"))
-        if one not in owner or other not in owner:
+        if pair["verdict"] != "contradiction" or one not in owner or other not in owner:
             continue
         both = frozenset((owner[one]["n"], owner[other]["n"]))
         copies = original(owner[one]) == original(owner[other])

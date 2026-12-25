@@ -78,6 +78,12 @@ class Contradiction(BaseModel):
     second_id: str = Field(description="Id of the finding that contradicts it")
     about: Comment = Field(description="What they disagree about, in a few words")
     question: str = Field(description="A question whose answer would show which side is right")
+    # A small model names a pair whether or not there is one. If it also has to judge the pair, it
+    # takes the wrong ones back.
+    reason: Comment = Field(
+        description="Why they contradict or can both be true, in one short sentence"
+    )
+    verdict: Literal["contradiction", "both can be true"]
 
 
 class Comparison(BaseModel):

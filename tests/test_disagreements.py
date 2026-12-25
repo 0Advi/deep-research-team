@@ -72,8 +72,10 @@ def world(deps):
     return deps
 
 
-def pair(one, other, about="savings on heating bills", question=ASKED):
-    return {"first_id": one, "second_id": other, "about": about, "question": question}
+def pair(one, other, question=ASKED, verdict="contradiction"):
+    about = "savings on heating bills"
+    ids = {"first_id": one, "second_id": other}
+    return ids | {"about": about, "question": question, "reason": "", "verdict": verdict}
 
 
 def told(world, who):
@@ -211,6 +213,7 @@ def test_only_pairs_that_make_sense_are_kept():
             pair("1-1", "1-2"),  # one source
             pair("1-1", "1-3"),  # one text on two sites
             pair("1-1", "2-2"),  # not about the same thing
+            pair("1-1", "2-1", verdict="both can be true"),
             pair("[2-1]", "finding 1-1", question=" "),
             pair("1-2", "2-1"),  # the same two sources again
         ],
