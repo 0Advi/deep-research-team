@@ -89,12 +89,16 @@
 .pick ul { display: grid; gap: 1.1rem; margin-top: .8rem; }
 .pick .check { font: 1.0625rem/1.55 var(--text); }
 .pick input { margin-top: .3rem; }
-.pick :is(.claim, .pin), .pick > li > .quiet { margin-inline-start: 1.65rem; }
+.pick :is(.claim, .pin, .side), .pick > li > .quiet, .sources .side { margin-inline-start: 1.65rem; }
 .pick > li > .quiet { margin-top: .8rem; }
 .pick .pin { margin-top: .35rem; }
 .pick .side { margin-top: .4rem; }
 .claim { margin-top: .3rem; color: var(--soft); }
 .source { font-weight: 600; }
+/* The number stands in front of the title, however many lines that takes. */
+.pick .source, .sources .row > :first-child {
+  display: grid; grid-template-columns: 1.65rem minmax(0, 1fr); align-items: baseline; justify-items: start;
+}
 .pick .out .pin { display: none; }
 .pick .out mark { background: none; color: var(--soft); text-decoration: line-through var(--pen); }
 .pick .out:has(.objection) mark { text-decoration-color: var(--red); }
@@ -186,8 +190,7 @@ table { border-collapse: collapse; font: 500 1rem/1.4 var(--log); }
 :is(#sources, #disputes) h2 { font-size: 1.5rem; margin-bottom: .75rem; }
 #sources > .quiet-text { margin-bottom: .75rem; max-width: var(--column); }
 .sources > li { padding: .75rem 0; border-top: 1.5px solid var(--pencil); }
-.sources b { display: inline-block; min-width: 1.4rem; }
-.sources details { margin-top: .3rem; }
+.sources details { margin-top: .3rem; margin-inline-start: 1.65rem; }
 .sources summary { font: 600 1rem/1.5 var(--log); color: var(--soft); }
 .sources blockquote, .finding blockquote { font: 1.0625rem/1.55 var(--text); margin-top: .5rem; }
 
@@ -268,10 +271,11 @@ table { border-collapse: collapse; font: 500 1rem/1.4 var(--log); }
   .reasons { display: grid; gap: .3rem; margin-bottom: .5rem; }
   .prose .row > .side { margin-bottom: -.6rem; }
   .finding .side, .pick .side { margin-top: 0; }
+  .pick .side, .sources .side { margin-inline-start: 0; }
   /* What the source is may take two or three lines. The first quote doesn't wait for them. */
   .pick > li:not(:has(li:first-child .side > *)) > .row > .side { margin-bottom: -1.75rem; }
   .sources .side { margin-bottom: -1.75rem; }
-  .sources details { max-width: var(--column); }
+  .sources details { max-width: calc(var(--column) - 1.65rem); }
   .dispute .side { margin-top: 1.95rem; }
   /* The note lies over the margin, beside the citation it belongs to, so that the text stays put. */
   .note-card ~ .side .refs { visibility: hidden; }
