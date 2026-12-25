@@ -2,16 +2,17 @@
 
 recall -> plan <-> approve -> research (one per question, in parallel) -> collect -> review
                                  ^                                           |         |
-                                 +---- failed questions, or gaps found ------+---------+
+                                 +--- failed questions, or more questions ---+---------+
                                                                                        |
-                              remember <- check_citations <- fact_check <- write <-----+
-                                                 |                           ^
-                                                 +---- problems, once -------+
+    remember <- check_citations <- fact_check <- write <- choose* <- settle* <- compare* <-+
+                      |                            ^
+                      +------ problems, once ------+               * only if the user asked for it
 """
 
 import asyncio
 import logging
 import re
+from collections.abc import Awaitable
 from datetime import UTC, datetime
 
 from langgraph.config import get_stream_writer
@@ -20,17 +21,22 @@ from langgraph.runtime import Runtime
 from langgraph.types import Command, Send, interrupt
 
 from . import prompts
-from .errors import RETRY, ModelOutputError, ModelRefusedError, explain
+from .choices import apply_choices, leaves_out, sources_to_avoid
+from .disagreements import MOST, current, hidden_side, listed, new_disagreements, ruling
+from .errors import RETRY, ModelOutputError, ModelRefusedError, explain, stops_everything
 from .library import terms
 from .researcher import Deps, build_researcher
-from .schemas import FactCheck, Plan, ResearchState, Review
+from .schemas import Comparison, FactCheck, Plan, ResearchState, Review, Ruling
+from .sources import describe, independent, only_copies
 from .verify import (
     CITATION,
     citation_problems,
+    cited_numbers,
     cited_statements,
     number_sources,
     strip_unknown_citations,
     unsupported_numbers,
+    unused_pins,
     usable,
 )
 
@@ -47,13 +53,34 @@ def emit(kind: str, **data) -> None:
     get_stream_writer()({"type": kind, **data})
 
 
+def numbered(new: list[dict], old: list[dict]) -> list[dict]:
+    """Give new questions, or other items, the ids after the highest one in use."""
+    last = max((int(item["id"]) for item in old), default=0)
+    return [{"id": str(last + n), **item} for n, item in enumerate(new, 1)]
+
+
+async def attempt(reply: Awaitable[dict]) -> dict | None:
+    """The reply, or None if the model failed in a way that only concerns this optional step."""
+    try:
+        return await reply
+    except Exception as error:
+        if stops_everything(error):
+            raise
+        log.warning("An optional step got no usable reply: %s", explain(error))
+        return None
+
+
 async def recall(state: ResearchState, runtime: Runtime[Deps]) -> dict:
     """Long-term memory: earlier reports that share enough words with this question."""
     wanted, scored = set(terms(state["question"])), []
     parent = state.get("follows") and await runtime.store.aget(MEMORY, state["follows"])
-    for item in await runtime.store.asearch(MEMORY, limit=500):
-        if item.key == state.get("follows"):
-            continue
+    items = await runtime.store.asearch(MEMORY, limit=500)
+    items.sort(key=lambda item: item.updated_at)
+    # Versions of one report share its question. Only the newest one counts.
+    newest = {item.value["question"]: item for item in items}
+    if parent:
+        newest.pop(parent.value["question"], None)
+    for item in newest.values():
         shared = len(wanted & set(terms(item.value["question"])))
         if shared >= 2 and shared >= len(wanted) / 3:
             scored.append((shared, item.value))
@@ -86,7 +113,7 @@ async def plan(state: ResearchState, runtime: Runtime[Deps]) -> dict:
         "\n\n".join(parts),
         {"question": state["question"], "feedback": feedback, "max_questions": limit},
     )
-    questions = [{"id": str(n), **q} for n, q in enumerate(result["questions"][:limit], 1)]
+    questions = numbered(result["questions"][:limit], [])
     if not questions:
         raise ModelOutputError("The model returned an empty plan.")
     return {"plan": questions}
@@ -101,19 +128,36 @@ def approve(state: ResearchState, runtime: Runtime[Deps]) -> Command:
             return Command(goto="plan", update={"feedback": answer["feedback"]})
         if answer.get("questions"):
             why = {q["question"]: q["why"] for q in questions}
-            questions = [
-                {"id": str(n), "question": q, "why": why.get(q, "Edited by the user")}
-                for n, q in enumerate(answer["questions"], 1)
-            ]
+            questions = numbered(
+                [
+                    {"question": q, "why": why.get(q, "Edited by the user")}
+                    for q in answer["questions"]
+                ],
+                [],
+            )
     emit("round", round=1, questions=questions)
-    return Command(
-        goto=fan_out(state["question"], questions), update={"plan": questions, "feedback": ""}
-    )
+    return Command(goto=fan_out(state, questions), update={"plan": questions, "feedback": ""})
 
 
-def fan_out(overall: str, questions: list[dict]) -> list[Send]:
+def fan_out(state: dict, questions: list[dict]) -> list[Send]:
     """One parallel branch per question, each with its own private state."""
-    return [Send("research", {"overall_question": overall, "task": q}) for q in questions]
+    shared = {"overall_question": state["question"], "avoid": state.get("avoid", [])}
+    found = {f["id"]: f for f in state.get("findings", [])}
+    sides = {
+        d["question_id"]: [found[d["first"]], found[d["second"]]]
+        for d in state.get("disagreements", [])
+    }
+    return [
+        Send("research", shared | {"task": q, "sides": sides.get(q["id"], [])}) for q in questions
+    ]
+
+
+def next_round(state: dict, questions: list[dict], update: dict) -> Command:
+    """Send researchers out once more."""
+    round_ = state["round"] + 1
+    emit("round", round=round_, questions=questions)
+    update |= {"plan": [*state["plan"], *questions], "round": round_}
+    return Command(goto=fan_out(state | update, questions), update=update)
 
 
 researcher = build_researcher()
@@ -122,20 +166,23 @@ researcher = build_researcher()
 async def research(state: dict, runtime: Runtime[Deps]) -> dict:
     """Run one researcher. A failure is recorded, not raised: raising would make LangGraph
     cancel the researchers still working beside it and lose what they had found."""
-    task, findings, note = state["task"], [], ""
+    task, findings, evidence, note = state["task"], [], {}, ""
     try:
         result = await researcher.ainvoke(state, context=runtime.context)
-        findings = result["findings"]
-        if not result.get("evidence"):
+        findings, evidence = result["findings"], result.get("evidence", {})
+        if not evidence:
             note = "Its searches returned nothing"
     except ModelRefusedError:
         note = "The model declined this question"
     except Exception as error:
         log.exception("Researcher %s failed", task["id"])
         emit("progress", id=task["id"], stage="failed", detail="")
-        return {"failures": {task["id"]: explain(error)}}
+        optional = state.get("sides") and not stops_everything(error)
+        return {"failures": {task["id"]: "" if optional else explain(error)}}
     emit("findings", id=task["id"], findings=findings, note=note)
-    return {"findings": findings, "failures": {task["id"]: ""}}
+    urls = {f["url"] for f in findings} & evidence.keys()
+    prints = {url: evidence[url].get("print", b"") for url in urls}
+    return {"findings": findings, "prints": prints, "failures": {task["id"]: ""}}
 
 
 def collect(state: ResearchState) -> Command:
@@ -145,21 +192,17 @@ def collect(state: ResearchState) -> Command:
     if not failed:
         return Command(goto="review")
     interrupt({"failed": failures[failed[0]["id"]]})
-    return Command(goto=fan_out(state["question"], failed))
+    return Command(goto=fan_out(state, failed))
+
+
+def describe_sources(state: ResearchState, findings: list[dict]) -> list[dict]:
+    return describe(number_sources(findings), state.get("prints", {}))
 
 
 async def review(state: ResearchState, runtime: Runtime[Deps]) -> Command:
     deps, round_ = runtime.context, state["round"]
     findings = usable(state["findings"], state.get("rejected", {}))
-    listing = "\n\n".join(
-        prompts.source_block(
-            f["id"],
-            f["title"] + (" (search preview, page not read)" if f.get("preview") else ""),
-            f["url"],
-            f"Claim: {f['claim']}\nQuote: {f['quote']}",
-        )
-        for f in findings
-    )
+    listing = prompts.evidence_block(findings, describe_sources(state, findings))
     questions = "\n".join(f"{q['id']}. {q['question']}" for q in state["plan"])
     result = await deps.llm.decide(
         Review,
@@ -168,36 +211,185 @@ async def review(state: ResearchState, runtime: Runtime[Deps]) -> Command:
         f"Findings (the id starts with the sub-question's number):\n{listing or 'None'}",
         {"questions": state["plan"], "findings": findings},
     )
-    ids = {f["id"] for f in findings}
+    # The user outranks the reviewer: what they pinned or took back in stays. So do both sides of
+    # a disagreement, because the reader should see it.
+    fixed = {*state.get("pinned", []), *state.get("rejected", {})}
+    fixed |= {d[side] for d in state.get("disagreements", []) for side in ("first", "second")}
+    ids = {f["id"] for f in findings} - fixed
     rejected = {
-        w["finding_id"]: w["reason"] for w in result["weak_findings"] if w["finding_id"] in ids
+        w["finding_id"]: w["reason"] or "The reviewer set this aside"
+        for w in result["weak_findings"]
+        if w["finding_id"] in ids
     }
-    offset = len(state["plan"])
-    gaps = [{"id": str(offset + n), **g} for n, g in enumerate(result["gaps"][:3], 1)]
-    more = bool(gaps) and round_ < deps.settings.max_rounds
+    gaps = numbered(result["gaps"][:3], state["plan"])
+    # A new version costs no more than the user asked for, so there the gaps are only noted.
+    more = round_ < deps.settings.max_rounds and not state.get("fixed_plan")
+    asks = gaps if more else []
     emit("review", round=round_, assessment=result["assessment"], rejected=rejected, gaps=gaps)
-    update = {"rejected": rejected, "assessment": result["assessment"], "gaps": gaps}
-    if not more:
-        return Command(goto="write", update=update)
-    emit("round", round=round_ + 1, questions=gaps)
-    update |= {"plan": [*state["plan"], *gaps], "round": round_ + 1, "gaps": []}
-    return Command(goto=fan_out(state["question"], gaps), update=update)
+    update = {
+        "rejected": rejected,
+        "assessment": result["assessment"],
+        "gaps": [] if asks else gaps,
+    }
+    if state.get("settle_disagreements"):
+        return Command(goto="compare", update=update | {"asks": asks})
+    if asks:
+        return next_round(state, asks, update)
+    return Command(goto=before_writing(state), update=update)
+
+
+def before_writing(state: ResearchState) -> str:
+    return "choose" if state.get("choose_evidence") else "write"
+
+
+async def compare(state: ResearchState, runtime: Runtime[Deps]) -> Command:
+    """Look for findings that contradict each other, and send a researcher out for each case."""
+    settings, asks = runtime.context.settings, state.get("asks", [])
+    known = state.get("disagreements", [])
+    # What was found about a known case is for its judge. Compared again, it would start a new one.
+    extra = {d["question_id"] for d in known}
+    findings = usable(state["findings"], state.get("rejected", {}))
+    findings = [f for f in findings if f["question_id"] not in extra]
+    ids, new = [f["id"] for f in findings], []
+    if len({f["url"] for f in findings}) > 1 and set(ids) - set(state.get("compared", [])):
+        sources = describe_sources(state, findings)
+        result = await attempt(
+            runtime.context.llm.decide(
+                Comparison,
+                prompts.system(prompts.COMPARE),
+                f"Question: {state['question']}\n\n"
+                f"Findings:\n{prompts.evidence_block(findings, sources)}",
+                {"findings": findings},
+            )
+        )
+        if result:
+            new = numbered(new_disagreements(result["contradictions"], sources, known), known)
+    # They share a round with the gaps, and its limit on the number of researchers.
+    room = min(MOST, max(1, settings.max_questions - len(asks)))
+    if state["round"] >= settings.max_rounds:
+        room = 0
+    cases = [*known, *new]
+    # A known case may have come up when no round was left. A new version of the run has new ones.
+    counting = current(cases, usable(state["findings"], state.get("rejected", {})))
+    todo = [d for d in counting if not d["question_id"] and d["verdict"] in ("", "unclear")][:room]
+    questions = numbered(
+        [
+            {"question": d["question"], "why": f"Two sources disagree about {d['about']}"}
+            for d in todo
+        ],
+        [*state["plan"], *asks],
+    )
+    sent = {
+        d["id"]: d | {"question_id": q["id"], "verdict": "", "reason": ""}
+        for d, q in zip(todo, questions, strict=True)
+    }
+    cases = [sent.get(d["id"], d) for d in cases]
+    update = {"disagreements": cases, "compared": ids, "asks": []}
+    if new or sent:
+        emit("disagreements", items=disputes(state | update, []))
+    if asks or questions:
+        return next_round(state, [*asks, *questions], update)
+    return Command(goto="settle", update=update)
+
+
+async def settle(state: ResearchState, runtime: Runtime[Deps]) -> Command:
+    """Judge each disagreement from its two sides and what was found about it since."""
+    findings = usable(state["findings"], state.get("rejected", {}))
+    sources, by_id = describe_sources(state, findings), {f["id"]: f for f in findings}
+
+    async def judge(d: dict) -> dict:
+        one, other = by_id[d["first"]], by_id[d["second"]]
+        more = [f for f in findings if f["question_id"] == d["question_id"]]
+        first, second, since = (
+            prompts.evidence_block(group, sources) for group in ([one], [other], more)
+        )
+        result = await attempt(
+            runtime.context.llm.decide(
+                Ruling,
+                prompts.system(prompts.SETTLE),
+                f"Question: {state['question']}\nThe two sides disagree about: {d['about']}\n\n"
+                f"First side:\n{first}\n\nSecond side:\n{second}\n\n"
+                f"Found since:\n{since or 'Nothing'}",
+                {"sides": [one, other]},
+            )
+        )
+        return d | {"basis": [f["id"] for f in more]} | (result or {})
+
+    known = state.get("disagreements", [])
+    todo = [d for d in current(known, findings) if not d["verdict"]]
+    judged = {d["id"]: d for d in await asyncio.gather(*(judge(d) for d in todo))}
+    update = {"disagreements": [judged.get(d["id"], d) for d in known]}
+    if judged:
+        emit("disagreements", items=disputes(state | update, []))
+    return Command(goto=before_writing(state), update=update)
+
+
+def choose(state: ResearchState) -> Command:
+    """Pause until the user has chosen what the report may use, or asked for more research."""
+    findings = sorted((f for f in state["findings"] if f["verified"]), key=finding_order)
+    ids = {f["id"] for f in findings}
+    rejected = {i: why for i, why in state.get("rejected", {}).items() if i in ids}
+    pinned = state.get("pinned", [])
+    answer = interrupt(
+        {
+            "sources": describe_sources(state, findings),
+            "rejected": rejected,
+            "pinned": pinned,
+        }
+    )
+    update = apply_choices(findings, rejected, pinned, answer["choices"])
+    questions = numbered(
+        [{"question": q, "why": "Asked for by the user"} for q in answer["questions"]],
+        state["plan"],
+    )
+    emit("evidence_chosen", **update, questions=questions)
+    if state.get("disagreements"):
+        emit("disagreements", items=disputes(state | update, []))
+    update["avoid"] = sources_to_avoid(findings, update["rejected"], state.get("avoid", []))
+    if leaves_out(rejected, update["rejected"]):
+        # The assessment may repeat what was just left out, and the writer would believe it.
+        update["assessment"] = ""
+    if questions:
+        return next_round(state, questions, update)
+    return Command(goto="write", update=update)
+
+
+def finding_order(finding: dict) -> list[int]:
+    return [int(part) for part in finding["id"].split("-")]
+
+
+def disputes(state: ResearchState, sources: list[dict]) -> list[dict]:
+    """The disagreements that still count, by the numbers that `sources` give their sides."""
+    findings = usable(state["findings"], state.get("rejected", {}))
+    return listed(current(state.get("disagreements", []), findings), findings, sources)
 
 
 async def write(state: ResearchState, runtime: Runtime[Deps]) -> dict:
-    findings = usable(state["findings"], state.get("rejected", {}))
-    findings.sort(key=lambda f: [int(p) for p in f["id"].split("-")])
-    sources = number_sources(findings)
+    rejected, pinned = state.get("rejected", {}), state.get("pinned", [])
+    findings = sorted(usable(state["findings"], rejected), key=finding_order)
+    sources = describe_sources(state, findings)
     emit("draft_start", sources=sources)
     if not findings:
         return {"draft": NO_EVIDENCE, "sources": [], "problems": []}
     listing = prompts.findings_block(findings, sources)
     parts = [
         f"Question: {state['question']}",
-        f"Reviewer's assessment: {state['assessment']}",
+        f"Reviewer's assessment: {state['assessment'] or 'None'}",
         f"Open gaps:\n{prompts.bullet_questions(state['gaps'])}",
         f"Findings (the source id is the number to cite):\n{listing}",
     ]
+    if wanted := [s["n"] for s in sources if any(e["id"] in pinned for e in s["evidence"])]:
+        parts.append(f"The user wants these sources used, so cite each one: {wanted}")
+    if disputed := disputes(state, sources):
+        cases = "\n".join(
+            f"- Sources {d['sides'][0]['n']} and {d['sides'][1]['n']} disagree about {d['about']}. "
+            f"{ruling(d)}"
+            for d in disputed
+        )
+        parts.append(
+            "Each of these disagreements was judged. Where one matters for the answer, give both "
+            f"sides, say which is better supported, and why:\n{cases}"
+        )
     if state.get("problems"):
         parts.append(f"Your last draft:\n{state['draft']}")
         parts.append(
@@ -209,6 +401,7 @@ async def write(state: ResearchState, runtime: Runtime[Deps]) -> dict:
         "findings": findings,
         "sources": sources,
         "gaps": state["gaps"],
+        "disagreements": disputed,
     }
     draft = ""
     async for text in runtime.context.llm.write(
@@ -236,8 +429,12 @@ async def fact_check(state: ResearchState, runtime: Runtime[Deps]) -> dict:
         return {"doubts": [], "fact_checked": True}
     emit("fact_check", count=len(statements))
     doubts: dict[int, str] = {}
+    disputed, cited = disputes(state, sources), cited_numbers(state["draft"])
     for i, statement in enumerate(statements):
-        if reason := unsupported_numbers(statement, sources, state["question"]):
+        if reason := (
+            unsupported_numbers(statement, sources, state["question"])
+            or hidden_side(statement, cited, disputed)
+        ):
             doubts[i] = reason
 
     async def check(batch: list[int]) -> bool:
@@ -254,12 +451,12 @@ async def fact_check(state: ResearchState, runtime: Runtime[Deps]) -> dict:
                 if n in evidence
             )
             blocks.append(f"Statement {i + 1}: {statements[i]['text']}\nCited quotes:\n{quotes}")
-        try:
-            result = await runtime.context.llm.decide(
+        result = await attempt(
+            runtime.context.llm.decide(
                 FactCheck, prompts.system(prompts.FACT_CHECK), "\n\n".join(blocks), {}
             )
-        except (ModelOutputError, ModelRefusedError):
-            log.warning("The fact checker gave no usable reply")
+        )
+        if not result:
             return False
         for c in result["checks"]:
             if c["statement"] - 1 in batch and c["verdict"] != "supported":
@@ -282,6 +479,7 @@ def check_citations(state: ResearchState) -> Command:
     """Send a draft with problems back once, then repair or flag what is left."""
     draft, count = state["draft"], len(state["sources"])
     problems = citation_problems(draft, count) if count else []
+    problems += unused_pins(draft, state["sources"], state.get("pinned", []))
     doubts = state.get("doubts", [])
     problems += [f'"{d["statement"]}": {d["reason"]}' for d in doubts]
     if problems and state["revisions"] < MAX_REWRITES:
@@ -291,9 +489,25 @@ def check_citations(state: ResearchState) -> Command:
         )
     report = strip_unknown_citations(draft, count)
     warnings = citation_problems(report, count) if count else []
+    warnings += unused_pins(report, state["sources"], state.get("pinned", []))
     if not state.get("fact_checked", True):
         warnings.append("The fact check could not be completed")
-    emit("report", report=report, sources=state["sources"], warnings=warnings, doubts=doubts)
+    # Reported but not sent back: the statement may well be true, and a rewrite costs money.
+    doubted = {d["statement"] for d in doubts}
+    copied = [
+        {"statement": s["text"], "reason": reason}
+        for s in cited_statements(report)
+        if s["text"] not in doubted and (reason := only_copies(s, state["sources"]))
+    ]
+    emit(
+        "report",
+        report=report,
+        sources=state["sources"],
+        independent=independent(state["sources"]),
+        warnings=warnings,
+        doubts=doubts + copied,
+        disagreements=disputes(state, state["sources"]),
+    )
     return Command(goto="remember", update={"report": report, "warnings": warnings})
 
 
@@ -320,7 +534,15 @@ def build_graph(checkpointer, store):
     graph.add_node("approve", approve, destinations=("plan", "research"))
     graph.add_node("research", research)
     graph.add_node("collect", collect, destinations=("research", "review"))
-    graph.add_node("review", review, retry_policy=RETRY, destinations=("research", "write"))
+    graph.add_node(
+        "review",
+        review,
+        retry_policy=RETRY,
+        destinations=("research", "compare", "choose", "write"),
+    )
+    graph.add_node("compare", compare, retry_policy=RETRY, destinations=("research", "settle"))
+    graph.add_node("settle", settle, retry_policy=RETRY, destinations=("choose", "write"))
+    graph.add_node("choose", choose, destinations=("research", "write"))
     graph.add_node("write", write, retry_policy=RETRY)
     graph.add_node("fact_check", fact_check, retry_policy=RETRY)
     graph.add_node("check_citations", check_citations, destinations=("write", "remember"))

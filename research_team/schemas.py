@@ -5,15 +5,30 @@ the first and can silently empty the second.
 """
 
 import operator
+import re
 from typing import Annotated, Literal, TypedDict
 
 from langgraph.graph.message import add_messages
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
+
+LONGEST_COMMENT = 400
+
+
+def shorten(text: str) -> str:
+    """Asked for one sentence, a small model may write down all its thoughts. Keep the start."""
+    if len(text) <= LONGEST_COMMENT:
+        return text
+    ends = re.finditer(r"[.!?](?=\s+[^a-z\s])|[。！？]", text[:LONGEST_COMMENT])
+    end = max((m.end() for m in ends), default=0)
+    return text[:end] if end > LONGEST_COMMENT / 4 else text[: LONGEST_COMMENT - 1] + "…"
+
+
+Comment = Annotated[str, AfterValidator(shorten)]  # what a model tells the reader
 
 
 class PlannedQuestion(BaseModel):
     question: str = Field(description="One specific question that can be answered with sources")
-    why: str = Field(description="What it adds to the overall answer, in one short sentence")
+    why: Comment = Field(description="What it adds to the overall answer, in one short sentence")
 
 
 class Plan(BaseModel):
@@ -33,23 +48,45 @@ class Extraction(BaseModel):
 
 class WeakFinding(BaseModel):
     finding_id: str
-    reason: str = Field(description="Why it should not be used, in one short sentence")
+    reason: Comment = Field(description="Why it should not be used, in one short sentence")
 
 
 class Review(BaseModel):
-    assessment: str = Field(description="How well the evidence answers the question, 1-2 sentences")
+    # First, because models that do not think beforehand judge the findings better after writing it.
+    assessment: Comment = Field(
+        description="How well the evidence answers the question, 1-2 sentences"
+    )
     weak_findings: list[WeakFinding]
     gaps: list[PlannedQuestion] = Field(description="Follow-up questions; empty if none matter")
 
 
 class StatementCheck(BaseModel):
     statement: int = Field(description="Number of the statement")
-    reason: str = Field(description="What the quotes do or do not say, in one short sentence")
+    reason: Comment = Field(description="What the quotes do or do not say, in one short sentence")
     verdict: Literal["supported", "goes_too_far", "not_supported"]
 
 
 class FactCheck(BaseModel):
     checks: list[StatementCheck]
+
+
+class Contradiction(BaseModel):
+    first_id: str = Field(description="Id of one finding")
+    second_id: str = Field(description="Id of the finding that contradicts it")
+    about: Comment = Field(description="What they disagree about, in a few words")
+    question: str = Field(description="A question whose answer would show which side is right")
+
+
+class Comparison(BaseModel):
+    contradictions: list[Contradiction] = Field(description="Empty if nothing contradicts")
+
+
+class Ruling(BaseModel):
+    verdict: Literal["first", "second", "both", "unclear"]
+    reason: Comment = Field(
+        description="The fact that decides it, in one or two short sentences for a reader who has "
+        "not seen these instructions. Call each source by its title, not first or second"
+    )
 
 
 class Draft(BaseModel):
@@ -72,12 +109,16 @@ class Finding(TypedDict):
     title: str
     verified: bool
     preview: bool  # quoted from a search result, not from a page read in full
+    kind: str  # see sources.KINDS
+    date: str  # when the source says it was published: a year, a day or nothing
 
 
 class Evidence(TypedDict):
     title: str
     text: str
     preview: bool
+    date: str
+    print: bytes  # fingerprint of the whole text; `text` may be only a part of it
 
 
 class Doubt(TypedDict):
@@ -87,6 +128,26 @@ class Doubt(TypedDict):
     reason: str
 
 
+class Disagreement(TypedDict):
+    """Two findings that can't both be true, and what a judge made of them."""
+
+    id: str
+    first: str  # finding ids
+    second: str
+    about: str
+    question: str  # what would show which side is right
+    question_id: str  # that question's id once a researcher was sent out with it
+    basis: list[str]  # ids of further findings that the judge saw
+    verdict: str  # as in Ruling; "" means not judged
+    reason: str
+
+
+def fuller(old: dict[str, bytes], new: dict[str, bytes]) -> dict[str, bytes]:
+    """Merge fingerprints. One researcher may have read a page that another saw a preview of, and
+    the longer text has the longer fingerprint."""
+    return old | {url: p for url, p in new.items() if len(p) >= len(old.get(url, b""))}
+
+
 class ResearchState(TypedDict, total=False):
     """State of the whole run."""
 
@@ -94,15 +155,25 @@ class ResearchState(TypedDict, total=False):
     question: str
     follows: str  # id of the run this one follows up on
     auto_approve: bool
+    choose_evidence: bool  # pause before writing, for the user to choose the evidence
+    settle_disagreements: bool  # look for contradictions, and have each one researched and judged
     memories: list[dict]
     feedback: str
     plan: list[Question]
+    fixed_plan: bool  # in a new version of a run, only the user adds questions
     round: int
     findings: Annotated[list[Finding], operator.add]
+    prints: Annotated[dict[str, bytes], fuller]  # url -> fingerprint of its text
     failures: Annotated[dict[str, str], operator.or_]  # question id -> error, "" once done
-    rejected: Annotated[dict[str, str], operator.or_]  # finding id -> reason
+    # Finding id -> reason, or None if the user took it back in.
+    rejected: Annotated[dict[str, str | None], operator.or_]
+    pinned: list[str]  # ids of the findings that the user wants in the report
+    avoid: list[str]  # addresses of the sources that the user left out completely
     assessment: str
     gaps: list[Question]
+    asks: list[Question]  # gaps that `compare` sends out along with its own questions
+    disagreements: list[Disagreement]
+    compared: list[str]  # ids of the findings that `compare` has seen
     sources: list[dict]
     draft: str
     problems: list[str]
@@ -118,6 +189,8 @@ class ResearcherState(TypedDict, total=False):
 
     overall_question: str
     task: Question
+    avoid: list[str]  # see ResearchState
+    sides: list[Finding]  # the two findings to settle, if that is the task
     messages: Annotated[list, add_messages]
     evidence: Annotated[dict[str, Evidence], operator.or_]
     steps: int

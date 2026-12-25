@@ -37,6 +37,15 @@ def is_transient(error: Exception) -> bool:
 RETRY = RetryPolicy(max_attempts=3, retry_on=is_transient)
 
 
+def stops_everything(error: Exception) -> bool:
+    """True if the next step would fail too: no access, no credit, no connection. After any other
+    failure, a run can go on without a step that is optional."""
+    if isinstance(error, (ModelOutputError, ModelRefusedError)):
+        return False
+    denied = getattr(error, "status_code", None) in (401, 402, 403, 404)
+    return denied or is_transient(error) or "credit" in str(error).lower()
+
+
 def explain(error: Exception) -> str:
     """Turn an error into something the user can act on."""
     status, text = getattr(error, "status_code", None), str(error)

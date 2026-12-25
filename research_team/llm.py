@@ -7,6 +7,7 @@ rule-based demo uses it.
 
 import re
 from collections.abc import AsyncIterator
+from itertools import combinations
 from typing import Protocol
 from uuid import uuid4
 
@@ -16,7 +17,7 @@ from pydantic import BaseModel
 from .config import Settings
 from .errors import ModelCutOffError, ModelOutputError, ModelRefusedError
 from .library import terms
-from .schemas import Draft
+from .schemas import Draft, Ruling
 
 
 class LLM(Protocol):
@@ -48,7 +49,17 @@ class ChatLLM:
             self.free_model = self.model.model_copy(update={"reasoning": True})
 
     async def decide(self, schema, system, user, data):
-        runnable = self.model.with_structured_output(schema, method="json_schema", include_raw=True)
+        # Thinking takes a local model minutes. Rulings on contradictions are wrong without it, but
+        # reviews and fact checks get no better.
+        if schema is Ruling and self.free_model is not self.model:
+            try:
+                return await self._fill_in(self.free_model, schema, system, user)
+            except ModelOutputError:
+                pass  # it spent all its room on thinking, so it has to answer directly
+        return await self._fill_in(self.model, schema, system, user)
+
+    async def _fill_in(self, model, schema, system, user):
+        runnable = model.with_structured_output(schema, method="json_schema", include_raw=True)
         result = await runnable.ainvoke([SystemMessage(system), HumanMessage(user)])
         check_stop(result["raw"])
         if result["parsed"] is None:
@@ -166,6 +177,25 @@ class DemoLLM:
             "gaps": gaps,
         }
 
+    def _comparison(self, data):
+        pairs = []
+        for one, other in combinations(data["findings"], 2):
+            a, b = set(terms(one["claim"])), set(terms(other["claim"]))
+            # Years aside: two sources may well speak of different ones.
+            figures = [set(re.findall(r"\b(?!(?:19|20)\d\d\b)\d+", " ".join(w))) for w in (a, b)]
+            shared = a & b - figures[0]
+            if all(figures) and figures[0].isdisjoint(figures[1]) and len(shared) >= 4:
+                about = " ".join(sorted(shared, key=one["claim"].lower().index)[:4])
+                pair = {"first_id": one["id"], "second_id": other["id"], "about": about}
+                pairs.append(pair | {"question": f"{about}: which figures are right"})
+        return {"contradictions": pairs}
+
+    def _ruling(self, data):
+        first, second = (f.get("date") or "" for f in data["sides"])
+        if not first or not second or first == second:
+            return {"reason": "These rules only compare dates.", "verdict": "unclear"}
+        return {"reason": "It is newer.", "verdict": "first" if first > second else "second"}
+
     async def act(self, messages, tools, data):
         task = data["question"]
         results = [m for m in messages if isinstance(m, ToolMessage)]
@@ -204,6 +234,11 @@ class DemoLLM:
                 for f in points:
                     yield f"- {cite(f)}\n"
                 yield "\n"
+        if data["disagreements"]:
+            yield "## Where sources disagree\n\n"
+            for d in data["disagreements"]:
+                yield "- " + " ".join(f"{s['claim']} [{s['n']}]" for s in d["sides"]) + "\n"
+            yield "\n"
         if data["gaps"]:
             yield "## Open questions\n\n"
             for g in data["gaps"]:

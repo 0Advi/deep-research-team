@@ -44,6 +44,40 @@ quotes behind each citation.
 When a report is done, you can ask questions about it. **Answer from this evidence** uses only what was
 already found; **Start new research** plans a new run that knows about the first.
 
+### Choose the evidence yourself
+
+A run can also pause between the review and the report (`choose_evidence`). It shows every finding whose
+quote is real, and what the reviewer set aside and why. Leave out a finding or a whole source, take back
+what the reviewer set aside, or pin what the report must cite. You can also add questions: they are
+researched first, without the sources you left out completely, and then you choose again.
+
+Your choice outranks the reviewer's, but a quote that failed the check stays out. If the writer ignores a
+pinned source twice, the report says so. The downloaded report lists what you left out.
+
+### Make a new version of a report
+
+Any run that isn't working can be the start of a new version (`POST /api/runs/{id}/branch`). Change its
+list of questions, leave out or pin evidence, or change nothing and have it written again, for example
+with another model. What was already found is reused, so only new questions get a researcher. If something
+is gone, the reviewer looks at the rest again, but it adds no questions of its own. If one researcher keeps
+failing, a version without its question still gives you a report.
+
+The first run stays as it is, and you can delete either one without the other. Reused quotes are not read
+again, so a page may have changed since.
+
+### Settle disagreements between sources
+
+A run can also look for findings that can't both be true (`settle_disagreements`). Each case gets a
+researcher of its own in the next round, who knows both sides and looks for the original data or for what
+explains the difference. A judge then says which side is better supported, that both can be right, or that
+the evidence doesn't settle it. The report lists every case with both sides, the ruling and its reason.
+
+This costs more, so it is off by default: one call to compare the findings of each round, up to three more
+researchers in the next one, and one call to judge each case. Once `MAX_ROUNDS` is used up, cases are judged
+without more research. A local model can take a few minutes to judge one case. If a step of it fails, the
+report is written without it. You can also ask for it in a new version of a finished report. A ruling is a
+model's opinion, so read both quotes.
+
 ### Find documents by meaning
 
 By default, document search only matches words, so "rent" does not find "lease". Set `EMBED_MODEL` in
@@ -92,22 +126,33 @@ graph TD
   collect --> review
   review -- gaps found --> research
   review --> write
+  review -. if you asked for it .-> compare[compare: find contradictions]
+  compare -- gaps and contradictions --> research
+  compare --> settle[settle: judge each contradiction]
+  settle --> write
+  settle -.-> choose
+  review -. if you asked for it .-> choose{choose: you pick the evidence}
+  choose -- your questions --> research
+  choose --> write
   write --> facts[fact check]
   facts --> check[check citations]
   check -- problems, once --> write
   check --> remember
 ```
 
-`research` is a subgraph: `agent <-> tools`, then `extract`.
+`research` is a subgraph: `agent <-> tools`, then `extract`. A new version of a run starts at `research`,
+`review`, `compare`, `choose` or `write`, with what it reuses already in its state (`branch.py`).
 
 | LangGraph feature | Used for | Where |
 |---|---|---|
 | `Send` | One parallel researcher per question, each with private state | `graph.py`, `fan_out` |
-| `interrupt` and `Command(resume=...)` | Approving or editing the plan | `graph.py`, `approve` |
+| `Send` from any node | Sending out more researchers for gaps, contradictions and your questions | `graph.py`, `next_round` |
+| `interrupt` and `Command(resume=...)` | Approving the plan, choosing the evidence | `graph.py`, `approve` and `choose` |
 | `interrupt` after a join | Re-running only the researchers that failed | `graph.py`, `collect` |
 | Subgraph | The tool-using researcher | `researcher.py` |
 | Reducers | Merging findings from parallel branches | `schemas.py` |
 | Checkpointer (SQLite) | Continuing after a stop, crash or restart | `runs.py`, `resume` |
+| `aupdate_state` with a `Command` | Starting a new version from another run's checkpoint | `runs.py`, `branch` |
 | Store (SQLite) | Long-term memory across runs | `recall`, `remember` |
 | Custom streaming | Live progress and report text | `emit`, `progress` |
 | Retry policies | Rate limits, dropped connections, malformed output | `errors.py` |
@@ -123,12 +168,20 @@ Plain code, not a model, does these checks (`verify.py`):
 - Each citation must point to a real source. A draft with problems goes back once. Anything still
   wrong is removed or shown as a warning.
 - Findings that repeat a quote are dropped, and quotes from a search preview are labelled.
+- Each source is labelled with its kind, such as research paper, government or press release, and with its
+  date if it gives one. Pages that carry the same text, like copies of one press release, count as one
+  source, and so do pages of one publisher (`sources.py`). A statement that cites only copies is listed
+  under "Double-check".
+- If a run settles disagreements, a statement that repeats the weaker side is doubted when the report never
+  cites the other side.
 
 Then a fact-checking agent compares each cited statement with its quotes. Doubtful statements go back
 to the writer once, and any that remain are listed above the report under "Double-check".
 
 This proves a quote exists, not that its source is right or that the claim interprets it well. The
-reviewer and the fact checker judge that, and they can be wrong.
+reviewer and the fact checker judge that, and they can be wrong. A source's kind is judged from its
+address, its date is what the page says about itself, and two articles that retell one study in their own
+words still count as two sources. So can a copy of which the agent only saw a short search preview.
 
 ### Security
 
@@ -160,9 +213,9 @@ uv run python -m research_team.evals --limit 1
 ```
 
 This runs real research on the questions in `evals.json` with your `.env` settings, so paid providers
-charge for it. It scores topics covered, quotes that are real, statements that passed the fact check, time
-and tokens, and saves everything in `data/evals`. The same model checks its own statements, so read some
-reports too.
+charge for it. It scores topics covered, quotes that are real, statements that passed the fact check,
+independent sources, time and tokens, and saves everything in `data/evals`. The same model checks its own
+statements, so read some reports too.
 
 ## CI/CD
 

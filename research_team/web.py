@@ -21,6 +21,7 @@ from .library import pdf_pages
 
 MAX_BYTES, MAX_REDIRECTS, SEARCH_ATTEMPTS = 5_000_000, 5, 3
 USER_AGENT = "Mozilla/5.0 (compatible; research-reader/1.0)"
+PUBLISHED = re.compile(r"Published: (\d{4}-\d\d-\d\d)\n")
 
 
 class FetchError(Exception):
@@ -62,8 +63,23 @@ async def _get(client: httpx.AsyncClient, url: httpx.URL) -> tuple[httpx.Respons
         await response.aclose()
 
 
+def page_date(body: bytes) -> str:
+    """The day a page says it was first published, or nothing."""
+    strict = {"original_date": True, "extensive_search": False}  # better no date than a guess
+    try:
+        return trafilatura.extract_metadata(body, date_config=strict).date or ""
+    except Exception:  # a page is worth reading without its date
+        return ""
+
+
+def published(text: str) -> str:
+    """The date that `fetch_page` put above a page's text, or nothing."""
+    found = PUBLISHED.match(text)
+    return found[1] if found else ""
+
+
 async def fetch_page(link: str) -> str:
-    """Return the readable text of a public web page or PDF."""
+    """Return the readable text of a public web page or PDF, below its date if it gives one."""
     try:
         url = httpx.URL(link)
         async with asyncio.timeout(30), httpx.AsyncClient(timeout=15, trust_env=False) as client:
@@ -87,6 +103,8 @@ async def fetch_page(link: str) -> str:
             raise FetchError("The PDF could not be read") from e
     elif kind in ("text/html", "application/xhtml+xml", ""):
         text = await asyncio.to_thread(trafilatura.extract, body, include_comments=False)
+        if text and (day := await asyncio.to_thread(page_date, body)):
+            text = f"Published: {day}\n{text}"  # so that the model can judge its age as well
     elif kind.startswith("text/") or kind == "application/json":
         text = body.decode(response.encoding or "utf-8", "replace")
     else:
@@ -106,11 +124,12 @@ def paper(item: dict) -> dict:
         "url": f"https://doi.org/{item['DOI']}",
         "title": f"{title} ({details})" if details else title,
         "text": re.sub(r"\s+", " ", abstract).strip()[:2500],
+        "date": str(year or ""),
     }
 
 
 async def search_papers(query: str, limit: int = 5) -> list[dict]:
-    """Return [{url, title, text}] of journal articles, with abstracts, from Crossref."""
+    """Return [{url, title, text, date}] of journal articles, with abstracts, from Crossref."""
     params = {
         "query.bibliographic": query,
         "rows": limit,
