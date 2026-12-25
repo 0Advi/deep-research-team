@@ -1,16 +1,7 @@
 import asyncio
 import json
 
-import pytest
-from fastapi.testclient import TestClient
-
 from research_team.errors import ModelRefusedError
-from research_team.server import create_app
-
-
-@pytest.fixture
-def open_client(deps):
-    return lambda: TestClient(create_app(deps.settings, deps))
 
 
 def follow(client, run_id, until):

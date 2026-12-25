@@ -17,7 +17,10 @@ cp .env.example .env
 uv run python -m research_team
 ```
 
-Open http://localhost:8000. It starts in **demo mode**, which needs no key: searches are real, but
+Open http://localhost:8000 and choose a password. To change it later, or if you forget it, run
+`uv run python -m research_team.password`, which also signs out every browser.
+
+The app starts in **demo mode**, which needs no key: searches are real, but
 simple rules stand in for the model, so reports are only copied sentences. For real reports, set
 `LLM_PROVIDER` in `.env` and restart:
 
@@ -47,10 +50,14 @@ docker build -t research-team .
 ```
 
 ```bash
+docker run --rm -it -v research-data:/app/data research-team python -m research_team.password
+```
+
+```bash
 docker run --rm -p 127.0.0.1:8000:8000 --env-file .env -v research-data:/app/data research-team
 ```
 
-Keep `127.0.0.1` in the port setting, because the app has no login. To reach Ollama on your own computer
+The container won't start until a password is set. To reach Ollama on your own computer
 from Docker Desktop, add `-e OLLAMA_HOST=http://host.docker.internal:11434`.
 
 ## How it works
@@ -107,8 +114,16 @@ reviewer and the fact checker judge that, and they can be wrong.
 ### Security
 
 Web pages can contain text that tries to steer an agent. Agents can only open URLs that a search
-returned, and the reader refuses private network addresses, including through redirects. The app has
-no login: it listens only on your own computer, so add authentication before you put it on a server.
+returned, and the reader refuses private network addresses, including through redirects.
+
+There is one owner with one password (`auth.py`). Everything except the page and the sign-in calls needs a
+session. The password is stored as a scrypt hash, sessions last 30 days and are stored hashed, and five
+wrong passwords from one address mean a minute's wait. Anyone who signs in sees every run and document.
+
+By default the app listens only on your own computer. To put it on a server, set a password there, set
+`BIND_HOST` and `ALLOWED_HOSTS`, and put it behind a proxy that provides HTTPS: sign-in does not work
+without HTTPS on other addresses. Behind a proxy, set uvicorn's `FORWARDED_ALLOW_IPS` to the proxy's
+address, or the limit on wrong passwords counts all visitors as one.
 
 ## Tests
 
@@ -142,7 +157,7 @@ Every pull request and every push to `main` runs these checks (`.github/workflow
 | Quality gate | Any check above did not pass |
 
 After the gate passes on `main`, the image is published to `ghcr.io/0advi/deep-research-team`. Nothing is
-deployed to a server, because the app has no login yet. Dependabot proposes updates weekly.
+deployed to a server. Dependabot proposes updates weekly.
 
 ## Limits
 

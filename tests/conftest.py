@@ -1,11 +1,14 @@
 import asyncio
 
 import pytest
+from fastapi.testclient import TestClient
 
+from research_team.auth import COOKIE, Auth
 from research_team.config import Settings
 from research_team.library import Library
 from research_team.llm import DemoLLM
 from research_team.researcher import Deps
+from research_team.server import create_app
 
 PAGE = (
     "Heat pumps cut heating bills in most cold climates when they replace electric heating. "
@@ -33,3 +36,14 @@ def deps(tmp_path):
 
     deps.search, deps.fetch = search, fetch
     return deps
+
+
+@pytest.fixture
+def open_client(deps):
+    """Starts a server on the same files each time. The browser is signed in."""
+    auth = Auth(deps.settings.data_dir)
+    auth.set_password("a password for tests")
+    cookies = {COOKIE: auth.open_session()}
+    return lambda: TestClient(
+        create_app(deps.settings, deps), base_url="http://localhost", cookies=cookies
+    )

@@ -19,6 +19,7 @@ async function api(path, options = {}) {
   });
   const body = await response.text();
   if (!response.ok) {
+    if (response.status === 401 && path !== "session") await lock();
     let detail;
     try { detail = JSON.parse(body).detail; } catch { /* not JSON */ }
     throw new Error(typeof detail === "string" ? detail : `Request failed (${response.status}).`);
@@ -90,6 +91,10 @@ function openRun(run) {
       if (listed) listed.status = event.status;
     }
     schedule();
+  };
+  view.source.onerror = () => {
+    // A closed stream may mean the session ended. This call shows the sign-in page if so.
+    if (view.source.readyState === EventSource.CLOSED) api("info").catch(() => {});
   };
   view.source.addEventListener("end", () => view.source.close());
   $("ask").hidden = true;
@@ -405,10 +410,60 @@ $("file").onchange = async () => {
   $("file").value = "";
 };
 
-const [info, listed] = await Promise.all([api("info"), api("runs"), loadDocuments()]);
-runs = listed;
-$("model").textContent = info.provider === "demo" ? "Demo mode, no AI model" : `Using ${info.model}` +
-  (info.research_model ? `, with ${info.research_model} for the researchers` : "");
-$("demo-note").hidden = info.provider !== "demo";
-const linked = runs.find((r) => r.id === location.hash.slice(1));
-if (linked) openRun(linked); else renderRuns();
+/* ---------- Signing in ---------- */
+
+let settingUp = false;
+
+async function lock() {
+  current?.source.close();
+  current = null;
+  // Leave nothing private in the page behind the sign-in form.
+  for (const id of ["runs", "documents", "report", "flow", "answers", "memories", "plan", "title"]) {
+    $(id).replaceChildren();
+  }
+  runs = [];
+  flowKey = reportKey = followKey = "";
+  const session = await api("session");
+  settingUp = session.can_set_up;
+  $("sign-in-title").textContent = settingUp ? "Choose a password" : "Sign in";
+  $("sign-in-button").textContent = settingUp ? "Save password" : "Sign in";
+  $("sign-in-note").textContent = settingUp
+    ? "Use at least 12 characters. You will need it each time you sign in."
+    : session.has_password ? "" : "No password is set yet. Set one on the server: python -m research_team.password";
+  $("password").autocomplete = settingUp ? "new-password" : "current-password";
+  $("password").minLength = settingUp ? 12 : 0;
+  $("sign-in-error").textContent = "";
+  document.body.classList.add("locked");
+  $("sign-in").hidden = false;
+  $("password").focus();
+}
+
+async function unlock() {
+  const [info, listed] = await Promise.all([api("info"), api("runs"), loadDocuments()]);
+  runs = listed;
+  $("model").textContent = info.provider === "demo" ? "Demo mode, no AI model" : `Using ${info.model}` +
+    (info.research_model ? `, with ${info.research_model} for the researchers` : "");
+  $("demo-note").hidden = info.provider !== "demo";
+  $("sign-in").hidden = true;
+  document.body.classList.remove("locked");
+  const linked = runs.find((r) => r.id === location.hash.slice(1));
+  if (linked) openRun(linked); else showAsk();
+}
+
+$("sign-in").onsubmit = async (event) => {
+  event.preventDefault();
+  $("sign-in-button").disabled = true;
+  try {
+    await post(settingUp ? "setup" : "session", { password: $("password").value });
+    $("password").value = "";
+    await unlock();
+  } catch (error) { $("sign-in-error").textContent = error.message; }
+  $("sign-in-button").disabled = false;
+};
+$("sign-out").onclick = act(async () => {
+  await api("session", { method: "DELETE" });
+  await lock();
+});
+
+const session = await api("session");
+if (session.signed_in) await unlock(); else await lock();
