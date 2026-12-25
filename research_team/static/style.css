@@ -1,7 +1,7 @@
 /* One rule runs through every page: the room and the paper.
 
-   The room is where the team works. It is dark in both themes, and holds the header, the status and the
-   line that runs from one of the team to the next. Paper is what you read, write and decide on.
+   The room is where the team works. It is deep green in both themes, and holds the header, the status and
+   the line that runs from one of the team to the next. Paper is what you read, write and decide on.
 
    Each colour has one job:
      action   you: whatever you can press, and your turn
@@ -11,7 +11,8 @@
      round    at work
      pencil   written, but not checked yet
    Each of the team also has an ink of its own, which follows it wherever it appears. The shape of a
-   sign tells how somebody is doing, so nothing is told by colour alone.
+   sign tells how somebody is doing, so nothing is told by colour alone. That matters most for "action"
+   and "check", which are both green: you are a diamond, and what is done is a disc with a tick.
 
    Whatever can be pressed answers the hand: it comes closer, gives way, and says when it is busy, done or
    failed. Things that belong together answer together (kin.js). What moves, moves to explain something.
@@ -19,46 +20,47 @@
    Superclarendon is for what was asked and for headings (its kind was cut to pick out the entries of a
    dictionary), Charter for what is written and quoted, and Seravek for the interface. */
 
-/* The palette. Every colour of the app is one of these or mixed from them. Two places can't read a style
-   sheet and repeat them: the tab's icon and "theme-color" in index.html (--room, --round, --pen), and the
-   dot on that icon in notify.js (--lamp, --room). */
+/* The palette, called eucalyptus: a grey-green that is easy on the eyes, and a soft yellow for the marker.
+   Every colour of the app is one of these or mixed from them. Two places can't read a style sheet and repeat
+   them: index.html for the tab's icon and the browser's own bar (--room, --round, --pen), and notify.js for
+   the dot on that icon (--lamp, --room). */
 :root {
   --scheme: light dark;
   color-scheme: var(--scheme);
 
   /* Surfaces, from the back to the front */
-  --room: #30163a;
-  --page: light-dark(#ede7f0, #1b1321);
-  --sheet: light-dark(#fff, #2a1e33);
-  --inset: light-dark(#f6f3f8, #211728); /* fields, and what lies inside a sheet */
-  --raised: light-dark(#fff, #3b2b47); /* what floats, and what can be pressed */
-  --line: light-dark(#ddd5e2, #564161);
-  --edge: light-dark(#86748f, #a18fae); /* the outline of a control */
+  --room: light-dark(#2f4a43, #1c2d28);
+  --page: light-dark(#edf3ef, #141d1a);
+  --sheet: light-dark(#fff, #1f2c27);
+  --inset: light-dark(#f3f7f4, #192420); /* fields, and what lies inside a sheet */
+  --raised: light-dark(#fff, #2b3c36); /* what floats, and what can be pressed */
+  --line: light-dark(#d4dfd9, #3a4d46);
+  --edge: light-dark(#6e867c, #7f988f); /* the outline of a control */
 
-  --deep: #26142d; /* the darkest ink. Shadows have its colour too */
-  --ink: light-dark(var(--deep), #f4edf7);
-  --soft: light-dark(#5f4f67, #cabbd2);
-  --pencil: light-dark(#6e6078, #a797b1);
+  --deep: #14211c; /* the darkest green, for shadows and the lower edge of a key */
+  --ink: light-dark(#20302a, #e6efeb);
+  --soft: light-dark(#4d6159, #b4c5be);
+  --pencil: light-dark(#5b6f66, #96a9a1);
   --on-ink: light-dark(#fff, var(--deep)); /* on any of the strong colours below */
 
-  --lamp: #e0aef5; /* "action" in the room, whatever the theme */
-  --action: light-dark(#62257a, var(--lamp));
-  --action-deep: light-dark(#471559, #f1d6fc);
-  --tint: light-dark(#f3e7f8, #452b52);
+  --lamp: #9ed6c1; /* "action" in the room, whatever the theme */
+  --action: light-dark(#2b6a58, var(--lamp));
+  --action-deep: light-dark(#1d4f41, #c6eadc);
+  --tint: light-dark(#e1eee8, #2d4139);
 
-  --pen: #ffe53d;
-  --marker: light-dark(var(--pen), #ead03e); /* the same pen at night, only a little dimmer */
-  --marked: var(--deep); /* words under the marker */
-  --red: light-dark(#b3261e, #ffa190);
-  --red-tint: light-dark(#fdeeeb, #4d2430);
+  --pen: #fbeaa2;
+  --marker: light-dark(var(--pen), #e6d483); /* the same pen at night, only a little dimmer */
+  --marked: #2a2c22; /* words under the marker */
+  --red: light-dark(#a5443a, #f0a89c);
+  --red-tint: light-dark(#f9eeeb, #43302d);
 
   /* The inks of the team */
-  --plan: light-dark(#2b62c4, #8db8ff);
-  --round: light-dark(#0b7285, #5fd0dc);
-  --review: light-dark(#a94f0c, #f7a766);
-  --judge: light-dark(#b5305f, #ff9abb);
-  --write: light-dark(#4a3a52, #eadff0);
-  --check: light-dark(#1b7140, #7fd79a);
+  --plan: light-dark(#3d6a9c, #a6c5ea);
+  --round: light-dark(#20777d, #88cfd2);
+  --review: light-dark(#95602c, #e6bb8e);
+  --judge: light-dark(#994c6b, #eaadc4);
+  --write: light-dark(#56616b, #d6dde2);
+  --check: light-dark(#3a7744, #a5d5a4);
 
   /* Mixed from the colours above */
   --veil: color-mix(in srgb, var(--ink) 9%, transparent); /* in the room: under the pointer */
@@ -82,6 +84,9 @@
   --bar: 4rem;
   --ground: var(--page); /* what a sign stands on, for the gap between it and its line */
 }
+/* As a colour, it is worked out once for the whole page. Inside the room, where every colour takes its dark
+   value, it would otherwise do the same. */
+@property --room { syntax: "<color>"; inherits: true; initial-value: #2f4a43; }
 :root[data-theme="light"] { --scheme: light; }
 :root[data-theme="dark"] { --scheme: dark; }
 
@@ -351,6 +356,7 @@ input[type="radio"] { border-radius: 50%; }
 
 #home { min-height: calc(100vh - var(--bar)); display: flex; flex-direction: column; }
 #research { flex: 1; padding: 2.25rem var(--side) 4.5rem; background: var(--page); }
+#research:has(#find-box:not([hidden])) { min-height: 100vh; } /* so that the page stays put when a search finds little */
 #research .head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .75rem 1.5rem; margin-bottom: 1rem; }
 #research h2 { font-size: 1.625rem; }
 #find-box { position: relative; flex: 1 1 17rem; }
@@ -530,10 +536,13 @@ dialog form { display: grid; gap: 1rem; }
   #runs { grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: 1rem; }
   .entry { grid-column: 1 / -1; }
   .leaf { grid-column: span 3; }
-  .leaf:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  [data-papers="1"] .leaf { grid-column: 1 / -1; }
   .line .face { grid-template-columns: auto minmax(0, 1fr) auto; }
   .line .sign { grid-row: 1 / span 2; }
   .line time { grid-area: 1 / 3 / span 2; }
+}
+@media (min-width: 40em) and (max-width: 59.99em) {
+  .leaf:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 @media (min-width: 48em) {
   #sign-in { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: center; }
@@ -557,14 +566,5 @@ dialog form { display: grid; gap: 1rem; }
   .known .front { padding-bottom: 1.25rem; }
   .known .who-works { padding-block: 0 1.5rem; }
   .known .who-works h2 { position: absolute; clip-path: inset(50%); }
-  /* What everybody does is there when it is asked for. */
-  .known .who-works { position: relative; z-index: 1; }
-  .known .route .what {
-    position: absolute; top: calc(100% + .4rem); inset-inline-start: -.8rem; display: block; width: max-content; max-width: 17rem; padding: .6rem .85rem .65rem;
-    border: 1px solid var(--line); border-radius: 10px; background: var(--raised); color: var(--ink); box-shadow: var(--float);
-    visibility: hidden; opacity: 0; translate: 0 -.25rem; transition: opacity var(--quick), translate var(--calm) var(--ease), visibility 0s var(--quick);
-  }
-  .known .route .what::before { content: ""; position: absolute; inset: -1rem 0 100%; } /* the way there, for the mouse */
-  .known .route .stage:nth-last-child(-n + 2) .what { inset-inline: auto 0; }
-  .known .route:not(.hushed) .stage:is(:hover, :focus-within) .what { visibility: visible; opacity: 1; translate: none; transition-delay: .1s, .1s, 0s; }
+  .known .who-works { position: relative; z-index: 1; } /* what comes up there lies over the list */
 }

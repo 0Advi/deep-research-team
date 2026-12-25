@@ -13,7 +13,7 @@ const NEWS = {
 };
 const ICON = document.querySelector("link[rel=icon]");
 const PLAIN = ICON.href;
-const DOT = PLAIN.replace("</svg>", "<circle cx='24' cy='8' r='7' fill='%23e0aef5' stroke='%2330163a' stroke-width='2'/></svg>");
+const DOT = PLAIN.replace("</svg>", "<circle cx='24' cy='8' r='7' fill='%239ed6c1' stroke='%232f4a43' stroke-width='2'/></svg>");
 
 const unseen = new Set(); // runs with news that nobody has looked at yet
 const shown = new Set(); // open notifications, which hold private text
