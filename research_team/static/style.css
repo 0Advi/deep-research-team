@@ -138,11 +138,12 @@ mark {
 .sign.by-you:is(.todo, .paused, .failed)::before { background: var(--ground); }
 .sign.by-you.todo::before { border-color: var(--edge); }
 .sign.by-you .icon { width: 56%; height: 56%; }
-/* At work: a ring that turns round it. Your turn: one that breathes. Both are small layers of their own,
-   because they may go on for half an hour beside a language model. */
 .sign:is(.live, .yours)::after { content: ""; position: absolute; inset: -6px; border: 2px solid var(--role); border-radius: 50%; }
-.sign.live::after { border-block-color: transparent; animation: turn 2.8s linear infinite; }
-.sign.yours::after { inset: -8%; border-radius: 26%; rotate: 45deg; animation: breathe 2.4s ease-in-out infinite; }
+/* At work: a ring that moves like the second hand of a watch, five small steps a second. A smooth turn would
+   have the whole screen drawn sixty times a second, for half an hour and beside a language model. */
+.sign.live::after { border-block-color: transparent; animation: turn 12s steps(60) infinite; }
+/* Your turn: one that breathes for a while, and then waits. */
+.sign.yours::after { inset: -8%; border-radius: 26%; rotate: 45deg; animation: breathe 2.4s ease-in-out 8; }
 @keyframes turn { to { rotate: 1turn; } }
 @keyframes breathe { 50% { opacity: .15; } }
 
@@ -324,6 +325,7 @@ input[type="radio"] { border-radius: 50%; }
 #runs .failed .status { color: var(--red); }
 #runs .waiting { background: var(--tint); }
 #runs .waiting .status { color: var(--action); font-weight: 700; }
+#runs .waiting .sign::after { animation: none; }
 
 .who-works { padding: 2rem var(--side) 2.5rem; }
 .who-works h2 { font-size: 1.1875rem; margin-bottom: 1.25rem; }

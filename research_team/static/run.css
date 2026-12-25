@@ -205,8 +205,9 @@ p.yours { color: var(--action); font-weight: 500; }
 .writing > .row:nth-last-child(1 of :not(.old)) > :first-child::after,
 .writing > :is(ul, ol):nth-last-child(1 of :not(.old)) > li:last-child > .row > :first-child::after {
   content: ""; display: inline-block; width: .5em; height: 1.1em; margin-inline-start: .15em; vertical-align: -.2em; border-radius: 2px;
-  background: var(--write); animation: breathe 1.2s ease-in-out infinite;
+  background: var(--write); animation: blink 1.1s steps(1) infinite;
 }
+@keyframes blink { 50% { opacity: 0; } }
 .prose > * + * { margin-top: 1.05rem; }
 .prose h2 { font-size: 1.4375rem; line-height: 1.28; margin-top: 1.1rem; }
 .prose h3 { font-size: 1.125rem; line-height: 1.35; margin-top: .5rem; }
@@ -331,7 +332,7 @@ thead { border-bottom: 2px solid var(--edge); }
   #progress { grid-column: 1 / -1; display: flex; gap: 3px; margin-top: .5rem; }
   #progress i { flex: 1; height: 4px; border-radius: 2px; background: var(--role); }
   #progress .todo { background: #ffffff2b; }
-  #progress .live { animation: breathe 2.4s ease-in-out infinite; }
+  #progress .live { opacity: .6; }
   #rail-body {
     display: none; position: absolute; inset: 100% 0 auto; max-height: calc(100dvh - 5rem); overflow: auto; overscroll-behavior: contain;
     padding: 1rem var(--gap) 1.5rem; background: var(--room); border-bottom: 1px solid var(--line);
