@@ -75,9 +75,16 @@ def number_sources(findings: list[dict]) -> list[dict]:
     sources: dict[str, dict] = {}
     for f in findings:
         source = sources.setdefault(
-            f["url"], {"n": len(sources) + 1, "url": f["url"], "title": f["title"], "evidence": []}
+            f["url"],
+            {
+                "n": len(sources) + 1,
+                "url": f["url"],
+                "title": f["title"],
+                "date": f.get("date", ""),  # runs saved by an older version lack it
+                "evidence": [],
+            },
         )
-        source["evidence"].append({"claim": f["claim"], "quote": f["quote"]})
+        source["evidence"].append({"id": f["id"], "claim": f["claim"], "quote": f["quote"]})
     return list(sources.values())
 
 

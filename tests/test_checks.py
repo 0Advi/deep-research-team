@@ -38,7 +38,7 @@ def test_quote_must_be_in_source(quote, expected):
 
 
 def test_citations():
-    finding = {"url": "u1", "title": "T", "claim": "c", "quote": "q"}
+    finding = {"id": "1-1", "url": "u1", "title": "T", "claim": "c", "quote": "q"}
     assert [s["n"] for s in number_sources([finding, finding, finding | {"url": "u2"}])] == [1, 2]
     assert citation_problems("Fine [1, 2].", 2) == []
     assert citation_problems("Bad [3] and [1].", 2) == ["These citations point to no source: [3]"]
@@ -272,5 +272,6 @@ def test_paper_records_become_plain_text():
         "url": "https://doi.org/10.1/x",
         "title": "Heat & cold (Energy, 2025)",
         "text": "Savings were 24 percent.",
+        "date": "2025",
     }
     assert web.paper(record | {"issued": {"date-parts": [[None]]}})["title"].endswith("(Energy)")

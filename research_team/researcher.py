@@ -20,8 +20,9 @@ from .errors import RETRY
 from .library import Library, relevant_parts
 from .llm import LLM
 from .schemas import Extraction, ResearcherState
+from .sources import fingerprint, kind
 from .verify import CITATION, quote_in_text, tidy_findings
-from .web import FetchError, fetch_page, search_papers, search_web
+from .web import FetchError, fetch_page, published, search_papers, search_web
 
 
 @dataclass
@@ -102,11 +103,16 @@ async def run_tool(call: dict, state: ResearcherState, deps: Deps) -> tuple[str,
                 raise FetchError("Only URLs from your web search results can be read")
             title = known[url]["title"]
             progress(task, "reading", title)
-            text = await deps.fetch(url)
-            text = relevant_parts(text, task["question"], deps.settings.page_chars)
-            return prompts.source_block(url, title, url, text), {
-                url: {"title": title, "text": text, "preview": False}
+            page = await deps.fetch(url)
+            text = relevant_parts(page, task["question"], deps.settings.page_chars)
+            item = {
+                "title": title,
+                "text": text,
+                "preview": False,
+                "date": published(page) or known[url].get("date", ""),
+                "print": await asyncio.to_thread(fingerprint, page),
             }
+            return prompts.source_block(url, title, url, text), {url: item}
 
         query = str(args.get("query", "")).strip()
         if not query:
@@ -130,7 +136,13 @@ async def run_tool(call: dict, state: ResearcherState, deps: Deps) -> tuple[str,
     blocks = [prompts.source_block(r["url"], r["title"], r["url"], r["text"]) for r in results]
     # A snippet must not replace a page that was already read in full.
     fresh = {
-        r["url"]: {"title": r["title"], "text": r["text"], "preview": name in PREVIEWS}
+        r["url"]: {
+            "title": r["title"],
+            "text": r["text"],
+            "preview": name in PREVIEWS,
+            "date": r.get("date", ""),
+            "print": fingerprint(r["text"]),
+        }
         for r in results
         if r["url"] not in known
     }
@@ -210,6 +222,8 @@ async def extract(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
                 "url": source["url"] if source else "",
                 "title": source["title"] if source else "Unknown source",
                 "preview": bool(source) and is_preview(source),
+                "kind": kind(source["url"] if source else ""),
+                "date": source.get("date", "") if source else "",
                 "verified": bool(source)
                 and await asyncio.to_thread(quote_in_text, f["quote"], source["text"]),
             }

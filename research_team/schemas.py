@@ -72,12 +72,16 @@ class Finding(TypedDict):
     title: str
     verified: bool
     preview: bool  # quoted from a search result, not from a page read in full
+    kind: str  # see sources.KINDS
+    date: str  # when the source says it was published: a year, a day or nothing
 
 
 class Evidence(TypedDict):
     title: str
     text: str
     preview: bool
+    date: str
+    print: bytes  # fingerprint of the whole text; `text` may be only a part of it
 
 
 class Doubt(TypedDict):
@@ -85,6 +89,12 @@ class Doubt(TypedDict):
 
     statement: str
     reason: str
+
+
+def fuller(old: dict[str, bytes], new: dict[str, bytes]) -> dict[str, bytes]:
+    """Merge fingerprints. One researcher may have read a page that another saw a preview of, and
+    the longer text has the longer fingerprint."""
+    return old | {url: p for url, p in new.items() if len(p) >= len(old.get(url, b""))}
 
 
 class ResearchState(TypedDict, total=False):
@@ -99,6 +109,7 @@ class ResearchState(TypedDict, total=False):
     plan: list[Question]
     round: int
     findings: Annotated[list[Finding], operator.add]
+    prints: Annotated[dict[str, bytes], fuller]  # url -> fingerprint of its text
     failures: Annotated[dict[str, str], operator.or_]  # question id -> error, "" once done
     rejected: Annotated[dict[str, str], operator.or_]  # finding id -> reason
     assessment: str

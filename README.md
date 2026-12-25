@@ -123,12 +123,18 @@ Plain code, not a model, does these checks (`verify.py`):
 - Each citation must point to a real source. A draft with problems goes back once. Anything still
   wrong is removed or shown as a warning.
 - Findings that repeat a quote are dropped, and quotes from a search preview are labelled.
+- Each source is labelled with its kind, such as research paper, government or press release, and with its
+  date if it gives one. Pages that carry the same text, like copies of one press release, count as one
+  source, and so do pages of one publisher (`sources.py`). A statement that cites only copies is listed
+  under "Double-check".
 
 Then a fact-checking agent compares each cited statement with its quotes. Doubtful statements go back
 to the writer once, and any that remain are listed above the report under "Double-check".
 
 This proves a quote exists, not that its source is right or that the claim interprets it well. The
-reviewer and the fact checker judge that, and they can be wrong.
+reviewer and the fact checker judge that, and they can be wrong. A source's kind is judged from its
+address, its date is what the page says about itself, and two articles that retell one study in their own
+words still count as two sources. So can a copy of which the agent only saw a short search preview.
 
 ### Security
 
@@ -160,9 +166,9 @@ uv run python -m research_team.evals --limit 1
 ```
 
 This runs real research on the questions in `evals.json` with your `.env` settings, so paid providers
-charge for it. It scores topics covered, quotes that are real, statements that passed the fact check, time
-and tokens, and saves everything in `data/evals`. The same model checks its own statements, so read some
-reports too.
+charge for it. It scores topics covered, quotes that are real, statements that passed the fact check,
+independent sources, time and tokens, and saves everything in `data/evals`. The same model checks its own
+statements, so read some reports too.
 
 ## CI/CD
 

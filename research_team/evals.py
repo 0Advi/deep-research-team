@@ -24,6 +24,7 @@ from .graph import build_graph
 from .library import Library
 from .llm import build_llm, build_research_llm
 from .researcher import Deps
+from .sources import independent
 from .verify import cited_statements
 
 QUESTIONS = Path(__file__).parent.parent / "evals.json"
@@ -41,6 +42,7 @@ def score(state: dict, expected: list[list[str]]) -> dict:
         "statements_ok": share(max(0, len(statements) - len(doubts)), len(statements)),
         "statements": len(statements),
         "sources": len(state["sources"]),
+        "independent": independent(state["sources"]),
         "rewrites": state["revisions"],
         "warnings": len(state["warnings"]),
     }

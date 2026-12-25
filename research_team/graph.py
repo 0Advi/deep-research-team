@@ -24,6 +24,7 @@ from .errors import RETRY, ModelOutputError, ModelRefusedError, explain
 from .library import terms
 from .researcher import Deps, build_researcher
 from .schemas import FactCheck, Plan, ResearchState, Review
+from .sources import describe, independent, only_copies
 from .verify import (
     CITATION,
     citation_problems,
@@ -122,11 +123,11 @@ researcher = build_researcher()
 async def research(state: dict, runtime: Runtime[Deps]) -> dict:
     """Run one researcher. A failure is recorded, not raised: raising would make LangGraph
     cancel the researchers still working beside it and lose what they had found."""
-    task, findings, note = state["task"], [], ""
+    task, findings, evidence, note = state["task"], [], {}, ""
     try:
         result = await researcher.ainvoke(state, context=runtime.context)
-        findings = result["findings"]
-        if not result.get("evidence"):
+        findings, evidence = result["findings"], result.get("evidence", {})
+        if not evidence:
             note = "Its searches returned nothing"
     except ModelRefusedError:
         note = "The model declined this question"
@@ -135,7 +136,9 @@ async def research(state: dict, runtime: Runtime[Deps]) -> dict:
         emit("progress", id=task["id"], stage="failed", detail="")
         return {"failures": {task["id"]: explain(error)}}
     emit("findings", id=task["id"], findings=findings, note=note)
-    return {"findings": findings, "failures": {task["id"]: ""}}
+    urls = {f["url"] for f in findings} & evidence.keys()
+    prints = {url: evidence[url].get("print", b"") for url in urls}
+    return {"findings": findings, "prints": prints, "failures": {task["id"]: ""}}
 
 
 def collect(state: ResearchState) -> Command:
@@ -148,18 +151,14 @@ def collect(state: ResearchState) -> Command:
     return Command(goto=fan_out(state["question"], failed))
 
 
+def describe_sources(state: ResearchState, findings: list[dict]) -> list[dict]:
+    return describe(number_sources(findings), state.get("prints", {}))
+
+
 async def review(state: ResearchState, runtime: Runtime[Deps]) -> Command:
     deps, round_ = runtime.context, state["round"]
     findings = usable(state["findings"], state.get("rejected", {}))
-    listing = "\n\n".join(
-        prompts.source_block(
-            f["id"],
-            f["title"] + (" (search preview, page not read)" if f.get("preview") else ""),
-            f["url"],
-            f"Claim: {f['claim']}\nQuote: {f['quote']}",
-        )
-        for f in findings
-    )
+    listing = prompts.evidence_block(findings, describe_sources(state, findings))
     questions = "\n".join(f"{q['id']}. {q['question']}" for q in state["plan"])
     result = await deps.llm.decide(
         Review,
@@ -187,7 +186,7 @@ async def review(state: ResearchState, runtime: Runtime[Deps]) -> Command:
 async def write(state: ResearchState, runtime: Runtime[Deps]) -> dict:
     findings = usable(state["findings"], state.get("rejected", {}))
     findings.sort(key=lambda f: [int(p) for p in f["id"].split("-")])
-    sources = number_sources(findings)
+    sources = describe_sources(state, findings)
     emit("draft_start", sources=sources)
     if not findings:
         return {"draft": NO_EVIDENCE, "sources": [], "problems": []}
@@ -293,7 +292,21 @@ def check_citations(state: ResearchState) -> Command:
     warnings = citation_problems(report, count) if count else []
     if not state.get("fact_checked", True):
         warnings.append("The fact check could not be completed")
-    emit("report", report=report, sources=state["sources"], warnings=warnings, doubts=doubts)
+    # Reported but not sent back: the statement may well be true, and a rewrite costs money.
+    doubted = {d["statement"] for d in doubts}
+    copied = [
+        {"statement": s["text"], "reason": reason}
+        for s in cited_statements(report)
+        if s["text"] not in doubted and (reason := only_copies(s, state["sources"]))
+    ]
+    emit(
+        "report",
+        report=report,
+        sources=state["sources"],
+        independent=independent(state["sources"]),
+        warnings=warnings,
+        doubts=doubts + copied,
+    )
     return Command(goto="remember", update={"report": report, "warnings": warnings})
 
 
