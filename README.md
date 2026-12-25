@@ -65,6 +65,18 @@ failing, a version without its question still gives you a report.
 The first run stays as it is, and you can delete either one without the other. Reused quotes are not read
 again, so a page may have changed since.
 
+### Settle disagreements between sources
+
+A run can also look for findings that can't both be true (`settle_disagreements`). Each case gets a
+researcher of its own in the next round, who knows both sides and looks for the original data or for what
+explains the difference. A judge then says which side is better supported, that both can be right, or that
+the evidence doesn't settle it. The report lists every case with both sides, the ruling and its reason.
+
+This costs more, so it is off by default: one call to compare the findings of each round, up to three more
+researchers in the next one, and one call to judge each case. Once `MAX_ROUNDS` is used up, cases are judged
+without more research. If a step of it fails, the report is written without it. You can also ask for it in a
+new version of a finished report. A ruling is a model's opinion, so read both quotes.
+
 ### Find documents by meaning
 
 By default, document search only matches words, so "rent" does not find "lease". Set `EMBED_MODEL` in
@@ -113,6 +125,11 @@ graph TD
   collect --> review
   review -- gaps found --> research
   review --> write
+  review -. if you asked for it .-> compare[compare: find contradictions]
+  compare -- gaps and contradictions --> research
+  compare --> settle[settle: judge each contradiction]
+  settle --> write
+  settle -.-> choose
   review -. if you asked for it .-> choose{choose: you pick the evidence}
   choose -- your questions --> research
   choose --> write
@@ -123,11 +140,12 @@ graph TD
 ```
 
 `research` is a subgraph: `agent <-> tools`, then `extract`. A new version of a run starts at `research`,
-`review`, `choose` or `write`, with what it reuses already in its state (`branch.py`).
+`review`, `compare`, `choose` or `write`, with what it reuses already in its state (`branch.py`).
 
 | LangGraph feature | Used for | Where |
 |---|---|---|
 | `Send` | One parallel researcher per question, each with private state | `graph.py`, `fan_out` |
+| `Send` from any node | Sending out more researchers for gaps, contradictions and your questions | `graph.py`, `next_round` |
 | `interrupt` and `Command(resume=...)` | Approving the plan, choosing the evidence | `graph.py`, `approve` and `choose` |
 | `interrupt` after a join | Re-running only the researchers that failed | `graph.py`, `collect` |
 | Subgraph | The tool-using researcher | `researcher.py` |
@@ -153,6 +171,8 @@ Plain code, not a model, does these checks (`verify.py`):
   date if it gives one. Pages that carry the same text, like copies of one press release, count as one
   source, and so do pages of one publisher (`sources.py`). A statement that cites only copies is listed
   under "Double-check".
+- If a run settles disagreements, a statement that repeats the weaker side is doubted when the report never
+  cites the other side.
 
 Then a fact-checking agent compares each cited statement with its quotes. Doubtful statements go back
 to the writer once, and any that remain are listed above the report under "Double-check".

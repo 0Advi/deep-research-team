@@ -7,6 +7,7 @@ stays as it is, and either one can be continued or deleted without the other.
 from langgraph.types import Send
 
 from .choices import LEFT_OUT, Choice, apply_choices, leaves_out, sources_to_avoid
+from .disagreements import current, listed, without_research
 from .graph import fan_out, numbered
 from .verify import usable
 
@@ -62,6 +63,11 @@ def carry_over(
         "rejected": rejected,
         "pinned": [i for i in chosen["pinned"] if i in ids],
         "avoid": sources_to_avoid(state["findings"], chosen["rejected"], state.get("avoid", [])),
+        "disagreements": [
+            d if d["question_id"] in {q["id"] for q in known} else without_research(d)
+            for d in state.get("disagreements", [])
+            if {d["first"], d["second"]} <= ids
+        ],
     }
     if "assessment" in state:  # otherwise the run was cut off before its first review
         # The old review may be about what is no longer there.
@@ -71,13 +77,19 @@ def carry_over(
 
 
 def first_step(
-    seed: dict, added: list[dict], reviewed: bool, choose_evidence: bool
+    seed: dict,
+    added: list[dict],
+    reviewed: bool,
+    choose_evidence: bool = False,
+    settle_disagreements: bool = False,
 ) -> str | list[Send]:
     """Where the new version starts. `reviewed`: the reviewer has judged exactly what is reused."""
     if added:
         return fan_out(seed, added)
     if not reviewed:
         return "review"
+    if settle_disagreements:
+        return "compare"
     return "choose" if choose_evidence else "write"
 
 
@@ -111,6 +123,9 @@ def history(parent: str, seed: dict, added: list[dict], notes: dict[str, str]) -
                 "gaps": seed["gaps"],
             }
         )
+    findings = usable(seed["findings"], rejected)
+    if cases := current(seed["disagreements"], findings):
+        events.append({"type": "disagreements", "items": listed(cases, findings, [])})
     if pinned or any(reason in (None, LEFT_OUT) for reason in rejected.values()):
         choice = {"rejected": rejected, "pinned": pinned, "questions": added}
         events.append({"type": "evidence_chosen", **choice})

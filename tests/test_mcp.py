@@ -30,3 +30,5 @@ async def test_other_programs_can_research_and_read(deps, open_client):
         report = await call("research", question="Do heat pumps save money in winter?")
         assert report.startswith("# Do heat pumps save money in winter?") and "[1]" in report
         assert "Researching" in steps and "Writing the report" in steps
+        settled = await call("research", question="Do they last?", settle_disagreements=True)
+        assert settled.startswith("# Do they last?")

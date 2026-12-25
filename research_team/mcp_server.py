@@ -29,6 +29,7 @@ from .runs import total_tokens
 STEPS = {
     "round": "Researching",
     "review": "Reviewing the evidence",
+    "disagreements": "Settling disagreements between sources",
     "draft_start": "Writing the report",
     "fact_check": "Checking each statement against its quotes",
 }
@@ -51,14 +52,21 @@ def create_server(settings: Settings, deps: Deps) -> MCPServer:
             return db.execute(sql, values).fetchall()
 
     @server.tool()
-    async def research(question: str, ctx: Context) -> str:
+    async def research(question: str, ctx: Context, settle_disagreements: bool = False) -> str:
         """Research a question and return a cited, fact-checked report. Takes minutes, and much
-        longer with a local model. With a paid model it costs money. The report is not saved."""
+        longer with a local model. With a paid model it costs money. The report is not saved.
+        settle_disagreements also researches and judges contradictions between sources, which
+        takes longer and costs more."""
         usage, events, step = UsageMetadataCallbackHandler(), [], 0
         graph = build_graph(InMemorySaver(), InMemoryStore())
         run_id = uuid.uuid4().hex
         stream = graph.astream(
-            {"run_id": run_id, "question": question, "auto_approve": True},
+            {
+                "run_id": run_id,
+                "question": question,
+                "auto_approve": True,
+                "settle_disagreements": settle_disagreements,
+            },
             {
                 "configurable": {"thread_id": run_id},
                 "callbacks": [usage],

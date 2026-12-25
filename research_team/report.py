@@ -1,6 +1,7 @@
 """A finished run as one Markdown file, for downloads and for other programs."""
 
 from .choices import LEFT_OUT
+from .disagreements import ruling
 from .sources import notes
 
 
@@ -30,6 +31,11 @@ def report_markdown(question: str, events: list[dict]) -> str | None:
         lines += ["", "## Evidence left out by hand"]
         # Several researchers may have found the same thing.
         lines += dict.fromkeys(f"- {f['claim']} ({f['title']})" for f in dropped)
+    if report.get("disagreements"):
+        lines += ["", "## Disagreements between sources"]
+    for d in report.get("disagreements", []):
+        lines.append(f"- **{d['about']}**: {ruling(d)}")
+        lines += [f"  - Source {side['n']}: {side['claim']}" for side in d["sides"]]
     if report.get("doubts"):
         lines += ["", "## Statements to double-check"]
         lines += [f"- {d['statement']} ({d['reason']})" for d in report["doubts"]]

@@ -52,6 +52,25 @@ class FactCheck(BaseModel):
     checks: list[StatementCheck]
 
 
+class Contradiction(BaseModel):
+    first_id: str = Field(description="Id of one finding")
+    second_id: str = Field(description="Id of the finding that contradicts it")
+    about: str = Field(description="What they disagree about, in a few words")
+    question: str = Field(description="A question whose answer would show which side is right")
+
+
+class Comparison(BaseModel):
+    contradictions: list[Contradiction] = Field(description="Empty if nothing contradicts")
+
+
+class Ruling(BaseModel):
+    # The reader sees this reason, but not which side was called the first.
+    reason: str = Field(
+        description="What decides it, in one or two short sentences. Call a source by its title"
+    )
+    verdict: Literal["first", "second", "both", "unclear"]
+
+
 class Draft(BaseModel):
     text: str = Field(description="The complete text that was asked for, in Markdown")
 
@@ -91,6 +110,20 @@ class Doubt(TypedDict):
     reason: str
 
 
+class Disagreement(TypedDict):
+    """Two findings that can't both be true, and what a judge made of them."""
+
+    id: str
+    first: str  # finding ids
+    second: str
+    about: str
+    question: str  # what would show which side is right
+    question_id: str  # that question's id once a researcher was sent out with it
+    basis: list[str]  # ids of further findings that the judge saw
+    verdict: str  # as in Ruling; "" means not judged
+    reason: str
+
+
 def fuller(old: dict[str, bytes], new: dict[str, bytes]) -> dict[str, bytes]:
     """Merge fingerprints. One researcher may have read a page that another saw a preview of, and
     the longer text has the longer fingerprint."""
@@ -105,6 +138,7 @@ class ResearchState(TypedDict, total=False):
     follows: str  # id of the run this one follows up on
     auto_approve: bool
     choose_evidence: bool  # pause before writing, for the user to choose the evidence
+    settle_disagreements: bool  # look for contradictions, and have each one researched and judged
     memories: list[dict]
     feedback: str
     plan: list[Question]
@@ -119,6 +153,9 @@ class ResearchState(TypedDict, total=False):
     avoid: list[str]  # addresses of the sources that the user left out completely
     assessment: str
     gaps: list[Question]
+    asks: list[Question]  # gaps that `compare` sends out along with its own questions
+    disagreements: list[Disagreement]
+    compared: list[str]  # ids of the findings that `compare` has seen
     sources: list[dict]
     draft: str
     problems: list[str]
@@ -135,6 +172,7 @@ class ResearcherState(TypedDict, total=False):
     overall_question: str
     task: Question
     avoid: list[str]  # see ResearchState
+    sides: list[Finding]  # the two findings to settle, if that is the task
     messages: Annotated[list, add_messages]
     evidence: Annotated[dict[str, Evidence], operator.or_]
     steps: int

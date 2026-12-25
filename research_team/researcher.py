@@ -79,12 +79,15 @@ async def agent(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
     deps, task = runtime.context, state["task"]
     messages, new = state.get("messages", []), []
     if not messages:
+        brief = (
+            f"Overall question: {state['overall_question']}\n\n"
+            f"Your sub-question: {task['question']}\nWhy it matters: {task['why']}"
+        )
+        if state.get("sides"):
+            brief += f"\n\n{prompts.two_sides(state['sides'])}"
         new = [
             SystemMessage(prompts.system(prompts.RESEARCH, max_steps=deps.settings.max_steps)),
-            HumanMessage(
-                f"Overall question: {state['overall_question']}\n\n"
-                f"Your sub-question: {task['question']}\nWhy it matters: {task['why']}"
-            ),
+            HumanMessage(brief),
         ]
     progress(task, "thinking")
     reply = await deps.researcher.act([*messages, *new], TOOLS, {"question": task["question"]})

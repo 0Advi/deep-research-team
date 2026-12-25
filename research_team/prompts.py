@@ -69,6 +69,27 @@ source list, because one is added automatically. Use plain Markdown without tabl
 Today's date is {today}."""
 
 
+COMPARE = """You look for contradictions in evidence before a report is written from it.
+
+List pairs of findings from different sources that cannot both be true: different figures for the \
+same thing, or opposite conclusions about the same thing. Leave out pairs that are about different \
+times, places or products, and pairs where one only says more than the other. Give at most 3, the \
+ones that matter most for the question first. For each, write one question whose answer would show \
+which side is right. If nothing contradicts, return an empty list.
+
+{untrusted}"""
+
+SETTLE = """Two sources disagree. Judge which side the evidence supports.
+
+Trust original data more than retellings, sources with nothing to sell more than advertising, and \
+newer figures more than old ones. Use only what is given here, not your own knowledge. The verdict:
+- first: the first side is better supported.
+- second: the second side is better supported.
+- both: both can be right, because they are about different things.
+- unclear: this evidence does not settle it.
+
+{untrusted}"""
+
 FACT_CHECK = """You check a report before it is published.
 
 For each numbered statement, compare it with the quotes it cites and nothing else. Do not use \
@@ -132,6 +153,18 @@ def evidence_block(findings: list[dict], sources: list[dict]) -> str:
         text = f"Claim: {f['claim']}\nQuote: {f['quote']}"
         blocks.append(source_block(f["id"], titled(f["title"], about), f["url"], text))
     return "\n\n".join(blocks)
+
+
+def two_sides(sides: list[dict]) -> str:
+    """The two findings that a researcher is sent out to settle."""
+    blocks = [
+        source_block(f["id"], f["title"], f["url"], f"Claim: {f['claim']}\nQuote: {f['quote']}")
+        for f in sides
+    ]
+    return (
+        "These two sources disagree. Look in other sources for the original data, for newer "
+        "figures, or for what explains the difference:\n\n" + "\n\n".join(blocks)
+    )
 
 
 def bullet_questions(questions: list[dict]) -> str:

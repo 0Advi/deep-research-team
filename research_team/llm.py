@@ -7,6 +7,7 @@ rule-based demo uses it.
 
 import re
 from collections.abc import AsyncIterator
+from itertools import combinations
 from typing import Protocol
 from uuid import uuid4
 
@@ -166,6 +167,25 @@ class DemoLLM:
             "gaps": gaps,
         }
 
+    def _comparison(self, data):
+        pairs = []
+        for one, other in combinations(data["findings"], 2):
+            a, b = set(terms(one["claim"])), set(terms(other["claim"]))
+            # Years aside: two sources may well speak of different ones.
+            figures = [set(re.findall(r"\b(?!(?:19|20)\d\d\b)\d+", " ".join(w))) for w in (a, b)]
+            shared = a & b - figures[0]
+            if all(figures) and figures[0].isdisjoint(figures[1]) and len(shared) >= 4:
+                about = " ".join(sorted(shared, key=one["claim"].lower().index)[:4])
+                pair = {"first_id": one["id"], "second_id": other["id"], "about": about}
+                pairs.append(pair | {"question": f"{about}: which figures are right"})
+        return {"contradictions": pairs}
+
+    def _ruling(self, data):
+        first, second = (f.get("date") or "" for f in data["sides"])
+        if not first or not second or first == second:
+            return {"reason": "These rules only compare dates.", "verdict": "unclear"}
+        return {"reason": "It is newer.", "verdict": "first" if first > second else "second"}
+
     async def act(self, messages, tools, data):
         task = data["question"]
         results = [m for m in messages if isinstance(m, ToolMessage)]
@@ -204,6 +224,11 @@ class DemoLLM:
                 for f in points:
                     yield f"- {cite(f)}\n"
                 yield "\n"
+        if data["disagreements"]:
+            yield "## Where sources disagree\n\n"
+            for d in data["disagreements"]:
+                yield "- " + " ".join(f"{s['claim']} [{s['n']}]" for s in d["sides"]) + "\n"
+            yield "\n"
         if data["gaps"]:
             yield "## Open questions\n\n"
             for g in data["gaps"]:

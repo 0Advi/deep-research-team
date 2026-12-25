@@ -58,6 +58,7 @@ class NewRun(BaseModel):
     auto_approve: bool = False
     follows: str = ""  # id of a finished run this question follows up on
     choose_evidence: bool = False  # pause before the report is written
+    settle_disagreements: bool = False  # research and judge contradictions; costs more
 
 
 class FollowUp(BaseModel):
@@ -83,6 +84,7 @@ class NewVersion(BaseModel):
     plan: list[Text] | None = Field(default=None, min_length=1, max_length=50)
     choices: dict[str, Choice] = Field(default={}, max_length=500)
     choose_evidence: bool = False
+    settle_disagreements: bool = False
 
 
 def create_app(settings: Settings | None = None, deps: Deps | None = None) -> FastAPI:

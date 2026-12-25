@@ -112,7 +112,7 @@ class RunManager:
             raise Conflict("This run has no research to reuse yet.")
         seed, added, fewer = carry_over(saved.values, plan, choices)
         reviewed = not fewer and not {"research", "collect", "review"} & set(saved.next)
-        step = first_step(seed, added, reviewed, options.get("choose_evidence", False))
+        step = first_step(seed, added, reviewed, **options)
         run = self._new_run(old["question"], branch_of=run_id)
         # The state goes first, so that a crash can't leave a run that would start from nothing.
         await self.graph.aupdate_state(

@@ -142,6 +142,11 @@ def describe(sources: list[dict], prints: dict[str, bytes]) -> list[dict]:
     return described
 
 
+def original(source: dict) -> int:
+    """The number of the first source that carries this source's text."""
+    return source["same_as"] if source.get("why") == "text" else source["n"]
+
+
 def independent(sources: list[dict]) -> int:
     return sum(s.get("same_as") is None for s in sources)
 
@@ -161,8 +166,7 @@ def notes(source: dict, names: dict[int, str] | None = None) -> list[str]:
 def only_copies(statement: dict, sources: list[dict]) -> str | None:
     """A reason if a statement cites several sources that all carry one text."""
     cited = [s for s in sources if s["n"] in statement["cited"]]
-    texts = {s["same_as"] if s.get("why") == "text" else s["n"] for s in cited}
-    if len(cited) < 2 or len(texts) > 1:
+    if len(cited) < 2 or len({original(s) for s in cited}) > 1:
         return None
     numbers = [str(s["n"]) for s in cited]
     listed = f"{', '.join(numbers[:-1])} and {numbers[-1]}"
