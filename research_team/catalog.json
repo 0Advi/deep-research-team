@@ -1,0 +1,149 @@
+{
+  "as_of": "2026-12-26",
+  "local": [
+    {
+      "name": "qwen3.5:4b-q4_K_M",
+      "size": 3300000000,
+      "needs": "0.31.2",
+      "think": false,
+      "about": "The best small one with tools: 39 of 40 tasks right in an independent test."
+    },
+    {
+      "name": "lfm3:1.7b",
+      "size": 1700000000,
+      "needs": "0.40.12",
+      "options": {"temperature": 0.1, "top_k": 50, "repeat_penalty": 1.1},
+      "about": "The fastest. Good with tools and forms, but it knows less and reasons less. A fine choice for the researchers."
+    },
+    {
+      "name": "granite4.1:3b",
+      "size": 2100000000,
+      "about": "Answers without thinking first, so it writes less. Not tested by others for this kind of work yet."
+    },
+    {
+      "name": "bonsai-2:9b",
+      "size": 3200000000,
+      "needs": "0.40.18",
+      "think": false,
+      "options": {"temperature": 0.7, "top_k": 20, "top_p": 0.8},
+      "about": "An experiment: a model twice as large, pressed into the same space."
+    },
+    {
+      "name": "nemotron-3.5-bolt:e2b",
+      "size": 4100000000,
+      "needs": "0.40.23",
+      "about": "New from NVIDIA, made for using tools several times in a row."
+    },
+    {
+      "name": "qwen3:4b",
+      "size": 2497293931,
+      "about": "What this app was tuned with. It always thinks first, which takes time."
+    },
+    {
+      "name": "qwen3.5:9b-q4_K_M",
+      "size": 6600000000,
+      "needs": "0.31.2",
+      "think": false,
+      "about": "The bigger brother of qwen3.5:4b, for computers with 16 GB of memory."
+    },
+    {
+      "name": "gemma4:12b",
+      "size": 8000000000,
+      "needs": "0.31.2",
+      "about": "From Google, for computers with 16 GB of memory."
+    },
+    {
+      "name": "lfm2.5:24b",
+      "size": 15000000000,
+      "about": "Quick for its size, for computers with 32 GB of memory. It always thinks first."
+    }
+  ],
+  "embedders": [
+    {
+      "name": "embeddinggemma:300m",
+      "size": 622000000,
+      "about": "Understands over 100 languages."
+    },
+    {
+      "name": "embeddinggemma-2:270m",
+      "size": 378000000,
+      "needs": "0.40.0",
+      "about": "Its newer and smaller successor."
+    },
+    {
+      "name": "all-minilm",
+      "size": 46000000,
+      "about": "Tiny and quick, for documents in English."
+    }
+  ],
+  "providers": [
+    {"id": "ollama", "name": "Ollama", "about": ""},
+    {"id": "demo", "name": "Demo mode", "about": "", "models": ["rules"]},
+    {
+      "id": "gemini",
+      "name": "Google Gemini",
+      "about": "Free with a Google account, up to a limit per day. Google may use what it gets in free use to improve its products.",
+      "address": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "key_page": "https://aistudio.google.com/apikey",
+      "variable": "GEMINI_API_KEY",
+      "models": ["gemini-helium", "gemini-3.5-flash-lite", "gemini-3.8-flash"],
+      "free": true,
+      "parallel": 2,
+      "effort": "low"
+    },
+    {
+      "id": "openrouter",
+      "name": "OpenRouter",
+      "about": "Many models with one key. Those that end in :free cost nothing, up to 50 requests a day. That is enough for about three small reports.",
+      "address": "https://openrouter.ai/api/v1",
+      "check": "/key",
+      "key_page": "https://openrouter.ai/settings/keys",
+      "variable": "OPENROUTER_API_KEY",
+      "models": ["nvidia/nemotron-3.5-super-vl:free", "z-ai/glm-5.3:free"],
+      "free": true,
+      "parallel": 1
+    },
+    {
+      "id": "groq",
+      "name": "Groq",
+      "about": "Very fast. Without paying, there are tight limits per minute and per day, so a report may have to be continued later.",
+      "address": "https://api.groq.com/openai/v1",
+      "key_page": "https://console.groq.com/keys",
+      "variable": "GROQ_API_KEY",
+      "models": ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"],
+      "free": true,
+      "parallel": 1,
+      "small": true
+    },
+    {
+      "id": "anthropic",
+      "name": "Claude",
+      "about": "From Anthropic. Paid by use. Haiku is the cheapest, Opus the best. Claude Opus 5.6 keeps what it gets for 30 days.",
+      "key_page": "https://platform.claude.com/settings/keys",
+      "variable": "ANTHROPIC_API_KEY",
+      "models": ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"]
+    },
+    {
+      "id": "openai",
+      "name": "OpenAI",
+      "about": "Paid by use.",
+      "key_page": "https://platform.openai.com/api-keys",
+      "variable": "OPENAI_API_KEY",
+      "models": ["gpt-6.2-sol"]
+    },
+    {
+      "id": "deepseek",
+      "name": "DeepSeek",
+      "about": "Paid by use, but cheap: a million tokens cost 15 to 30 cents to read and 60 to 120 cents to write.",
+      "address": "https://api.deepseek.com",
+      "key_page": "https://platform.deepseek.com",
+      "variable": "DEEPSEEK_API_KEY",
+      "models": ["deepseek-flash"]
+    },
+    {
+      "id": "own",
+      "name": "Your own server",
+      "about": "A program with an API like OpenAI’s, on this computer or another one of yours. LM Studio, for example, answers at http://localhost:1234/v1."
+    }
+  ]
+}

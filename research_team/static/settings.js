@@ -1,7 +1,8 @@
 /** The settings panel: theme, notifications, the model in use, signing out. */
 
-import { signOut } from "./api.js";
+import { api, signOut } from "./api.js";
 import { $, act, setText } from "./dom.js";
+import * as models from "./models.js";
 import { cross } from "./motion.js";
 import * as notify from "./notify.js";
 
@@ -19,9 +20,9 @@ function drawNotify() {
   setText($("notify-note"), NOTIFY_NOTES[state]);
 }
 
-export function startSettings(info) {
-  setText($("model"), info.provider === "demo" ? "Demo mode, no AI model"
-    : info.model + (info.research_model ? `, with ${info.research_model} for the researchers` : ""));
+export function startSettings() {
+  models.watch(({ team, researchers }) => setText($("model-now"), team.startsWith("demo:") ? "Demo mode, no AI."
+    : `${models.short(team)}${researchers ? `, with ${models.short(researchers)} for the researchers` : ""}.`));
 
   const theme = localStorage.getItem("theme") ?? "";
   for (const choice of document.querySelectorAll("[name=theme]")) {
@@ -38,6 +39,13 @@ export function startSettings(info) {
     drawNotify();
   };
   drawNotify();
+
+  api("settings").then(({ awake, can_stay_awake: possible }) => {
+    $("awake-box").hidden = !possible;
+    $("awake").checked = awake;
+  }).catch(() => {}); // then the choice stays hidden
+  $("awake").onchange = () => act($("awake"), $("settings-error"), () =>
+    api("settings", { method: "PUT", json: { awake: $("awake").checked } }));
 
   $("sign-out").onclick = () => act($("sign-out"), $("settings-error"), signOut);
 }

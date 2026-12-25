@@ -11,6 +11,7 @@ import ipaddress
 import re
 import socket
 import textwrap
+from urllib.parse import quote
 
 import httpx
 import trafilatura
@@ -18,10 +19,13 @@ from ddgs import DDGS
 from ddgs.engines.yahoo import Yahoo
 from ddgs.exceptions import DDGSException
 
-from .library import pdf_pages
+from .library import pdf_pages, safe_xml
 
 MAX_BYTES, MAX_REDIRECTS, SEARCH_ATTEMPTS = 5_000_000, 5, 3
 USER_AGENT = "Mozilla/5.0 (compatible; research-reader/1.0)"
+LINK = re.compile(r"https?://[^\s<>\"']+")
+DOI = re.compile(r"https?://(?:dx\.)?doi\.org/(10\.\S+)")
+SHORTEST_PAPER = 4_000  # characters. Less than that is most likely only the abstract
 PUBLISHED = re.compile(r"Published: (\d{4}-\d\d-\d\d)\n")
 
 # On Yahoo's page, some results contain all the results after them. `ddgs` takes every text inside
@@ -113,6 +117,8 @@ async def fetch_page(link: str) -> str:
         text = await asyncio.to_thread(trafilatura.extract, body, include_comments=False)
         if text and (day := await asyncio.to_thread(page_date, body)):
             text = f"Published: {day}\n{text}"  # so that the model can judge its age as well
+    elif kind in ("application/xml", "text/xml"):
+        text = await asyncio.to_thread(article_text, body)
     elif kind.startswith("text/") or kind == "application/json":
         text = body.decode(response.encoding or "utf-8", "replace")
     else:
@@ -120,6 +126,71 @@ async def fetch_page(link: str) -> str:
     if not text or not text.strip():
         raise FetchError("The page has no readable text. It may need JavaScript or a login")
     return text
+
+
+def article_text(body: bytes) -> str:
+    """The headings and paragraphs of a journal article in XML."""
+    try:
+        root = safe_xml(body)
+    except ValueError as e:
+        raise FetchError("The file could not be read") from e
+    main = root.find(".//body")
+    parts = (main if main is not None else root).iter("title", "p", "td")
+    return "\n".join(" ".join("".join(part.itertext()).split()) for part in parts)
+
+
+async def _ask(address: str, **params) -> dict:
+    """What a public service answers, or nothing."""
+    headers = {"User-Agent": USER_AGENT}
+    try:
+        async with httpx.AsyncClient(timeout=10, follow_redirects=True) as client:
+            reply = await client.get(address, params=params, headers=headers)
+            reply.raise_for_status()
+            answer = reply.json()
+    except (httpx.HTTPError, ValueError):
+        return {}
+    return answer if isinstance(answer, dict) else {}
+
+
+async def open_copy(doi: str) -> tuple[str, str] | None:
+    """The full text of a paper and where it is, if somebody keeps a free copy of it."""
+    work = await _ask(
+        f"https://api.openalex.org/works/doi:{quote(doi)}", select="ids,best_oa_location,locations"
+    )
+    places: dict[str, str] = {}  # what to load -> what to show
+    if number := re.search(r"\d+$", (work.get("ids") or {}).get("pmcid") or ""):
+        archive = "https://www.ebi.ac.uk/europepmc/webservices/rest"
+        shown = f"https://europepmc.org/article/PMC/PMC{number[0]}"
+        places[f"{archive}/PMC{number[0]}/fullTextXML"] = shown
+    known = [work.get("best_oa_location"), *(work.get("locations") or [])]
+    free = [place for place in known if place and place.get("is_oa")]
+    for kind in ("pdf_url", "landing_page_url"):
+        for place in free:
+            if (link := place.get(kind)) and not DOI.match(link):
+                places.setdefault(link, link)
+    for link, shown in list(places.items())[:3]:
+        try:
+            text = await fetch_page(link)
+        except FetchError:
+            continue
+        if len(text) >= SHORTEST_PAPER:
+            return text, shown
+    return None
+
+
+async def archived_copy(link: str) -> tuple[str, str] | None:
+    """What the Internet Archive has kept of a page, and where."""
+    answer = await _ask("https://archive.org/wayback/available", url=link)
+    found = (answer.get("archived_snapshots") or {}).get("closest") or {}
+    if found.get("status") != "200":
+        return None
+    at = f"https://web.archive.org/web/{found['timestamp']}"
+    try:
+        return await fetch_page(
+            f"{at}id_/{link}"
+        ), f"{at}/{link}"  # id_: without its own bar on top
+    except FetchError:
+        return None
 
 
 def paper(item: dict) -> dict:
@@ -133,7 +204,14 @@ def paper(item: dict) -> dict:
         "title": f"{title} ({details})" if details else title,
         "text": re.sub(r"\s+", " ", abstract).strip()[:2500],
         "date": str(year or ""),
+        "authors": authors(item.get("author", [])),
     }
+
+
+def authors(people: list[dict]) -> str:
+    """Names as reference managers want them: "Meyer, Anna and Kim, Bo"."""
+    names = [", ".join(filter(None, (p.get("family"), p.get("given")))) for p in people]
+    return " and ".join(name for name in names if name)
 
 
 async def search_papers(query: str, limit: int = 5) -> list[dict]:
@@ -142,7 +220,7 @@ async def search_papers(query: str, limit: int = 5) -> list[dict]:
         "query.bibliographic": query,
         "rows": limit,
         "filter": "has-abstract:true,type:journal-article",
-        "select": "DOI,title,abstract,issued,container-title",
+        "select": "DOI,title,abstract,issued,container-title,author",
     }
     try:
         async with httpx.AsyncClient(timeout=30) as client:

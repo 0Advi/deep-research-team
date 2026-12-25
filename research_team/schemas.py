@@ -128,6 +128,11 @@ class Finding(TypedDict):
     preview: bool  # quoted from a search result, not from a page read in full
     kind: str  # see sources.KINDS
     date: str  # when the source says it was published: a year, a day or nothing
+    before: str  # what stands around the quote in the source
+    after: str
+    link: str  # where a page is on the web, if the user added it to the documents
+    copy: str  # where the text was read, if not at the source itself
+    authors: str
 
 
 class Evidence(TypedDict):
@@ -135,6 +140,9 @@ class Evidence(TypedDict):
     text: str
     preview: bool
     date: str
+    link: str
+    copy: str
+    authors: str
     print: bytes  # fingerprint of the whole text; `text` may be only a part of it
 
 
@@ -174,6 +182,8 @@ class ResearchState(TypedDict, total=False):
     auto_approve: bool
     choose_evidence: bool  # pause before writing, for the user to choose the evidence
     settle_disagreements: bool  # look for contradictions, and have each one researched and judged
+    quick: bool  # one researcher, no plan, no reviewer and no second draft
+    look: dict  # where the researchers may look (choices.Look); empty means everywhere
     memories: list[dict]
     feedback: str
     plan: list[Question]
@@ -182,6 +192,7 @@ class ResearchState(TypedDict, total=False):
     findings: Annotated[list[Finding], operator.add]
     prints: Annotated[dict[str, bytes], fuller]  # url -> fingerprint of its text
     failures: Annotated[dict[str, str], operator.or_]  # question id -> error, "" once done
+    skipped: Annotated[list[Question], operator.add]  # nobody took these, because of `Deps.hurry`
     # Finding id -> reason, or None if the user took it back in.
     rejected: Annotated[dict[str, str | None], operator.or_]
     pinned: list[str]  # ids of the findings that the user wants in the report
@@ -207,6 +218,7 @@ class ResearcherState(TypedDict, total=False):
     overall_question: str
     task: Question
     avoid: list[str]  # see ResearchState
+    look: dict
     sides: list[Finding]  # the two findings to settle, if that is the task
     messages: Annotated[list, add_messages]
     evidence: Annotated[dict[str, Evidence], operator.or_]

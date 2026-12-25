@@ -5,24 +5,51 @@ streamed prose. `data` carries the same facts as the prompt in structured form; 
 rule-based demo uses it.
 """
 
+import json
 import re
 from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
 from itertools import combinations
 from typing import Protocol
 from uuid import uuid4
 
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage, ToolMessage
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
-from .config import Settings
 from .errors import ModelCutOffError, ModelOutputError, ModelRefusedError
 from .library import terms
 from .schemas import Ruling
 
 LAST_THOUGHTS = 6_000  # characters. They often end in a draft of the answer
+# Ways to get a reply that fits a schema. Not every provider knows the first one.
+METHODS = ("json_schema", "function_calling", "json_mode")
+
+
+@dataclass(frozen=True)
+class Model:
+    """A model, and how to reach it."""
+
+    provider: str  # an id in catalog.json
+    name: str
+    address: str = ""  # of an API like OpenAI's. Claude, OpenAI and Ollama have ways of their own
+    key: str = field(default="", repr=False)  # so that no log shows it
+    small: bool = False  # it has little room for text
+    parallel: int = 4  # how many researchers may ask it at the same time
+    home: bool = False  # it runs on the owner's own computers, so no text leaves them
+    thinks: bool = False  # in Ollama: a model that can't think refuses to be asked to
+    ponders: bool = True  # if it can, let it think before it searches and writes
+    effort: str = ""  # how much to think, for providers where that can be set
+    options: tuple[tuple[str, float], ...] = ()  # in Ollama: how to pick the next word
+
+    @property
+    def label(self) -> str:
+        return f"{self.provider}: {self.name}"
 
 
 class LLM(Protocol):
+    small: bool  # as in Model
+    parallel: int
+
     async def decide(self, schema: type[BaseModel], system: str, user: str, data: dict) -> dict: ...
     async def act(self, messages: list[AnyMessage], tools: list, data: dict) -> AIMessage: ...
     def write(self, system: str, user: str, data: dict) -> AsyncIterator[str | None]:
@@ -41,12 +68,14 @@ def check_stop(message: AIMessage) -> None:
 
 
 class ChatLLM:
-    """Claude, OpenAI or Ollama, through LangChain."""
+    """Claude, OpenAI, Ollama or a provider with an API like OpenAI's, through LangChain."""
 
-    def __init__(self, settings: Settings):
-        self.model = build_chat_model(settings)
+    def __init__(self, model: Model):
+        self.small, self.parallel = model.small, model.parallel
+        self.model = build_chat_model(model)
         self.free_model = self.model  # for replies that no schema constrains
-        if settings.llm_provider == "ollama":
+        self.methods = list(METHODS if model.address else METHODS[:1])
+        if model.thinks and model.ponders:
             # Some local models, such as qwen3:4b, always think. Ollama only separates the thoughts
             # from the answer when thinking is on; otherwise they would end up in the report.
             self.free_model = self.model.model_copy(update={"reasoning": True})
@@ -62,12 +91,24 @@ class ChatLLM:
         return await self._fill_in(self.model, schema, system, user)
 
     async def _fill_in(self, model, schema, system, user):
-        runnable = model.with_structured_output(schema, method="json_schema", include_raw=True)
-        result = await runnable.ainvoke([SystemMessage(system), HumanMessage(user)])
+        while True:
+            method, extra = self.methods[0], ""
+            if method == "json_mode":  # which only promises that it is JSON
+                extra = "\n\nReply with one JSON object that fits this JSON schema:\n"
+                extra += json.dumps(schema.model_json_schema())
+            runnable = model.with_structured_output(schema, method=method, include_raw=True)
+            try:
+                result = await runnable.ainvoke([SystemMessage(system + extra), HumanMessage(user)])
+                break
+            except Exception as error:
+                if getattr(error, "status_code", None) not in (400, 422) or len(self.methods) == 1:
+                    raise
+                self.methods.pop(0)  # this provider can't do it, now or later
         check_stop(result["raw"])
-        if result["parsed"] is None:
+        parsed = result["parsed"] or salvage(result["raw"].text, schema)
+        if parsed is None:
             raise ModelOutputError("The model's reply did not fit the expected format.")
-        return result["parsed"].model_dump()
+        return parsed.model_dump()
 
     async def act(self, messages, tools, data):
         reply = await self.free_model.bind_tools(tools).ainvoke(messages)
@@ -77,11 +118,11 @@ class ChatLLM:
     async def write(self, system, user, data):
         messages = [SystemMessage(system), HumanMessage(user)]
         while True:
-            full = None
+            full, spoken = None, Spoken()
             async for chunk in self.free_model.astream(messages):
                 full = chunk if full is None else full + chunk
-                if chunk.text:
-                    yield chunk.text
+                if text := spoken.add(chunk.text):
+                    yield text
             if full is None:
                 raise ModelOutputError("The model returned nothing.")
             try:
@@ -98,33 +139,77 @@ class ChatLLM:
             yield None
 
 
-def build_chat_model(settings: Settings):
+def salvage(text: str, schema: type[BaseModel]) -> BaseModel | None:
+    """The object in a reply that has more around it, such as thoughts or a code fence."""
+    text = text.rpartition("</think>")[2]
+    start, end = text.find("{"), text.rfind("}")
+    try:
+        return schema.model_validate_json(text[start : end + 1]) if start >= 0 else None
+    except ValidationError:
+        return None
+
+
+class Spoken:
+    """Leaves out the thoughts that some servers put in front of the answer, inside <think> tags."""
+
+    def __init__(self):
+        self.start, self.thinking = "", None  # None: too early to tell
+
+    def add(self, text: str) -> str:
+        """What the reader may see of the next piece."""
+        if self.thinking is False:
+            return text
+        self.start += text
+        begin = self.start.lstrip()
+        if self.thinking is None:
+            if "<think>".startswith(begin[:7]) and len(begin) < 7:
+                return ""
+            self.thinking = begin.startswith("<think>")
+        if self.thinking and "</think>" not in self.start:
+            return ""
+        self.thinking, text = False, self.start.rpartition("</think>")[2]
+        return text.lstrip() if text != self.start else text
+
+
+def build_chat_model(model: Model):
     # Imported here so that only the chosen provider's SDK is loaded.
-    if settings.llm_provider == "anthropic":
+    if model.provider == "anthropic":
         from langchain_anthropic import ChatAnthropic
 
-        return ChatAnthropic(
-            model=settings.model,
-            max_tokens=32_000,
-            streaming=True,  # long replies would otherwise risk an HTTP timeout
-            thinking={"type": "adaptive"},
-            output_config={"effort": settings.llm_effort},
+        more: dict = {"api_key": model.key} if model.key else {}
+        if not re.search(r"claude-3|-4-[0-5]\b", model.name):  # older ones can't think like this
+            more["thinking"] = {"type": "adaptive"}
+            more["output_config"] = {"effort": model.effort or "medium"}
+        if re.match(r"claude-(opus-5|sonnet-5-[56]|fable-5)", model.name):
             # If a safety classifier declines, Anthropic retries on a permitted fallback model.
-            betas=["server-side-fallback-2026-07-01"],
-            model_kwargs={"fallbacks": "default"},
-        )
-    if settings.llm_provider == "openai":
+            more["betas"] = ["server-side-fallback-2026-07-01"]
+            more["model_kwargs"] = {"fallbacks": "default"}
+        # Without streaming, long replies would risk an HTTP timeout.
+        return ChatAnthropic(model=model.name, max_tokens=32_000, streaming=True, **more)
+    if model.provider != "ollama":
         from langchain_openai import ChatOpenAI
 
-        return ChatOpenAI(model=settings.model, stream_usage=True)
+        if not model.address:
+            return ChatOpenAI(model=model.name, api_key=model.key, stream_usage=True)
+        return ChatOpenAI(
+            model=model.name,
+            api_key=model.key or "none",  # a server of one's own may not ask for one
+            base_url=model.address,
+            stream_usage=True,
+            use_responses_api=False,
+            **({"reasoning_effort": model.effort} if model.effort else {}),
+            max_retries=6,  # free use has a limit per minute, so it may have to wait for the next
+        )
     from langchain_ollama import ChatOllama
 
+    if not model.small:  # it runs on Ollama's own computers
+        return ChatOllama(model=model.name, reasoning=False if model.thinks else None)
     return ChatOllama(
-        model=settings.model,
+        model=model.name,
         num_ctx=8192,
         num_predict=4096,  # a small model can otherwise think in circles without end
-        reasoning=False,
-        temperature=0,
+        reasoning=False if model.thinks else None,
+        **{"temperature": 0, **dict(model.options)},
     )
 
 
@@ -133,6 +218,8 @@ class DemoLLM:
 
     It exercises every part of the graph for free, and it is what the tests run on.
     """
+
+    small, parallel = False, 4
 
     async def decide(self, schema, system, user, data):
         return getattr(self, f"_{schema.__name__.lower()}")(data)
@@ -258,12 +345,5 @@ class DemoLLM:
                 yield f"- {g['question']}\n"
 
 
-def build_llm(settings: Settings) -> LLM:
-    return DemoLLM() if settings.llm_provider == "demo" else ChatLLM(settings)
-
-
-def build_research_llm(settings: Settings) -> LLM | None:
-    """The researchers' own model, if one is set."""
-    if settings.llm_provider == "demo" or not settings.research_model:
-        return None
-    return build_llm(settings.model_copy(update={"llm_model": settings.research_model}))
+def build_llm(model: Model) -> LLM:
+    return DemoLLM() if model.provider == "demo" else ChatLLM(model)

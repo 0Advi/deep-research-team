@@ -1,7 +1,7 @@
 /** Starting the app: signing in, then showing the page that the address asks for.
  *
- *  Addresses: nothing for the first page, #research for the list on it, #<run> for a run and
- *  #<run>/<part> for a part of it. */
+ *  Addresses: nothing for the first page, #research for the list on it, #models for the models, #<run> for a
+ *  run and #<run>/<part> for a part of it. */
 
 import { api, post } from "./api.js";
 import { $, act, patch, say, setText } from "./dom.js";
@@ -11,6 +11,8 @@ import { asked, nextQuestion, startHome, team } from "./home.js";
 import { startIcons } from "./icons.js";
 import { startKin } from "./kin.js";
 import { drawRuns, questionOf, startList } from "./list.js";
+import { showModels, startModelsPage } from "./models-page.js";
+import * as models from "./models.js";
 import { cross } from "./motion.js";
 import { announce, onScreen } from "./notify.js";
 import { route as line } from "./run/thread.js";
@@ -26,6 +28,7 @@ function show(next) {
   for (const main of document.querySelectorAll("main")) main.hidden = main.id !== page;
   $("bar").hidden = page === "sign-in" || page === "trouble";
   $("nav-ask").ariaCurrent = page === "home" ? "page" : null;
+  $("nav-models").ariaCurrent = page === "models" ? "page" : null;
 }
 
 /* ---------- Signed in ---------- */
@@ -35,10 +38,25 @@ async function route(anew = false) {
   const [id, part] = location.hash.slice(1).split("/");
   const known = () => runs.find(id);
   // It may have been asked in another tab.
-  if (id && id !== "research" && !known()) await runs.refresh().catch(() => {});
+  if (id && !["research", "models"].includes(id) && !known()) await runs.refresh().catch(() => {});
   // The browser keeps a note for each step of its history, so a step back can be told from a new visit.
   const again = !anew && Boolean(history.state?.seen);
   history.replaceState({ seen: true }, "");
+  if ($("settings").matches(":popover-open")) $("settings").hidePopover(); // one of its links was pressed
+  if (id === "models") {
+    if (page === "home") left = { ...left, y: scrollY };
+    const open = () => {
+      closeRun();
+      show("models");
+      onScreen(null, "Models – Research team");
+      showModels();
+      scrollTo(0, 0);
+      document.querySelector("#models h1").focus({ preventScroll: true });
+    };
+    if (page && page !== "models") cross(open, { from: page === "run" ? $("title") : null });
+    else open();
+    return;
+  }
   if (known()) {
     left = { id, y: page === "home" ? scrollY : left?.y ?? 0 };
     const open = () => {
@@ -47,7 +65,7 @@ async function route(anew = false) {
       return openRun(known(), part);
     };
     // The question that was pressed, or just asked, becomes the title of the run.
-    if (page && !isOpen(id)) cross(open, { from: page === "home" ? asked() ?? questionOf(id) : $("title"), to: () => $("title") });
+    if (page && !isOpen(id)) cross(open, { from: page === "home" ? asked() ?? questionOf(id) : page === "run" ? $("title") : null, to: () => $("title") });
     else open();
     return;
   }
@@ -59,7 +77,7 @@ async function route(anew = false) {
     drawRuns();
     arrive(id, again, run && (again || id === "research"));
   };
-  if (page && page !== "home") cross(home, { from: $("title"), to: () => left && questionOf(left.id) });
+  if (page && page !== "home") cross(home, { from: run ? $("title") : null, to: () => run && left && questionOf(left.id) });
   else home();
 }
 
@@ -82,9 +100,11 @@ function arrive(id, back, toEntry) {
 }
 
 async function enter() {
-  const [info] = await Promise.all([api("info"), runs.refresh(), loadDocuments()]);
-  startSettings(info);
-  startHome(info);
+  await Promise.all([runs.refresh(), loadDocuments()]);
+  models.refresh().catch(() => {}); // Ollama may take a moment, and nothing has to wait for it
+  startSettings();
+  startHome();
+  startModelsPage();
   startList();
   startKin();
   startDocuments();

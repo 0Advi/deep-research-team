@@ -2,10 +2,12 @@
 
 import { $, act, el, onEnter, patch, setText } from "./dom.js";
 import { icon } from "./icons.js";
+import * as models from "./models.js";
 import { glide } from "./motion.js";
 import * as runs from "./runs.js";
 import { extras } from "./run/questions.js";
 import { route, thread } from "./run/thread.js";
+import { depth, drawDepth, scope, startScope } from "./scope.js";
 
 const EXAMPLES = [
   "Do heat pumps save money in cold climates?",
@@ -16,12 +18,13 @@ const WIDE = matchMedia("(min-width: 60em)"); // where the line of the team can 
 
 /** Everyone who can work on a question. Those whom the options leave out are `off`. Pointing at an option
  *  marks its stop on the line, and the other way round (kin.js: "stop-" and the id). */
-export const team = ({ auto_approve, choose_evidence, settle_disagreements }) => [
-  { id: "plan", kind: "plan", name: "Planner", note: "Splits your question into smaller ones" },
+export const team = ({ auto_approve, choose_evidence, settle_disagreements, depth: chosen }) => [
+  { id: "plan", kind: "plan", name: "Planner", note: "Splits your question into smaller ones", off: chosen === "quick" },
   { id: "you", kind: "you", name: "You", note: "Check the plan, or change it", off: Boolean(auto_approve) },
-  { id: "round", kind: "round", name: "Researchers", note: "Search and read at the same time, one for each question",
-    lanes: Array(4).fill(null) },
-  { id: "review", kind: "review", name: "Reviewer", note: "Throws out weak evidence and may ask for more" },
+  { id: "round", kind: "round", name: chosen === "quick" ? "Researcher" : "Researchers",
+    note: chosen === "quick" ? "Takes your question as it is, and searches once" : "Search and read at the same time, one for each question",
+    lanes: Array(chosen === "quick" ? 1 : 4).fill(null) },
+  { id: "review", kind: "review", name: "Reviewer", note: "Throws out weak evidence and may ask for more", off: chosen === "quick" },
   { id: "judge", kind: "judge", name: "Judge", note: "Finds sources that disagree, has them looked into, and decides",
     off: !settle_disagreements },
   { id: "choose", kind: "you", name: "You", note: "Choose what the report may use", off: !choose_evidence },
@@ -31,6 +34,7 @@ export const team = ({ auto_approve, choose_evidence, settle_disagreements }) =>
 ];
 
 let sent = false; // the question in the field has become a run
+let model = ""; // for the next question only, if it is not to be the usual one
 
 /** The field, if the question in it has just become a run. The page of that run takes it over. */
 export const asked = () => (sent ? $("question") : null);
@@ -41,6 +45,20 @@ export function nextQuestion() {
   sent = false;
   $("question").value = "";
   size();
+  model = "";
+  models.watch(withModel);
+}
+
+/** Show which model the question goes to, and how long that takes. */
+function withModel({ team }) {
+  models.fill($("model"), model || team);
+  const id = $("model").value, takes = models.pace(id, depth()), usual = models.pace(id);
+  setText($("pace"), takes ? `About ${takes}, going by your last reports`
+    : usual ? `A normal report takes about ${usual} with it` : "");
+  $("demo-note").hidden = !id.startsWith("demo:");
+  const reads = models.reads(id);
+  $("look-documents").disabled = !reads;
+  setText($("look-note"), reads ? "" : "Your documents stay on this computer, so this model can’t read them. You can change that under Models.");
 }
 
 /** A long question is set in smaller letters. */
@@ -50,8 +68,12 @@ function size() {
   setText($("left"), length > 800 ? `${1000 - length} characters left` : "");
 }
 
-export function startHome(info) {
-  $("demo-note").hidden = info.provider !== "demo";
+export function startHome() {
+  models.watch(withModel);
+  $("model").onchange = () => {
+    model = $("model").value;
+    models.watch(withModel);
+  };
   patch($("examples"), el("p", {}, "Or try one of these:"), el("ul", {}, EXAMPLES.map((text) =>
     el("li", {}, el("button", { type: "button", onclick: () => {
       $("question").value = text;
@@ -61,10 +83,18 @@ export function startHome(info) {
 
   const optional = extras();
   $("options").append(...optional.nodes);
-  const options = () => ({ auto_approve: $("auto").checked, ...optional.values() });
+  const settle = $("options").querySelector("[data-kin=stop-judge] input");
+  const options = () => {
+    const chosen = { ...scope(), auto_approve: $("auto").checked, ...optional.values() };
+    // A quick look has no plan to approve, and nobody who could settle anything.
+    return chosen.depth === "quick" ? { ...chosen, auto_approve: true, settle_disagreements: false } : chosen;
+  };
 
   const show = () => {
-    const stages = team(options()), auto = $("auto").checked, line = $("team");
+    drawDepth();
+    models.watch(withModel);
+    $("auto").disabled = settle.disabled = depth() === "quick";
+    const chosen = options(), stages = team(chosen), auto = chosen.auto_approve, line = $("team");
     patch($("start"), icon(auto ? "go" : "plan"), auto ? "Start the research" : "Plan the research");
     line.className = WIDE.matches ? "route" : "thread";
     // Lying down, the line keeps a place for everyone, a small one for those who are left out.
@@ -88,6 +118,7 @@ export function startHome(info) {
   for (const back of ["pointerover", "focusin"]) $("team").addEventListener(back, () => $("team").classList.remove("hushed"));
   $("question").oninput = size;
   $("question").parentNode.dataset.example = $("question").placeholder;
+  startScope(show);
   $("options").onchange = show;
   size(); // a browser may bring back what was filled in before a reload
   show();
@@ -95,7 +126,7 @@ export function startHome(info) {
   $("ask").onsubmit = (event) => {
     event.preventDefault();
     act($("start"), $("ask-error"), async () => {
-      await runs.start({ question: $("question").value, ...options() });
+      await runs.start({ question: $("question").value, model, ...options() });
       sent = true;
     });
   };

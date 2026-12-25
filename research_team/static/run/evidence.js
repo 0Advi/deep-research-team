@@ -15,8 +15,12 @@ const KINDS = {
 };
 const WEAK = ["press_release", "community"]; // kinds that prove little
 
+/** Where a source can be opened: a page that was kept with the documents still has its address. */
+const address = ({ url, link }) => link || url;
+
 /** Where a source is from, in a few words: the site, the journal, or the reader's own file. */
-export function origin({ url, title }) {
+export function origin(source) {
+  const url = address(source), { title } = source;
   if (!isWeb(url)) return title;
   const journal = /^https?:\/\/(dx\.)?doi\.org\//.test(url) && title.match(/\(([^()]*\d{4})\)$/);
   if (journal) return journal[1];
@@ -24,29 +28,35 @@ export function origin({ url, title }) {
 }
 
 /** The same, for places that show the title as well. */
-export const place = (source) => (isWeb(source.url) ? origin(source) : "Your document");
+export const place = (source) => (isWeb(address(source)) ? origin(source) : "Your document");
 
 /** The lines about a source: where it is from, what it is, and whether it stands alone. */
-export function about({ url, title, kind, date, same_as, why }) {
-  const from = place({ url, title });
+export function about({ url, link, copy, title, kind, date, same_as, why }) {
+  const from = place({ url, link, title });
   const dated = date && !from.includes(date.slice(0, 4)); // a journal comes with its year
   return el("p", { class: "about" },
-    el("span", { class: "from" }, icon(isWeb(url) ? "web" : "file"), el("span", {}, dated ? `${from}, ${published(date)}` : from)),
+    el("span", { class: "from" }, icon(isWeb(address({ url, link })) ? "web" : "file"), el("span", {}, dated ? `${from}, ${published(date)}` : from)),
+    copy && el("span", { class: "from" }, icon("shut"), el("span", {}, /^https:\/\/web\.archive\.org\/web\/\d{8}/.test(copy)
+      ? ["Read in an ", el("a", { href: copy, target: "_blank", rel: "noopener noreferrer" }, "archived copy"), ` of ${published(copy.slice(28, 36).replace(/(....)(..)(..)/, "$1-$2-$3"))}`]
+      : ["Full text from a ", el("a", { href: copy, target: "_blank", rel: "noopener noreferrer" }, "free copy")])),
     KINDS[kind] && el("span", { class: `badge${WEAK.includes(kind) ? " weak" : ""}` }, icon(kind), KINDS[kind]),
     same_as && el("span", {}, `Same ${why} as source ${same_as}`));
 }
 
-export const sourceLink = ({ url, title }) => (isWeb(url)
-  ? el("a", { href: url, target: "_blank", rel: "noopener noreferrer", dir: "auto" }, title || url)
-  : el("span", { dir: "auto" }, title));
+export const sourceLink = (source) => (isWeb(address(source))
+  ? el("a", { href: address(source), target: "_blank", rel: "noopener noreferrer", dir: "auto" }, source.title || address(source))
+  : el("span", { dir: "auto" }, source.title));
 
 /** A source as it is shown everywhere: its number, if it has one, its title, and the lines about it. */
 export const heading = (source) => el("div", { class: "source" },
   source.n && el("b", { class: "num" }, source.n),
   el("div", {}, el("p", { class: "name" }, sourceLink(source)), about(source)));
 
-/** Words that really are in a source. Nothing else in the app is highlighted. */
-export const quote = (text) => el("blockquote", { dir: "auto" }, el("mark", {}, text));
+/** Words that really are in a source. Nothing else in the app is highlighted. `place` has what stands before
+ *  and after them there, if that is to be shown. */
+export const quote = (text, { before, after } = {}) => el("blockquote", { dir: "auto" },
+  before && [el("span", { class: "around" }, before), " "], el("mark", {}, text),
+  after && [/^[.,;:!?)]/.test(after) ? "" : " ", el("span", { class: "around" }, after)]);
 
 const words = (text) => new Set(text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu));
 
@@ -77,8 +87,18 @@ export function note(run, { n, statement }, close) {
   return el("div", { class: "note-card", id: "note", role: "group", "aria-label": `Quotes from source ${n}` },
     heading(source),
     closest(statement, source.evidence).map((item) => [
-      quote(item.quote), provenance(run, source.url, item.quote)]),
+      quote(item.quote, item), provenance(run, source.url, item.quote)]),
     el("button", { type: "button", class: "quiet", onclick: close }, icon("cross"), "Close"));
+}
+
+const FOUND = {
+  same: ["tick", "The quotes are still there"], changed: ["alert", "The page has changed, and some quotes are gone"],
+  gone: ["alert", "The page has changed, and the quotes are gone"], closed: ["shut", "The page could not be opened"],
+};
+/** How the page of a source was found when it was opened again. */
+function again(run, { url }) {
+  const [name, text] = FOUND[run.checkedAgain?.sources[url]] ?? [];
+  return text && el("p", { class: `again${name === "tick" ? "" : " weak"}` }, icon(name), el("span", {}, `${text}.`));
 }
 
 /** The numbered list at the end of a report, with every quote used, and the way back to the parts that cite
@@ -89,6 +109,7 @@ export const sourceList = (run, cited) => el("ol", { class: "sources" }, run.sou
     el("p", { class: "cited" }, !cited.has(source.n) ? "Not cited in the text" : cited.get(source.n).size > 0
       && ["Cited in ", [...cited.get(source.n)].map(({ id, text }, i) => [i > 0 && ", ",
         el("a", { href: `#${run.id}/${id}`, dir: "auto" }, text)])]),
+    again(run, source),
     el("details", {},
       el("summary", {}, source.evidence.length === 1 ? "1 quote used" : `${source.evidence.length} quotes used`),
       source.evidence.map((item) => quote(item.quote))))));

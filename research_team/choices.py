@@ -1,13 +1,47 @@
-"""Which evidence the report may use.
+"""What the user decides: where the team may look, and which evidence the report may use.
 
 A quote has to be real. Then the reviewer gives an opinion, and the user has the last word: leave it
 out, allow it, or insist on it.
 """
 
+import re
 from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from .sources import host
 
 Choice = Literal["use", "drop", "pin"]
 LEFT_OUT = "You left this out"
+
+
+def site(text: str) -> str:
+    """The name of a web site, from what somebody typed or pasted. Raises ValueError."""
+    text = text.strip().lower()
+    name = host(text if "://" in text else f"https://{text}")
+    if not re.fullmatch(r"([\w-]+\.)+[\w-]{2,}", name):
+        raise ValueError(f"\u201c{text[:60]}\u201d is not the name of a web site, such as who.int.")
+    return name
+
+
+class Look(BaseModel):
+    """Where the researchers may look."""
+
+    web: bool = True
+    papers: bool = True
+    documents: bool = True
+    only: list[str] = Field(default=[], max_length=5)  # the only web sites that count
+    never: list[str] = Field(default=[], max_length=50)
+
+    def chosen(self) -> dict:
+        """What is different from looking everywhere. Raises ValueError if nothing is left."""
+        if not (self.web or self.papers or self.documents):
+            raise ValueError("Choose at least one place where the team may look.")
+        sites = {
+            field: list(dict.fromkeys(map(site, getattr(self, field))))
+            for field in ("only", "never")
+        }
+        return self.model_copy(update=sites).model_dump(exclude_defaults=True)
 
 
 def usable(findings: list[dict], rejected: dict[str, str | None]) -> list[dict]:

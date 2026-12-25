@@ -7,10 +7,9 @@ from langchain_core.messages import AIMessage
 from ollama import AsyncClient
 
 from research_team import web
-from research_team.config import Settings
-from research_team.errors import ModelCutOffError
+from research_team.errors import ModelCutOffError, explain, is_transient
 from research_team.library import Library, relevant_parts
-from research_team.llm import ChatLLM
+from research_team.llm import ChatLLM, Model
 from research_team.schemas import Extraction, FactCheck, Review, Ruling
 from research_team.verify import (
     citation_problems,
@@ -39,6 +38,9 @@ TEXT = 'The study, run in 2023, found "savings of 24 percent" across 77 homes in
 )
 def test_quote_must_be_in_source(quote, expected):
     assert quote_in_text(quote, TEXT) is expected
+
+
+QWEN = Model("ollama", "qwen3:4b", small=True, parallel=1, thinks=True)
 
 
 def test_citations():
@@ -163,7 +165,7 @@ def test_a_search_result_only_says_what_its_own_page_says():
 
 def test_ollama_keeps_thoughts_out_of_free_text():
     # With thinking off, qwen3 writes its thoughts into the answer itself.
-    llm = ChatLLM(Settings(llm_provider="ollama"))
+    llm = ChatLLM(QWEN)
     assert llm.model.reasoning is False
     assert llm.free_model.reasoning is True
 
@@ -172,7 +174,7 @@ class Thinkers:
     """A local model with and without thinking. `asked` tells which of the two had to answer."""
 
     def __init__(self, ends="stop", **answer):
-        self.llm, self.asked = ChatLLM(Settings(_env_file=None, llm_provider="ollama")), []
+        self.llm, self.asked = ChatLLM(QWEN), []
 
         class Model:
             def __init__(self, thinks):
@@ -296,7 +298,7 @@ def test_quotes_that_were_given_the_same_claim_speak_for_themselves():
 def fake_ollama(*replies):
     """A local model that gives these replies, and a list of the requests it gets. Each reply has
     parts, with why it ended in the last one."""
-    llm, asked, replies = ChatLLM(Settings(_env_file=None, llm_provider="ollama")), [], [*replies]
+    llm, asked, replies = ChatLLM(QWEN), [], [*replies]
 
     def answer(request):
         asked.append(json.loads(request.content))
@@ -419,11 +421,60 @@ def test_paper_records_become_plain_text():
         "abstract": "<jats:p>Savings were <jats:italic>24</jats:italic> percent.</jats:p>",
         "issued": {"date-parts": [[2025, 6]]},
         "container-title": ["Energy"],
+        "author": [{"family": "Meyer", "given": "Anna"}],
     }
     assert web.paper(record) == {
         "url": "https://doi.org/10.1/x",
         "title": "Heat & cold (Energy, 2025)",
         "text": "Savings were 24 percent.",
         "date": "2025",
+        "authors": "Meyer, Anna",
     }
     assert web.paper(record | {"issued": {"date-parts": [[None]]}})["title"].endswith("(Energy)")
+
+
+def provider_error(name, status=None):
+    """An error as today's packages raise it: a class of their own below a known one."""
+    parent = type(name, (Exception,), {"status_code": status})
+    return type(f"Acme{name}", (parent,), {})("Something went wrong")
+
+
+@pytest.mark.parametrize(
+    ("error", "again", "says"),
+    [
+        (provider_error("APIConnectionError"), True, "Could not reach the model"),
+        (httpx.ReadTimeout("slow"), True, "Could not reach the model"),
+        (provider_error("RateLimitError", 429), True, "limit"),
+        (provider_error("AuthenticationError", 401), False, "key"),
+        (provider_error("NotFoundError", 404), False, "does not have this model"),
+        (provider_error("ModelRefusalError"), False, "declined"),
+        (provider_error("ContextOverflowError", 400), False, "too long"),
+    ],
+)
+def test_errors_of_providers_are_understood(error, again, says):
+    assert is_transient(error) is again
+    assert says in explain(error)
+
+
+@pytest.mark.parametrize(
+    ("claim", "quote", "kept"),
+    [  # The first two are what qwen3:4b made of these quotes.
+        (
+            "Blue light filtering lenses reduce digital eye strain",
+            "The available evidence does not support the use of these lenses for eye strain",
+            False,
+        ),
+        (
+            "The lenses improve sleep",
+            "The sleep hypothesis is plausible but not yet backed by robust trials",
+            False,
+        ),
+        ("They don\u2019t help", "Current evidence suggests they do not help most users", True),
+        ("Bills fall by 24%", "Households cut their heating bills by 24% on average", True),
+        ("Nobody saved money", "Households saved 24% on average", False),
+        ("Notable savings", "Heating bills fell a lot", True),  # "not" only as a word of its own
+    ],
+)
+def test_a_claim_never_says_the_opposite_of_its_quote(claim, quote, kept):
+    [found] = tidy_findings([{"claim": claim, "quote": quote, "source": "E1"}], 6)
+    assert found["claim"] == (claim if kept else quote)

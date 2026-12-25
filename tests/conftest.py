@@ -3,6 +3,7 @@ import asyncio
 import pytest
 from fastapi.testclient import TestClient
 
+from research_team.agenda import Awake
 from research_team.auth import COOKIE, Auth
 from research_team.config import Settings
 from research_team.library import Library
@@ -25,6 +26,12 @@ def reviewed(out=(), reason="", assessment="Fine.", gaps=()):
     }
 
 
+@pytest.fixture(autouse=True)
+def asleep(monkeypatch):
+    """Tests don't keep the computer awake."""
+    monkeypatch.setattr(Awake, "possible", False)
+
+
 @pytest.fixture
 def deps(tmp_path):
     """The real graph and tools, with a rule-based model and a fake internet."""
@@ -43,7 +50,11 @@ def deps(tmp_path):
     async def fetch(url):
         return f"{PAGE} This page is about heat pumps and was found at the address {url} today."
 
+    async def no_copy(_):
+        return None
+
     deps.search, deps.fetch = search, fetch
+    deps.open_copy = deps.archived_copy = no_copy
     return deps
 
 

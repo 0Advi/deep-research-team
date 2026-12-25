@@ -12,7 +12,8 @@ export function blank({ id, question, model, created, status, branch_of }) {
     id, question, model, created, status,
     from: branch_of ?? null, // the run that this one is a new version of
     branch: null, // { reused, added }: ids of questions, in a new version
-    options: {}, // { choose_evidence, settle_disagreements, follows }: what was asked for with it
+    earlier: [], // the models it worked with before it was continued with another one
+    options: {}, // { choose_evidence, settle_disagreements, follows, depth, look }: what was asked for with it
     error: "",
     memories: [], // earlier reports the planner looked at
     plan: null, // the questions that wait, or waited, for approval
@@ -45,6 +46,10 @@ export function blank({ id, question, model, created, status, branch_of }) {
     events: 0, // how many events of the log are in here
     offline: false, // the stream is gone for the moment
     cut: false, // the server went down in the middle of the work
+    hurried: false, // the reader wants the report now, from what is there
+    again: null, // the run whose question this one looks at again
+    changes: null, // { since, new, gone, same, answer }: what is different from its report
+    checkedAgain: null, // { sources, at }: how the pages behind the quotes were found when they were opened again
     asking: null, // { question, since }: the follow-up question that is being answered
   };
 }
@@ -55,14 +60,29 @@ export const reducers = {
     run.status = status;
     run.error = error ?? "";
     run.since = status === "running" ? at ?? (first ? Date.parse(run.created) : null) : null;
+    run.hurried = false; // after a stop, everyone goes on
     if (status !== "running") return;
     for (const lane of Object.values(run.lanes)) {
       // A researcher that was cut off starts over.
       if (!lane.findings && lane.steps.length) lane.steps.push({ stage: "restarted", detail: "", at });
     }
   },
-  options(run, { choose_evidence, settle_disagreements, follows }) {
-    run.options = { choose_evidence, settle_disagreements, follows };
+  changes(run, event) {
+    run.changes = event;
+  },
+  hurry(run) {
+    run.hurried = true;
+  },
+  recheck(run, { sources }, at) {
+    run.checkedAgain = { sources, at };
+  },
+  model(run, { model, before }) {
+    run.earlier.push(before);
+    run.model = model;
+  },
+  options(run, { choose_evidence, settle_disagreements, follows, depth, look, again }) {
+    run.options = { choose_evidence, settle_disagreements, follows, depth: depth || "normal", look: look ?? {} };
+    run.again = again || null;
   },
   branch(run, { reused, added, rejected }) {
     run.branch = { reused, added };

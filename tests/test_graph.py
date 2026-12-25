@@ -217,11 +217,12 @@ async def test_researcher_only_reads_pages_it_found_and_stops_at_its_limit(deps)
 
     async def fetch(url):
         read.append(url)
+        return "Nothing about it."
 
     deps.llm.act, deps.fetch, deps.settings.max_questions = act, fetch, 1
     deps.settings.max_rounds = 1
     await Session(deps).run(start())
-    assert read == [] and len(turns) == 2
+    assert not any("evil" in url for url in read) and len(turns) == 2
     assert "Only URLs from your web search results" in turns[1][-1].text
 
 

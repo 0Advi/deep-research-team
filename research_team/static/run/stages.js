@@ -7,7 +7,7 @@ import { number, plural } from "../format.js";
 import { kept, laneState, thrownOut, waitsFor } from "./state.js";
 
 /** What the first unfinished stage is doing, by the status of the run. */
-const NOW = { running: "live", waiting: "yours", stopped: "paused", failed: "failed", done: "done" };
+const NOW = { running: "live", queued: "todo", waiting: "yours", stopped: "paused", failed: "failed", done: "done" };
 
 /** Returns [{ id, kind, name, state, note, to, ... }]. `state` is "todo", "live", "yours" (waiting for
  *  the reader), "paused", "failed" or "done". `to` is the part of the page that shows the stage, if that
@@ -21,8 +21,8 @@ export function stages(run) {
     list.push({ id, kind, name, state, note: notes[state] ?? notes.live ?? "", ...more });
   };
 
-  const [first] = run.rounds;
-  if (!run.branch) { // a new version starts with what its first version had found
+  const [first] = run.rounds, quick = run.options.depth === "quick"; // without a plan and a reviewer
+  if (!run.branch && !quick) { // a new version starts with what its first version had found
     const planned = run.plan ?? first?.questions; // what the planner wrote, not what you made of it
     const waiting = run.status === "waiting", approved = Boolean(first) || (run.approved && !waiting);
     stage("plan", "plan", "Planner", approved || waiting, {
@@ -58,11 +58,11 @@ export function stages(run) {
   }, { to: chosen ? null : "choose" });
 
   if (!first) {
-    stage("round1", "round", "Researchers", false, {
+    stage("round1", "round", quick ? "Researcher" : "Researchers", false, {
       todo: "Search and read, one for each question", live: "Getting started",
-    }, { lanes: Array(run.lanesPlanned || (run.plan?.length ?? 4)).fill(null), to: null });
-    stage("review1", "review", "Reviewer", false, { todo: "Throws out weak evidence" });
-    if (run.options.settle_disagreements) judge(1, false, []);
+    }, { lanes: Array(quick ? 1 : run.lanesPlanned || (run.plan?.length ?? 4)).fill(null), to: null });
+    if (!quick) stage("review1", "review", "Reviewer", false, { todo: "Throws out weak evidence" });
+    if (!quick && run.options.settle_disagreements) judge(1, false, []);
     if (run.options.choose_evidence) choose(1, null);
   }
   run.rounds.forEach((round, i) => {
@@ -73,13 +73,13 @@ export function stages(run) {
     const done = lanes.filter((lane) => lane.state === "done").length;
     const more = i < run.rounds.length - 1;
     const reused = run.branch !== null && i === 0;
-    stage(`round${i + 1}`, "round", reused ? "Earlier research" : "Researchers", done === lanes.length, {
+    stage(`round${i + 1}`, "round", reused ? "Earlier research" : lanes.length === 1 ? "Researcher" : "Researchers", done === lanes.length, {
       live: `${done} of ${lanes.length} done`,
     }, { lanes, round: i + 1, finished: done, reused });
     // The next round may also come from the reader: with a choice of evidence, or with a new version.
     const asks = more && !round.asked && !run.branch;
     // A new version may send researchers out first, and have everything reviewed after that.
-    if (round.review || !more) {
+    if (round.review || (!more && !quick)) {
       stage(`review${i + 1}`, "review", "Reviewer", Boolean(round.review), {
         todo: "Throws out weak evidence",
         live: "Judging the evidence",
@@ -87,7 +87,7 @@ export function stages(run) {
       }, { review: round.review, asks });
     }
     const cases = round.cases ?? [];
-    if (run.options.settle_disagreements && (!more || cases.length)) {
+    if (!quick && run.options.settle_disagreements && (!more || cases.length)) {
       judge(i + 1, more || written || Boolean(round.asked), cases);
     }
     if (round.asked || round.chosen || (run.options.choose_evidence && !more)) choose(i + 1, round.chosen);
@@ -149,6 +149,7 @@ function outcome(run, draft) {
 /** The run in a few words, for the status line and the tab's title. */
 export function headline(run) {
   if (run.status === "stopped") return "Stopped";
+  if (run.status === "queued") return "In line";
   if (run.status === "failed") return "Stopped by a problem";
   if (run.status === "done") return "Report ready";
   if (run.status === "waiting") return `Your turn: ${waitsFor(run) === "plan" ? "check the plan" : "choose the evidence"}`;
@@ -156,7 +157,8 @@ export function headline(run) {
   const now = stages(run).find((stage) => stage.state !== "done");
   return {
     plan: () => (run.plans ? "Planning again" : "Planning"),
-    round: () => `Researching${now.round > 1 ? " further" : ""}, ${now.finished} of ${now.lanes.length} done`,
+    round: () => (run.hurried ? "Finishing the step at hand"
+      : `Researching${now.round > 1 ? " further" : ""}, ${now.finished} of ${now.lanes.length} done`),
     review: () => "Reviewing the evidence",
     judge: () => (now.cases.length ? "Settling disagreements" : "Comparing the sources"),
     you: () => "Passing on your choice",

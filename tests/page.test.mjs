@@ -32,14 +32,18 @@ const { effort, headline, stages } = await load("run/stages");
 const { work } = await load("run/work");
 const { blocks, write } = await load("run/markdown");
 const { lines } = await load("run/questions");
-const { about } = await load("run/evidence");
+const { about, origin, quote, sourceLink } = await load("run/evidence");
+const { changed, nextLook } = await load("run/again");
+const { script } = await load("run/listen");
 const { citedIn } = await load("run/report");
 const { icon } = await load("icons");
 const { duration, published } = await load("format");
-const { stateOf } = await load("runs");
+const { inLine, stateOf } = await load("runs");
 const { arrange, gist } = await load("list");
 const { team } = await load("home");
 const { pieces, route } = await load("run/thread");
+const { groups, short } = await load("models");
+const { inWords } = await load("scope");
 
 const QUESTIONS = [{ id: "1", question: "One?", why: "" }, { id: "2", question: "Two?", why: "" }];
 const found = (id, quote = id, more = {}) =>
@@ -136,7 +140,7 @@ test("a new version starts with the earlier research instead of a planner", () =
     ["evidence_chosen", { rejected: { "1-1": LEFT_OUT }, pinned: [], questions: ["Three?"] }], RUNNING,
     ["round", { round: 2, questions: [{ id: "3", question: "Three?" }] }]);
   assert.deepEqual(stages(run).slice(0, 3).map(({ name, state }) => [name, state]),
-    [["Earlier research", "done"], ["You", "done"], ["Researchers", "live"]]);
+    [["Earlier research", "done"], ["You", "done"], ["Researcher", "live"]]);
   assert.equal(note(run, "choose1"), "Left out 1, asked for more");
   assert.equal(effort(run), "This version reuses the research on 2 questions. 1 new researcher made 0 searches "
     + "and opened 0 pages. 1 quote passed the checks and 1 was left out.");
@@ -297,4 +301,69 @@ test("a source leads back to the parts of the report that cite it", () => {
   const report = "## One\n\nA [1, 2].\n\n- b [2]\n  1. c [3]\n\n### Two\n\n| x |\n|---|\n| y [1] |\n\n## Three\n\nNothing.";
   const cited = [...citedIn({ report })].map(([n, parts]) => [n, [...parts].map(({ id, text }) => `${id} ${text}`)]);
   assert.deepEqual(cited, [[1, ["text-0 One", "text-3 Two"]], [2, ["text-0 One"]], [3, ["text-0 One"]]]);
+});
+
+test("a quick look has no planner and no reviewer, neither before nor after it", () => {
+  const options = ["options", { depth: "quick", look: { papers: false } }];
+  const kinds = (run) => stages(run).map((stage) => stage.kind).join(" ");
+  const run = after(options, RUNNING);
+  assert.equal(kinds(run), "round write check report");
+  assert.equal(stages(run)[0].lanes.length, 1);
+  more(run, ["round", { round: 1, questions: QUESTIONS.slice(0, 1) }], findings("1", found("1-1")));
+  assert.equal(kinds(run), "round write check report");
+  assert.equal(headline(run), "Writing the report");
+  assert.deepEqual(inWords(run.options), ["A quick look. ", "Looked only in the web and your documents. "]);
+  const off = team({ depth: "quick" }).filter((stage) => stage.off).map(({ id }) => id);
+  assert.deepEqual(off, ["plan", "review", "judge", "choose"]);
+});
+
+test("models are named as people say them, and the chosen one is never missing", () => {
+  const known = { local: { models: [{ id: "ollama:qwen3:4b", usable: true }, { id: "ollama:tiny", usable: false }] },
+    providers: [{ id: "groq", name: "Groq", ready: true, models: [{ id: "groq:openai/gpt-x" }] },
+      { id: "openai", name: "OpenAI", ready: false, models: [{ id: "openai:gpt" }] }] };
+  const ids = (chosen) => groups(known, chosen).map(({ name, models }) => [name, ...models.map(({ id }) => short(id))]);
+  assert.deepEqual(ids("ollama:qwen3:4b"), [["On this computer", "qwen3:4b"], ["Groq", "gpt-x"], ["Without AI", "demo mode"]]);
+  assert.deepEqual(ids("ollama:gone:latest")[0], ["Not there right now", "gone"]);
+});
+
+test("a run that goes on with another model names both", () => {
+  const run = after(["model", { model: "groq: gpt", before: "ollama: qwen3:4b" }]);
+  assert.deepEqual([run.model, run.earlier], ["groq: gpt", ["ollama: qwen3:4b"]]);
+});
+
+test("runs in line come after those at work, in their order", () => {
+  const list = [["1", "done"], ["2", "queued", 2], ["3", "queued", 1], ["4", "running"], ["5", "waiting"]]
+    .map(([id, status, place]) => ({ id, status, place, question: "?", created: `2026-12-0${id}T10:00:00Z` }));
+  assert.equal(arrange(list).shown.map(({ id }) => id).join(""), "54321");
+  assert.equal(arrange(list, "", "running").shown.map(({ id }) => id).join(""), "432");
+  assert.deepEqual([1, 3, 4].map((place) => inLine({ place })), ["In line, next", "In line, third", "In line, 4th"]);
+  const run = after(["status", { status: "queued" }]);
+  assert.equal(headline(run), "In line");
+  assert.ok(stages(run).every(({ state }) => state === "todo"));
+  assert.equal(work(run), null);
+});
+
+test("a report tells what is new since the last look at its question", () => {
+  const source = { url: "https://new.example/a", title: "New" };
+  const run = after(["options", { again: "old" }], ["changes", { since: "2026-12-01T10:00:00Z", new: [{ ...source, n: 2 }], gone: [], same: 3, answer: "Yes." }]);
+  const text = changed(run).toString().replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+  assert.match(text, /What changed since .*1 source is new: 2 New 3 sources stayed\. The short answer then Yes\./);
+  assert.equal(run.again, "old");
+  assert.equal(changed(after(RUNNING)), null);
+  assert.match(nextLook({ again: { next: "2099-01-05T10:00:00Z" } }), /^Looks again on /);
+  assert.ok(!nextLook({ again: null }));
+});
+
+test("a voice is chosen by the letters of a text", () => {
+  assert.deepEqual(["Heat pumps", "यह ताप पंप है", "東京の調査", "热泵", "Тепловой"].map(script), ["", "hi", "ja", "zh", "ru"]);
+});
+
+test("a quote shows what stands around it, and a kept page leads to its address", () => {
+  const text = quote("It saves 24%", { before: "We saw:", after: ", on average." }).toString();
+  assert.match(text, /<span\.around>We saw:<\/span> <mark>It saves 24%<\/mark><span\.around>, on average\.<\/span>/);
+  assert.doesNotMatch(quote("It saves 24%").toString(), /around/);
+  const kept = { url: "doc://1/2", link: "https://a.example/x", title: "A page, part 1" };
+  assert.match(sourceLink(kept).toString(), /^<a/);
+  assert.equal(origin(kept), "a.example");
+  assert.match(about({ ...kept, url: "https://b.example", link: "", copy: "https://web.archive.org/web/20260503101112/https://b.example" }).toString(), /archived copy.*May/);
 });

@@ -6,10 +6,13 @@ import { duration, number, plural, when } from "../format.js";
 import { icon, sign } from "../icons.js";
 import { keepKin, markKin } from "../kin.js";
 import { remember } from "../live.js";
+import { picker, short } from "../models.js";
 import { cross } from "../motion.js";
 import { onScreen } from "../notify.js";
 import * as runs from "../runs.js";
+import { inWords } from "../scope.js";
 import { actions } from "./actions.js";
+import { again } from "./again.js";
 import { choose } from "./choose.js";
 import { follow } from "./follow.js";
 import { plan } from "./plan.js";
@@ -17,6 +20,7 @@ import { report } from "./report.js";
 import { headline, stages } from "./stages.js";
 import { blank, reducers, waitsFor, worked } from "./state.js";
 import { contents, parts, pieces, thread } from "./thread.js";
+import { silence } from "./listen.js";
 import { reusable, version } from "./version.js";
 import { work } from "./work.js";
 
@@ -26,7 +30,7 @@ import { work } from "./work.js";
  *  and add it here. It is called after every event. Only the differences reach the page, so whatever
  *  the reader has open, typed or selected stays. A node that a panel keeps between calls and looks
  *  after itself, such as a form, needs a `data-key` that no other node ever has. */
-const PANELS = { notice, plan, choose, report, follow, version, work };
+const PANELS = { notice, plan, choose, report, follow, version, again, work };
 
 const RESTING = new Set(["done", "failed", "stopped"]);
 const QUIET = 400; // ms without a message, after which the past has been told and news begins
@@ -75,6 +79,7 @@ function fresh(listed) {
 export function closeRun() {
   if (!run) return;
   disconnect();
+  silence();
   if (run.status === "running") remember(run); // for its entry in the list
   run = null;
   hold = 0;
@@ -130,7 +135,7 @@ function connect(listed) {
       try {
         await runs.refresh();
       } catch {
-        return again(mine);
+        return reach(mine);
       }
       if (run !== mine) return;
       reducers.status(mine, { status: runs.find(mine.id)?.status ?? "stopped" });
@@ -142,7 +147,7 @@ function connect(listed) {
   source.onerror = () => {
     mine.offline = true;
     draw();
-    if (source.readyState === EventSource.CLOSED) again(mine);
+    if (source.readyState === EventSource.CLOSED) reach(mine);
   };
 }
 
@@ -169,13 +174,13 @@ function reconnect() {
 
 /** The server refused the stream. The session may be over, the run may be gone, or the server may
  *  have trouble. Asking for the list tells which, and signs out if it is the first. */
-function again(mine) {
+function reach(mine) {
   clearTimeout(retry);
   retry = setTimeout(async () => {
     try {
       await runs.refresh();
     } catch {
-      return again(mine);
+      return reach(mine);
     }
     if (run === mine && runs.find(mine.id)) reconnect();
   }, 2000);
@@ -298,25 +303,25 @@ function header() {
   $("title").dataset.size = question.length < 90 ? "large" : question.length < 220 ? "medium" : "small";
   $("run").classList.toggle("ready", run.report !== null);
   patch($("byline"), byline());
-  patch($("actions"), actions(run, $("run-error")));
+  patch($("actions"), actions(run, view, $("run-error")));
   const news = run.status === "done" ? "" : `${headline(run).split(/[:,]/)[0]}: `;
   onScreen(run.id, `${news}${question.slice(0, 120)} – Research team`);
 }
 
 function byline() {
-  const [provider, model] = run.model.split(": ");
-  const how = provider === "demo" ? "in demo mode" : `with ${model}`;
+  const names = [...run.earlier, run.model].map((name) => short(name.replace(": ", ":")));
+  const how = names.length === 1 && names[0] === "demo mode" ? "in demo mode" : `with ${names.join(", then ")}`;
   const date = when(run.created);
   const asked = `Asked ${/day at /.test(date) ? date[0].toLowerCase() + date.slice(1) : `on ${date}`}, ${how}. `;
-  const earlier = run.from ?? run.options.follows;
-  const relation = earlier && [run.from ? "A new version of " : "Follows up on ",
+  const earlier = run.from ?? run.again ?? run.options.follows;
+  const relation = earlier && [run.from ? "A new version of " : run.again ? "Looks again at " : "Follows up on ",
     runs.find(earlier) ? el("a", { href: `#${earlier}` }, "earlier research") : "earlier research", ". "];
   const facts = run.status === "done" && [
     run.sources.length > 0 && plural(run.sources.length, "source"),
     run.seconds > 0 && `${duration(run.seconds)} of work`,
     run.tokens > 0 && `${number(run.tokens)} tokens`,
   ].filter(Boolean);
-  return [asked, relation, facts?.length > 0 && `${facts.join(", ")}.`];
+  return [asked, inWords(run.options), relation, facts?.length > 0 && `${facts.join(", ")}.`];
 }
 
 function rail() {
@@ -339,11 +344,27 @@ function rail() {
   patch($("thread"), thread(run, list));
 }
 
+/** Why the run waits for others, and the way past them. */
+function waits() {
+  const error = el("p", { class: "error", role: "alert" });
+  const press = (name, label, path, props) => el("button", { type: "button", ...props,
+    onclick: ({ currentTarget }) => act(currentTarget, error, () => post(`runs/${run.id}/${path}`)) }, icon(name), label);
+  return el("div", { class: "notice", "data-key": "queued" },
+    sign("rest", "todo"),
+    el("h2", {}, `${runs.inLine(runs.find(run.id))}`),
+    el("p", {}, "The model on this computer does one research at a time, because two would slow each other down. "
+      + "This one begins on its own when those before it are done, or wait for you."),
+    el("div", { class: "actions" }, press("go", "Begin now", "start"), press("cross", "Take it out of the line", "stop", { class: "quiet" })),
+    error);
+}
+
 /** Why the run rests, and the way to go on. */
 function notice() {
+  if (run.status === "queued") return waits();
   if (run.status !== "stopped" && run.status !== "failed") return null;
   const error = el("p", { class: "error", role: "alert" });
   const failed = run.status === "failed";
+  const model = picker(`resume-${run.id}`, run.model.replace(": ", ":"), "Model to continue with");
   return el("div", { class: failed ? "notice failed" : "notice", "data-key": run.status },
     sign("rest", failed ? "failed" : "paused"),
     el("h2", {}, failed ? "The research stopped because of a problem"
@@ -355,9 +376,10 @@ function notice() {
         el("a", { href: `#${run.id}/version-form` }, "make a new version"), " without the question that causes it."]),
     el("div", { class: "actions" }, el("button", { type: "button", class: "primary",
       onclick: ({ currentTarget }) => act(currentTarget, error, async () => {
-        await post(`runs/${run.id}/resume`);
+        await post(`runs/${run.id}/resume`, { model: model.value });
         runs.setStatus(run.id, "running");
-      }) }, icon("go"), "Continue")),
+      }) }, icon("go"), "Continue"),
+    el("span", { class: "quiet-text" }, "with"), model.parentNode),
     error);
 }
 

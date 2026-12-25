@@ -7,8 +7,9 @@ const PATIENCE = 100; // ms that a change may wait for the browser to be ready t
 const still = () => document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 function name(node, called) {
-  if (called) node?.style.setProperty("view-transition-name", called);
-  else node?.style.removeProperty("view-transition-name");
+  if (!node) return;
+  if (called) node.style.setProperty("view-transition-name", called);
+  else node.style.removeProperty("view-transition-name");
 }
 
 /** Change the whole page: the old one fades into the new.

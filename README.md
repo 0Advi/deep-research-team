@@ -20,26 +20,57 @@ uv run python -m research_team
 Open http://localhost:8000 and choose a password. To change it later, or if you forget it, run
 `uv run python -m research_team.password`, which also signs out every browser.
 
-The app starts in **demo mode**, which needs no key: searches are real, but
-simple rules stand in for the model, so reports are only copied sentences. For real reports, set
-`LLM_PROVIDER` in `.env` and restart:
+The app starts in **demo mode**, which needs no key: searches are real, but simple rules stand in for the
+model, so reports are only copied sentences. For real reports, choose a model on the page **Models**.
 
-| `LLM_PROVIDER` | Also needed | Default model |
-|---|---|---|
-| `anthropic` | `ANTHROPIC_API_KEY` | `claude-opus-5-6` |
-| `openai` | `OPENAI_API_KEY` | `gpt-6.2-sol` |
-| `ollama` | `ollama serve` running and `ollama pull qwen3:4b` | `qwen3:4b` |
+### Choose a model
 
-Set `LLM_MODEL` to use another model, and `RESEARCH_MODEL` to give the researchers a cheaper one from
-the same provider: they use most of the tokens. `MAX_QUESTIONS`, `MAX_ROUNDS` and `MAX_STEPS` limit cost,
-and a run pauses when it reaches `MAX_TOKENS`.
-Claude Opus 5.6 requires 30-day data retention; if your organization has zero data retention, use
-`claude-opus-5-5`. If Claude's safety system declines a request, the API retries it on a fallback
-model.
+**On this computer.** With [Ollama](https://ollama.com/download) installed, the page lists its models, says
+which others fit your memory, and downloads them. They are free, and nothing you ask leaves the computer. They
+are also slow and make more mistakes: on an M1 Mac with 8 GB of memory, `qwen3:4b` took between 24 and 62
+minutes per report, with 2 questions, 1 round and up to 3 steps, and 5 to 7 minutes for a quick look. The page
+says if a model needs a newer Ollama. Take that seriously: with an older one, some ignore the forms that the
+team fills in, without an error.
 
-Local models are slow and make more mistakes. On an M1 Mac with 8 GB of memory, `qwen3:4b` took between
-24 and 62 minutes per report with `MAX_QUESTIONS=2`, `MAX_ROUNDS=1` and `MAX_STEPS=3`. Check its claims
-against the quotes behind each citation.
+**From a provider.** Paste a key for Claude, OpenAI, Google Gemini, OpenRouter, Groq or DeepSeek, or connect a
+server of your own that has an API like OpenAI's, such as LM Studio. Gemini, OpenRouter and Groq can be used
+for free up to a limit. Your questions and the pages that the team reads go to the provider. Passages from
+your documents don't, unless you tick the box for it.
+
+**Try it out** gives a model one small task with a known result: does it search, does it keep to the forms,
+and does it copy quotes word for word? The researchers can have a model of their own, because they do most of
+the reading. Each question can also go to another model, and so can a stopped run or a new version.
+
+The lists come from `research_team/catalog.json`. To add a provider with an API like OpenAI's, add an entry
+there. Keys are kept in `data/models.json`, which only you can read, and the page never shows them again.
+What you choose in the app comes before `.env`, where a model can be set too (`LLM_PROVIDER`, `LLM_MODEL`,
+`RESEARCH_MODEL`). Claude Opus 5.6 requires 30-day data retention; if your organization has zero data
+retention, use `claude-opus-5-5`. If Claude's safety system declines a request, the API retries it on a
+fallback model.
+
+### Ask
+
+- **Quick, Normal or Thorough.** A quick look has one researcher, no plan and no reviewer. Normal research
+  follows `MAX_QUESTIONS`, `MAX_ROUNDS` and `MAX_STEPS`, and thorough research does more of each. The page says
+  how long your last reports took. A run also pauses when it reaches `MAX_TOKENS`.
+- **Where the team looks.** Switch off the web, journal articles or your documents, keep to some web sites, or
+  leave some out.
+- **Pages of your choice.** If your question contains the address of a page, every researcher starts from it.
+  You can also add a page to your documents, next to PDF, Word, HTML and text files, and drop whole folders.
+- **In line.** A model on your computer does one run at a time. Further questions wait for their turn, also
+  across a restart. While the team works, a Mac doesn't fall asleep on its own.
+- **Write it now.** Once somebody has come back with evidence, you can have the report written from what is
+  there. The rest becomes open questions.
+
+### Use a report
+
+Every number in the text opens the quote behind it, with what stands before and after it in the source. **Listen**
+reads the report aloud with a voice of your computer. **Save** makes a web page that shows the quotes anywhere,
+Markdown, a PDF, or the sources as BibTeX for Zotero and others. **Check the quotes again** opens the pages
+behind a report and tells whether the quotes are still there.
+
+**Look again** researches the same question anew, now or every day, week or month, and tells which sources are
+new and which are gone. That works while the app is running, and what was missed is made up for.
 
 When a report is done, you can ask questions about it. **Answer from this evidence** uses only what was
 already found; **Start new research** plans a new run that knows about the first.
@@ -83,9 +114,9 @@ model's opinion, so read both quotes.
 
 ### Find documents by meaning
 
-By default, document search only matches words, so "rent" does not find "lease". Set `EMBED_MODEL` in
-`.env` to match meaning as well. The two rankings are merged, and documents you already added are included
-the next time you search.
+By default, document search only matches words, so "rent" does not find "lease". Choose a small model for it
+at the end of the page **Models** to match meaning as well. The two rankings are merged, and documents you
+already added are included the next time you search. `EMBED_MODEL` in `.env` does the same.
 
 ### Use it from other AI tools
 
@@ -95,8 +126,8 @@ The research team is also an MCP server. In Claude Code, for example:
 claude mcp add research-team -- uv --directory "$PWD" run python -m research_team.mcp_server
 ```
 
-It offers `research`, `search_documents`, `list_reports` and `read_report`. It uses your `.env` settings, so
-`research` costs money with a paid provider. Reports made this way go to the tool that asked and are not
+It offers `research`, `search_documents`, `list_reports` and `read_report`. It uses the model that is chosen
+in the app, so `research` costs money with a paid provider. Reports made this way go to the tool that asked and are not
 listed in the web app.
 
 ### In a container
@@ -153,6 +184,10 @@ results itself. It keeps those that mention most of the question's words, at mos
 until the researcher has read five pages. A page that mentions only half as many of them as the best one, or
 fewer, counts as off topic. With `MIN_PAGES=0` it is up to the model.
 
+For a paper, a free copy of the full text is looked up in [OpenAlex](https://openalex.org) and
+[Europe PMC](https://europepmc.org). A page that is closed or gone is read as the
+[Internet Archive](https://archive.org) kept it. The source says which copy was read, and of which day.
+
 | LangGraph feature | Used for | Where |
 |---|---|---|
 | `Send` | One parallel researcher per question, each with private state | `graph.py`, `fan_out` |
@@ -202,6 +237,10 @@ Web pages can contain text that tries to steer an agent. Agents can only open UR
 returned, and the reader refuses private network addresses, including through redirects. The page shows
 that text as plain text, and its Content-Security-Policy blocks every script that isn't the app's own.
 
+Keys for models are only sent to their own provider, and an address without HTTPS is only accepted on your own
+network. A Word file or an article in XML can't make the app load anything else. A saved web page of a report
+runs no scripts and loads nothing.
+
 There is one owner with one password (`auth.py`). Everything except the page and the sign-in calls needs a
 session. The password is stored as a scrypt hash, sessions last 30 days and are stored hashed, and five
 wrong passwords from one address mean a minute's wait. Anyone who signs in sees every run and document.
@@ -230,8 +269,8 @@ test what the page makes of events and reports. They need Node 22 or newer, but 
 uv run python -m research_team.evals --limit 1
 ```
 
-This runs real research on the questions in `evals.json` with your `.env` settings, so paid providers
-charge for it. It scores topics covered, quotes that are real, quotes from pages that were read in full,
+This runs real research on the questions in `evals.json` with the model that is chosen in the app, so paid
+providers charge for it. It scores topics covered, quotes that are real, quotes from pages that were read in full,
 statements that passed the fact check, independent sources, time and tokens, and saves everything in
 `data/evals`. The same model checks its own statements, so read some reports too.
 
@@ -254,8 +293,9 @@ deployed to a server. Dependabot proposes updates weekly.
 
 - The free search engines are unreliable. Set `TAVILY_API_KEY` for steadier results.
 - Pages that need JavaScript or a login can't be read, and neither can scanned PDFs. Many journals and
-  newspapers refuse programs: of 90 search results for ten test questions, 27 could not be opened. What the
-  search says about them can still be quoted, with a label.
-- Document search matches only words unless you set `EMBED_MODEL`.
-- Paper search covers abstracts, and its ranking is rough.
+  newspapers refuse programs. Of 24 search results for four test questions, 12 could be read directly and 5
+  more in an archive. What the search says about the rest can still be quoted, with a label.
+- An archived copy may be old. Its day is shown with the source.
+- Paper search covers abstracts, and its ranking is rough. Half of ten test papers could be read in full.
+- Nobody but the models' makers and a few testers has compared the models in the list. Try them out yourself.
 - Runs live in one server process. Running several would need Postgres and a job queue.

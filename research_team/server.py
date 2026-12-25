@@ -19,15 +19,17 @@ from pydantic import BaseModel, Field, StringConstraints
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .auth import COOKIE, LOCAL, MIN_PASSWORD, SESSION_SECONDS, Auth, RequireSession
-from .choices import Choice
+from .choices import Choice, Look
 from .config import Settings, load_settings
-from .errors import explain
+from .errors import ModelSetupError, explain
 from .graph import build_graph
 from .library import Library, build_embedder
-from .llm import build_llm, build_research_llm
-from .report import report_markdown
-from .researcher import Deps
+from .models import Models
+from .models_api import router as model_routes
+from .report import report_markdown, report_page, report_sources
+from .researcher import Deps, title_of
 from .runs import END_STATES, Conflict, RunManager
+from .web import FetchError
 
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
@@ -51,11 +53,12 @@ class CheckedFiles(StaticFiles):
         return response
 
 
-def attachment(title: str) -> dict[str, str]:
-    """The header that makes a browser save a Markdown file under this title."""
+def attachment(title: str, ending: str) -> dict[str, str]:
+    """The header that makes a browser save a file under this title."""
     name = " ".join(re.sub(r'[\\/:*?"<>|\x00-\x1f]', " ", title).split())[:80].strip(" .")
     # A browser that doesn't know the second form takes the first.
-    value = f"attachment; filename=\"report.md\"; filename*=UTF-8''{quote(name or 'report')}.md"
+    value = f'attachment; filename="report.{ending}"; '
+    value += f"filename*=UTF-8''{quote(name or 'report')}.{ending}"
     return {"Content-Disposition": value}
 
 
@@ -66,9 +69,24 @@ class Password(BaseModel):
 class NewRun(BaseModel):
     question: Text
     auto_approve: bool = False
+    model: str = Field(default="", max_length=300)  # for the whole team; "" is the usual one
     follows: str = ""  # id of a finished run this question follows up on
+    depth: Literal["quick", "normal", "thorough"] = "normal"
+    look: Look = Look()
     choose_evidence: bool = False  # pause before the report is written
     settle_disagreements: bool = False  # research and judge contradictions; costs more
+
+
+class Often(BaseModel):
+    days: Literal[0, 1, 7, 30]  # 0: not any more
+
+
+class Preferences(BaseModel):
+    awake: bool  # keep a Mac from falling asleep while the team works
+
+
+class Page(BaseModel):
+    address: str = Field(min_length=4, max_length=2000)
 
 
 class FollowUp(BaseModel):
@@ -95,6 +113,11 @@ class NewVersion(BaseModel):
     choices: dict[str, Choice] = Field(default={}, max_length=500)
     choose_evidence: bool = False
     settle_disagreements: bool = False
+    model: str = Field(default="", max_length=300)  # as in NewRun
+
+
+class Continuation(BaseModel):
+    model: str = Field(default="", max_length=300)  # "" goes on with the one it had
 
 
 def create_app(settings: Settings | None = None, deps: Deps | None = None) -> FastAPI:
@@ -103,17 +126,19 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        library = Library(config.data_dir / "library.db", build_embedder(config))
-        app.state.deps = deps or Deps(
-            config, build_llm(config), library, build_research_llm(config)
-        )
+        usual = f"{config.llm_provider}:{config.model}"
+        models = Models(config, {usual: deps.llm} if deps else None)
+        library = Library(config.data_dir / "library.db", build_embedder(models.meaning))
+        app.state.models, app.state.deps = models, deps or Deps(config, None, library)
         async with (
             AsyncSqliteSaver.from_conn_string(str(config.data_dir / "checkpoints.db")) as saver,
             AsyncSqliteStore.from_conn_string(str(config.data_dir / "memory.db")) as store,
             aiosqlite.connect(config.data_dir / "runs.db") as db,
         ):
             await store.setup()
-            manager = RunManager(build_graph(saver, store), app.state.deps, db, saver, store)
+            graph = build_graph(saver, store)
+            manager = RunManager(graph, app.state.deps, db, saver, store, models)
+            manager.awake.wanted = models.saved.get("awake", True)
             await manager.start()
             app.state.manager = manager
             try:
@@ -143,6 +168,12 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
     async def conflict(_: Request, error: Conflict):
         return Response(
             json.dumps({"detail": str(error)}), status_code=409, media_type="application/json"
+        )
+
+    @app.exception_handler(ModelSetupError)
+    async def not_set_up(_: Request, error: ModelSetupError):
+        return Response(
+            json.dumps({"detail": str(error)}), status_code=422, media_type="application/json"
         )
 
     def signed_in(request: Request) -> Response:
@@ -196,10 +227,7 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
         response.delete_cookie(COOKIE)
         return response
 
-    @app.get("/api/info")
-    async def info(request: Request):
-        s = request.app.state.deps.settings
-        return {"provider": s.llm_provider, "model": s.model, "research_model": s.research_model}
+    app.include_router(model_routes)
 
     @app.get("/api/runs")
     async def list_runs(manager: Runs):
@@ -209,13 +237,17 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
     async def create_run(body: NewRun, manager: Runs):
         if body.follows and body.follows not in manager.runs:
             raise HTTPException(404, "The run you are following up on does not exist.")
-        return await manager.create(**body.model_dump())
+        try:
+            chosen = body.model_dump() | {"look": body.look.chosen()}
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        return await manager.create(**chosen)
 
     @app.post("/api/runs/{run_id}/ask")
     async def ask(run_id: RunId, body: FollowUp, manager: Runs):
         try:
             return await manager.ask(run_id, body.question)
-        except Conflict:
+        except (Conflict, ModelSetupError):
             raise
         except Exception as error:
             log.exception("Follow-up on %s failed", run_id)
@@ -242,8 +274,39 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
             raise HTTPException(422, str(error)) from error
 
     @app.post("/api/runs/{run_id}/resume", status_code=202)
-    async def resume_run(run_id: RunId, manager: Runs):
-        await manager.resume(run_id)
+    async def resume_run(run_id: RunId, manager: Runs, body: Continuation | None = None):
+        await manager.resume(run_id, body.model if body else "")
+
+    @app.post("/api/runs/{run_id}/start", status_code=202)
+    async def start_now(run_id: RunId, manager: Runs):
+        """Don't wait in line."""
+        await manager.start_now(run_id)
+
+    @app.post("/api/runs/{run_id}/again", status_code=201)
+    async def again(run_id: RunId, manager: Runs):
+        """Research the same question anew, and tell what changed."""
+        return await manager.again(run_id)
+
+    @app.put("/api/runs/{run_id}/again", status_code=204)
+    async def look_again(run_id: RunId, body: Often, manager: Runs):
+        await manager.look_again(run_id, body.days)
+
+    @app.get("/api/settings")
+    async def read_settings(manager: Runs):
+        return {"awake": manager.awake.wanted, "can_stay_awake": manager.awake.possible}
+
+    @app.put("/api/settings", status_code=204)
+    async def change_settings(body: Preferences, manager: Runs):
+        manager.models.save(awake=body.awake)
+        manager.awake.update(wanted=body.awake)
+
+    @app.post("/api/runs/{run_id}/hurry", status_code=202)
+    async def write_now(run_id: RunId, manager: Runs):
+        await manager.hurry(run_id)
+
+    @app.post("/api/runs/{run_id}/recheck")
+    async def recheck(run_id: RunId, manager: Runs):
+        return await manager.recheck(run_id)
 
     @app.post("/api/runs/{run_id}/stop", status_code=202)
     async def stop_run(run_id: RunId, manager: Runs):
@@ -266,13 +329,20 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
             stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"}
         )
 
-    @app.get("/api/runs/{run_id}/report.md")
-    async def download(run_id: RunId, manager: Runs):
-        question = manager.runs[run_id]["question"]
-        text = report_markdown(question, manager.events[run_id])
+    @app.get("/api/runs/{run_id}/report.{ending}")
+    async def download(run_id: RunId, ending: Literal["md", "html", "bib"], manager: Runs):
+        """The report as Markdown, as a web page that shows its quotes, or only its sources for a
+        reference manager."""
+        make, kind = {
+            "md": (report_markdown, "text/markdown"),
+            "html": (report_page, "text/html"),
+            "bib": (report_sources, "application/x-bibtex"),
+        }[ending]
+        run = manager.runs[run_id]
+        text = make(run["question"], manager.events[run_id])
         if text is None:
             raise HTTPException(404, "This run has no report yet.")
-        return Response(text, media_type="text/markdown", headers=attachment(question))
+        return Response(text, media_type=kind, headers=attachment(run["question"], ending))
 
     @app.get("/api/documents")
     def list_documents(request: Request):
@@ -288,6 +358,18 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
             return await asyncio.to_thread(request.app.state.deps.library.add, name, data)
         except ValueError as e:
             raise HTTPException(422, str(e)) from e
+
+    @app.post("/api/documents/page", status_code=201)
+    async def add_page(body: Page, request: Request):
+        """Read a page of the web now, and keep its text with the documents."""
+        deps = request.app.state.deps
+        link = body.address if "://" in body.address else f"https://{body.address}"
+        try:
+            text = await deps.fetch(link)
+            name = title_of(text) or link
+            return await asyncio.to_thread(deps.library.add, name, text.encode(), link)
+        except (FetchError, ValueError) as e:
+            raise HTTPException(422, f"{e}".rstrip(".") + ".") from e
 
     @app.delete("/api/documents/{doc_id}", status_code=204)
     def delete_document(doc_id: str, request: Request):

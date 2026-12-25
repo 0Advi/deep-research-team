@@ -11,6 +11,9 @@ NEGATIONS = {"not", "no", "never", "without", "nor", "none", "neither", "hardly"
 # Chinese and Japanese put no spaces between words, so each character counts as one.
 UNSPACED = "\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff"
 WORD = re.compile(rf"[{UNSPACED}]|[^\W{UNSPACED}]+")
+PIECE = re.compile(rf"[{UNSPACED}]|[^\s{UNSPACED}]+")  # a word with what is stuck to it
+LEFT_OUT_HERE = "[Part of this page was left out here]"  # in what a researcher sees of a long page
+AROUND = 260  # characters shown on each side of a quote
 
 
 def words(text: str) -> list[str]:
@@ -27,18 +30,31 @@ def same_word(a: str, b: str) -> bool:
     return SequenceMatcher(None, a, b, autojunk=False).ratio() >= 0.8
 
 
-def follows(q: list[str], t: list[str], start: int, spare: int) -> bool:
-    """True if q's words appear in t in order from `start`, skipping at most `spare` words of t."""
+def follows(q: list[str], t: list[str], start: int, spare: int) -> int | None:
+    """Where q ends in t, if its words appear there in order from `start`, skipping at most `spare`
+    words of t."""
     at = start
     for word in q:
         while at < len(t) and not same_word(word, t[at]):
             if spare == 0 or t[at] in NEGATIONS:
-                return False
+                return None
             spare, at = spare - 1, at + 1
         if at == len(t):
-            return False
+            return None
         at += 1
-    return True
+    return at
+
+
+def found_at(q: list[str], t: list[str]) -> tuple[int, int] | None:
+    """The first and the last place, counted in words, of what quote_in_text accepts."""
+    size, spare = len(q), int(len(q) * MAX_SKIPPED)
+    for n in range(len(t) - size + 1):
+        if t[n : n + size] == q:
+            return n, n + size
+    for n, word in enumerate(t):
+        if same_word(q[0], word) and (end := follows(q, t, n, spare)):
+            return n, end
+    return None
 
 
 def quote_in_text(quote: str, text: str) -> bool:
@@ -49,17 +65,53 @@ def quote_in_text(quote: str, text: str) -> bool:
     turn a sentence around.
     """
     q, t = words(quote), words(text)
-    if len(q) < 4:
-        return False
-    if f" {' '.join(q)} " in f" {' '.join(t)} ":
-        return True
-    spare = int(len(q) * MAX_SKIPPED)
-    return any(same_word(q[0], w) and follows(q, t, n, spare) for n, w in enumerate(t))
+    return len(q) >= 4 and found_at(q, t) is not None
+
+
+def around(quote: str, text: str) -> tuple[str, str]:
+    """What stands right before and after a quote in its source, so that a reader sees it in its
+    place. Both are empty if the quote is not in there."""
+    pieces = [(m, word) for m in PIECE.finditer(text) for word in words(m[0])]
+    q = words(quote)
+    found = found_at(q, [word for _, word in pieces]) if q else None
+    if not found:
+        return "", ""
+    first, last = pieces[found[0]][0], pieces[found[1] - 1][0]
+    start = first.start() + re.search(r"\w", first[0]).start()
+    end = last.end() - len(re.search(r"[^\w%°]*$", last[0])[0])
+    before = " ".join(text[:start].rpartition(LEFT_OUT_HERE)[2].split())
+    before = re.sub(r"^Published: \d{4}-\d\d-\d\d ?", "", before)
+    after = " ".join(text[end:].partition(LEFT_OUT_HERE)[0].split())
+    if re.search(r"[^\w\s]$", quote.strip()):  # it brings its own full stop
+        after = re.sub(r"^[^\w\s]+\s*", "", after)
+    if len(before) > AROUND:
+        near = before[-AROUND:]
+        sentence = re.search(r"[.!?]\s+(?=\S.{40})", near)
+        before = near[sentence.end() :] if sentence else f"… {near.partition(' ')[2]}"
+    if len(after) > AROUND:
+        near = after[:AROUND]
+        ends = [m.end() for m in re.finditer(r"[.!?](?=\s)", near) if m.end() > 40]
+        after = near[: ends[-1]] if ends else f"{near.rpartition(' ')[0]} …"
+    return before, after
+
+
+SAYS_NO = re.compile(
+    r"\b(?:no|not|never|neither|nor|none|nobody|nothing|without|cannot|unproven|unsupported|"
+    r"unlikely)\b|n['\u2019]t\b",
+    re.I,
+)
+
+
+def at_odds(claim: str, quote: str) -> bool:
+    """Whether only one of the two says no. A small model may write down what a source refutes as if
+    the source had said it."""
+    return bool(SAYS_NO.search(claim)) != bool(SAYS_NO.search(quote))
 
 
 def tidy_findings(findings: list[dict], limit: int) -> list[dict]:
-    """Drop findings that repeat a quote from the same source, then keep the first few. A small
-    model may give several quotes one and the same claim. Then each quote speaks for itself."""
+    """Drop findings that repeat a quote from the same source, then keep the first few. If several
+    quotes have one and the same claim, or a claim may say the opposite of its quote, the quote
+    speaks for itself."""
     kept: list[dict] = []
     for f in findings:
         quote = f" {' '.join(words(f['quote']))} "
@@ -67,7 +119,12 @@ def tidy_findings(findings: list[dict], limit: int) -> list[dict]:
         if not any(quote in other or other in quote for other in seen):
             kept.append(f)
     claims = [f["claim"] for f in kept]
-    return [f | {"claim": f["quote"]} if claims.count(f["claim"]) > 1 else f for f in kept[:limit]]
+    return [
+        f | {"claim": f["quote"]}
+        if claims.count(f["claim"]) > 1 or at_odds(f["claim"], f["quote"])
+        else f
+        for f in kept[:limit]
+    ]
 
 
 def number_sources(findings: list[dict]) -> list[dict]:
@@ -81,6 +138,9 @@ def number_sources(findings: list[dict]) -> list[dict]:
                 "url": f["url"],
                 "title": f["title"],
                 "date": f.get("date", ""),  # runs saved by an older version lack it
+                "link": f.get("link", ""),
+                "copy": f.get("copy", ""),
+                "authors": f.get("authors", ""),
                 "evidence": [],
             },
         )
@@ -90,6 +150,8 @@ def number_sources(findings: list[dict]) -> list[dict]:
                 "claim": f["claim"],
                 "quote": f["quote"],
                 "preview": f.get("preview", False),
+                "before": f.get("before", ""),
+                "after": f.get("after", ""),
             }
         )
     return list(sources.values())
