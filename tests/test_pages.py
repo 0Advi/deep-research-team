@@ -70,11 +70,10 @@ async def research(deps, web=WEB, opens=()):
     return state, [url for url in read if not url.startswith("doc://")], tried, steps
 
 
-async def test_the_best_pages_are_opened_if_the_model_only_searched(deps, monkeypatch):
-    monkeypatch.setattr(researcher, "FULL_PAGES", 2)
+async def test_the_best_pages_are_opened_if_the_model_only_searched(deps):
     state, read, tried, steps = await research(deps)
     assert sorted(tried) == sorted(WEB)
-    assert read == [BEST, SECOND]  # not the poor one, nor a second one from the same publisher
+    assert read == [BEST, SECOND]  # not one off topic, nor a second one from the same publisher
     assert state["evidence"][BEST]["text"] == GOOD and state["evidence"][WALL]["text"] == SNIPPET
     assert not state["findings"][0]["preview"] and state["findings"][0]["url"] == BEST
     at = steps.index(("opening", ""))
@@ -84,7 +83,7 @@ async def test_the_best_pages_are_opened_if_the_model_only_searched(deps, monkey
 async def test_the_app_only_steps_in_if_the_model_opened_too_few(deps):
     deps.settings.min_pages = 2
     _, read, tried, _ = await research(deps, opens=[SECOND])
-    assert set(read) == {SECOND, BEST, WEAK} and tried.count(SECOND) == 1
+    assert set(read) == {SECOND, BEST} and tried.count(SECOND) == 1
     _, read, tried, steps = await research(deps, opens=[SECOND, WEAK])
     assert set(read) == {SECOND, WEAK} and len(tried) == 2 and ("opening", "") not in steps
     deps.settings.min_pages = 0
@@ -124,7 +123,9 @@ async def test_a_slow_site_does_not_hold_up_the_researcher(deps, monkeypatch):
 
 @pytest.mark.parametrize("found", [2, researcher.MOST_TRIED + 5])
 async def test_the_number_of_pages_is_limited(deps, found):
-    web = {f"https://site{n}.example/": GOOD for n in range(found)}
-    _, read, tried, _ = await research(deps, web)
+    web = {f"https://site{n}.example/": FAIR for n in range(found)}
+    last = f"https://site{min(found, researcher.MOST_TRIED) - 1}.example/"
+    _, read, tried, steps = await research(deps, web | {last: GOOD})
     assert len(tried) == min(found, researcher.MOST_TRIED)
     assert len(read) == min(found, researcher.FULL_PAGES)
+    assert steps[steps.index(("opening", "")) + 1] == ("reading", last)  # the best one comes first

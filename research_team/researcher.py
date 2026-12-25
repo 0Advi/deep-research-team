@@ -108,17 +108,18 @@ async def agent(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
     return {"messages": [*new, reply], "steps": state.get("steps", 0) + 1}
 
 
-def mentions(text: str, task: dict) -> int:
-    """How many of the question's words a text mentions."""
-    return len(set(terms(task["question"])) & set(terms(text)))
+def mentions(text: str, state: ResearcherState) -> int:
+    """How many words of the sub-question and of the overall question a text mentions."""
+    asked = f"{state['overall_question']} {state['task']['question']}"
+    return len(set(terms(asked)) & set(terms(text)))
 
 
-async def read_in_full(url: str, known: Evidence, task: dict, deps: Deps) -> Evidence:
+async def read_in_full(url: str, state: ResearcherState, deps: Deps) -> Evidence:
     """What the page itself says, to replace what a search said about it."""
-    page = await deps.fetch(url)
-    text = relevant_parts(page, task["question"], deps.settings.page_bytes)
+    page, known = await deps.fetch(url), state["evidence"][url]
+    text = relevant_parts(page, state["task"]["question"], deps.settings.page_bytes)
     # An error or a login page mentions next to nothing of what its search result did.
-    if 3 * mentions(text, task) < mentions(f"{known['title']} {known['text']}", task):
+    if 3 * mentions(text, state) < mentions(f"{known['title']} {known['text']}", state):
         raise FetchError("The site shows something else there, such as an error or a login page")
     return {
         "title": known["title"],
@@ -142,7 +143,7 @@ async def run_tool(call: dict, state: ResearcherState, deps: Deps) -> tuple[str,
             title = known[url]["title"]
             progress(task, "reading", title)
             try:
-                item = await read_in_full(url, known[url], task, deps)
+                item = await read_in_full(url, state, deps)
             except FetchError:
                 progress(task, "unreadable", title)
                 raise
@@ -215,8 +216,8 @@ def is_preview(item: dict) -> bool:
 
 async def open_pages(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
     """If the model read too few pages, as small ones often do, open as many as there is room for.
-    Many sites turn programs away, so this tries more pages than it needs, and keeps the ones that
-    mention most of what the question asks about."""
+    Many sites turn programs away, so this tries more pages than it needs. It keeps those that
+    mention most of the question's words. A page with half as many as the best one is off topic."""
     deps, task, known = runtime.context, state["task"], state.get("evidence", {})
     web = {url: item for url, item in known.items() if not url.startswith("doc://")}
     read = [url for url, item in web.items() if not is_preview(item)]
@@ -227,7 +228,7 @@ async def open_pages(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
     async def attempt(url: str) -> Evidence | None:
         try:
             async with asyncio.timeout(PATIENCE):
-                return await read_in_full(url, known[url], task, deps)
+                return await read_in_full(url, state, deps)
         except (FetchError, TimeoutError):
             return None
         except Exception:  # no page may cost the researcher what it has found so far
@@ -239,9 +240,13 @@ async def open_pages(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
     opened, best = {url: item for url, item in items if item}, {}
     if not opened:
         progress(task, "unreadable")
-    for url in sorted(opened, key=lambda url: -mentions(opened[url]["text"], task)):
+    score = {url: mentions(item["text"], state) for url, item in opened.items()}
+    for url in sorted(score, key=lambda url: -score[url]):
         have = [*read, *best]
-        if len(have) < FULL_PAGES and not any(same_publisher(url, other) for other in have):
+        on_topic = 2 * score[url] > max(score.values())
+        if len(have) == FULL_PAGES or not on_topic:
+            break
+        if not any(same_publisher(url, other) for other in have):
             best[url] = opened[url]
             progress(task, "reading", opened[url]["title"])
     return {"evidence": best}
