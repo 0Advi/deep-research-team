@@ -44,6 +44,7 @@ export function openRun(listed, part = "") {
   target = part;
   runs.setStreaming(run.id);
   connect(listed);
+  header(); // at once, because the title gets the focus, and news about this run is no news here
   flush();
   scrollTo(0, 0);
   if (!part) focusTitle();

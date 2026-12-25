@@ -122,6 +122,17 @@ test("a new version starts with the earlier research instead of a planner", () =
     + "and opened 0 pages. 1 quote passed the checks and 1 was left out.");
 });
 
+test("a report from before there was a fact checker doesn't claim a check", () => {
+  const report = { report: "x", sources: [], warnings: [] };
+  const names = (run) => stages(run).map((stage) => stage.name);
+  const run = after(RUNNING, ROUND, findings("1", found("1-1")), findings("2"), review(1), ["draft_start", { sources: [] }]);
+  const old = more(structuredClone(run), ["report", report], ["status", { status: "done" }]);
+  assert.deepEqual(names(old).slice(-2), ["Writer", "Report"]);
+  const now = more(run, ["report", { ...report, doubts: [] }], ["status", { status: "done" }]);
+  assert.deepEqual(names(now).slice(-3), ["Writer", "Fact checker", "Report"]);
+  assert.equal(note(now, "check1"), "Nothing to check");
+});
+
 test("a researcher that was cut off starts over", () => {
   const run = after(RUNNING, ROUND, ["progress", { id: "1", stage: "reading", detail: "x" }], findings("2"),
     ["status", { status: "stopped" }], RUNNING);
