@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 
 from research_team.errors import ModelRefusedError
 
@@ -169,3 +170,14 @@ def test_token_limit_pauses_the_run_and_can_be_continued(open_client, deps, monk
         assert client.post(f"/api/runs/{run['id']}/resume").status_code == 202
         events = follow(client, run["id"], "done")
         assert sum(e["type"] == "report" for e in events) == 1
+
+
+def test_page_runs_only_its_own_files_and_is_never_out_of_date(open_client):
+    with open_client() as client:
+        page, script = client.get("/"), client.get("/static/app.js")
+        assert "default-src 'self'" in page.headers["content-security-policy"]
+        # The policy would block all of these, so the page must not rely on them.
+        assert not re.search(r"<style|\sstyle=|\son\w+=|<script(?![^>]*\ssrc=)", page.text)
+        assert page.headers["cache-control"] == script.headers["cache-control"] == "no-cache"
+        same = client.get("/static/app.js", headers={"If-None-Match": script.headers["etag"]})
+        assert same.status_code == 304
