@@ -9,7 +9,7 @@ import re
 from typing import Annotated, Literal, TypedDict
 
 from langgraph.graph.message import add_messages
-from pydantic import AfterValidator, BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field, create_model
 
 LONGEST_COMMENT = 400
 
@@ -46,6 +46,16 @@ class Extraction(BaseModel):
     # The prompt asks for 6, but a small model goes on for as long as it can. Two more leave room
     # for repeats. A provider may ignore this, so a longer list has to stay valid.
     findings: list[ExtractedFinding] = Field(json_schema_extra={"maxItems": 8})
+
+
+def one_for_each(schema: type[BaseModel], field: str, items: list) -> type[BaseModel]:
+    """The schema, with room for exactly one entry per item in one of its lists. Told to judge every
+    finding, a small model may stop after the first three, and nobody would notice the others. As
+    in Extraction, a provider may ignore this."""
+    old, count = schema.model_fields[field], len(items)
+    limits = {"minItems": count, "maxItems": count}
+    exact = Field(description=old.description, json_schema_extra=limits)
+    return create_model(schema.__name__, __base__=schema, **{field: (old.annotation, exact)})
 
 
 class Judgement(BaseModel):

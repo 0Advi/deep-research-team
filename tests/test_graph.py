@@ -259,6 +259,24 @@ async def test_doubted_statements_go_back_once_then_are_flagged(deps):
     assert "99" in doubts[0]["reason"]
 
 
+async def test_every_finding_and_every_statement_needs_a_verdict(deps):
+    normal, lists = deps.llm.decide, []
+
+    async def decide(schema, system, user, data):
+        asked = schema.model_json_schema()["properties"]
+        if schema.__name__ == "Review":
+            lists.append((asked["findings"], len(data["findings"])))
+            assert schema(findings=[], assessment="", gaps=[])  # a provider may ignore the limits
+        elif schema.__name__ == "FactCheck":
+            lists.append((asked["checks"], user.count("\nCited quotes:")))
+        return await normal(schema, system, user, data)
+
+    deps.llm.decide = decide
+    await Session(deps).run(start())
+    assert len(lists) >= 2
+    assert all(asked["minItems"] == asked["maxItems"] == count > 0 for asked, count in lists)
+
+
 async def test_broken_fact_checker_does_not_cost_the_report(deps):
     normal = deps.llm.decide
 
