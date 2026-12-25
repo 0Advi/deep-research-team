@@ -21,9 +21,12 @@ export function origin({ url, title }) {
   try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return title; }
 }
 
+/** The same, for places that show the title as well. */
+export const place = (source) => (isWeb(source.url) ? origin(source) : "Your document");
+
 /** What the margin says about a source: where it is from, what it is, and whether it stands alone. */
 export function about({ url, title, kind, date, same_as, why }) {
-  const from = isWeb(url) ? origin({ url, title }) : "Your document";
+  const from = place({ url, title });
   const dated = date && !from.includes(date.slice(0, 4)); // a journal comes with its year
   return [dated ? `${from}, ${published(date)}` : from, KINDS[kind], same_as && `Same ${why} as source ${same_as}`]
     .filter(Boolean).map((line) => el("p", {}, line));

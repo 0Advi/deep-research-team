@@ -44,9 +44,9 @@ body { margin: 0; min-height: 100vh; background: var(--desk); color: var(--ink);
 h1, h2, h3, p, ul, ol, blockquote, fieldset { margin: 0; }
 ul, ol, fieldset, legend { padding: 0; }
 ul, ol { list-style-type: ""; } /* with "none", Safari would no longer say that these are lists */
-fieldset { border: 0; }
+fieldset { border: 0; min-width: 0; } /* browsers don't let a fieldset get narrower than its content */
 h1, h2, h3 { font-family: var(--text); text-wrap: balance; overflow-wrap: anywhere; }
-p, li, blockquote { overflow-wrap: anywhere; }
+p, li, blockquote, label { overflow-wrap: anywhere; }
 a { color: var(--pen); text-underline-offset: .18em; }
 a:hover { color: var(--pen-deep); }
 s { text-decoration-color: var(--red); }

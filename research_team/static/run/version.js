@@ -3,7 +3,7 @@
 import { act, el } from "../dom.js";
 import { plural, when } from "../format.js";
 import * as runs from "../runs.js";
-import { origin } from "./evidence.js";
+import { place } from "./evidence.js";
 import { editor, extras } from "./questions.js";
 import { kept } from "./state.js";
 
@@ -56,7 +56,7 @@ function build(run, key) {
       el("legend", {}, "Sources to use again"),
       sources.map((source) => el("label", { class: "check" }, source.use,
         el("span", { dir: "auto" }, el("b", {}, source.n), " ", source.title, " ",
-          el("span", { class: "from" }, origin(source)))))),
+          el("span", { class: "from" }, place(source)))))),
     el("fieldset", {}, el("legend", { class: "sr" }, "Options"), options.nodes),
     el("div", { class: "actions" }, go),
     error));
