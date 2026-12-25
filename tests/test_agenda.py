@@ -1,11 +1,10 @@
 """Runs that wait in line, questions that the team follows, and a Mac that stays awake for it."""
 
 import asyncio
-import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from test_api import follow
+from test_api import follow, until
 
 from research_team import agenda
 from research_team.agenda import Awake, changes, short_answer
@@ -37,13 +36,6 @@ def listed(client):
     return {r["id"]: (r["status"], r["place"]) for r in client.get("/api/runs").json()}
 
 
-def until(test, seconds=10):
-    end = time.monotonic() + seconds
-    while not test():
-        assert time.monotonic() < end, "it took too long"
-        time.sleep(0.02)
-
-
 def test_runs_wait_for_each_other(open_client, one_at_a_time, gate):
     with open_client() as client:
         first, second, third, fourth = (
@@ -73,7 +65,15 @@ def test_a_run_that_waits_for_a_decision_gives_its_place_away(open_client, one_a
         until(lambda: listed(client)[asks][0] == "waiting" and listed(client)[other][0] == "done")
 
 
-def test_the_line_outlives_a_restart(open_client, one_at_a_time, gate):
+@pytest.mark.parametrize("pause", [0, 0.1])
+def test_the_line_outlives_a_restart(open_client, one_at_a_time, gate, monkeypatch, pause):
+    publish = RunManager._publish
+
+    async def slow(self, *args):
+        await publish(self, *args)
+        await asyncio.sleep(pause)  # so that the server stops before the run's place was saved
+
+    monkeypatch.setattr(RunManager, "_publish", slow if pause else publish)
     with open_client() as client:
         first, second = (client.post("/api/runs", json=BODY).json()["id"] for _ in range(2))
         until(lambda: listed(client)[second][0] == "queued")

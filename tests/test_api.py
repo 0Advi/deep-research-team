@@ -137,6 +137,13 @@ def test_plan_approval_and_stop(open_client, deps):
         follow(client, run["id"], "done")
 
 
+def until(test, seconds=10):
+    end = time.monotonic() + seconds
+    while not test():
+        assert time.monotonic() < end, "it took too long"
+        time.sleep(0.02)
+
+
 def follow_until_rest(client, run_id):
     for _ in range(100):
         status = client.get("/api/runs").json()[0]["status"]

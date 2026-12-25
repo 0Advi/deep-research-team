@@ -645,9 +645,11 @@ class RunManager:
                             "MAX_TOKENS. Continue to allow as many again."
                         )
         except asyncio.CancelledError:
-            if self.closing and not started:
+            if self.closing and not started:  # it stays in line for the next time
                 self.line.pop(run_id, None)
-                return  # it stays in line for the next time
+                self.runs[run_id]["status"] = "queued"
+                await self._save_status(run_id)
+                return
             status = "stopped"
         except Exception as error:
             log.exception("Run %s failed", run_id)

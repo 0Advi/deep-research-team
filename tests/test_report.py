@@ -2,7 +2,7 @@
 
 import asyncio
 
-from test_api import follow
+from test_api import follow, until
 
 from research_team.report import bibtex, report_page, report_sources
 from research_team.web import FetchError
@@ -71,14 +71,14 @@ def test_all_kinds_of_files_can_be_downloaded(open_client):
 
 
 def test_the_report_can_be_written_before_everyone_is_back(open_client, deps):
-    act, gate = deps.llm.act, asyncio.Event()
+    act, gates = deps.llm.act, [asyncio.Event(), asyncio.Event()]
     deps.llm.parallel = 1  # one researcher after another, as on a small computer
     asked = []
 
     async def wait(messages, tools, data):
-        asked.append(data["question"])
-        if len({*asked}) == 2:
-            await gate.wait()
+        if data["question"] not in asked:
+            asked.append(data["question"])
+            await gates[len(asked) - 1].wait()
         return await act(messages, tools, data)
 
     deps.llm.act = wait
@@ -86,19 +86,17 @@ def test_the_report_can_be_written_before_everyone_is_back(open_client, deps):
         body = {"question": QUESTION, "auto_approve": True}
         run = client.post("/api/runs", json=body).json()
         url = f"/api/runs/{run['id']}/hurry"
+        until(lambda: len(asked) == 1)
         assert "Nobody has come back" in client.post(url).json()["detail"]
-        manager = client.app.state.manager
-        found = lambda: [e for e in manager.events[run["id"]] if e["type"] == "findings"]  # noqa: E731
-        for _ in range(200):
-            if found():
-                break
-            client.get("/api/runs")
+        client.portal.call(gates[0].set)
+        seen = client.app.state.manager.events[run["id"]]
+        until(lambda: len(asked) == 2 and any(e["type"] == "findings" for e in seen))
         assert client.post(url).status_code == 202
-        client.portal.call(gate.set)
+        client.portal.call(gates[1].set)
         events = follow(client, run["id"], "done")
         notes = [e["note"] for e in events if e["type"] == "findings"]
         assert len(notes) == 3 and "you asked for the report" in notes[-1]
-        assert len({*asked}) == 2  # the third one never began
+        assert len(asked) == 2  # the third one never began
         review = next(e for e in events if e["type"] == "review")
         assert any("asked for the report" in gap["why"] for gap in review["gaps"])
         assert client.post(url).status_code == 409
