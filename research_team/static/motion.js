@@ -32,8 +32,9 @@ export async function cross(change, { from = null, to = () => null, slowly = fal
   root.classList.remove("slowly");
 }
 
-/** Change the children of a list. Those that are somewhere else afterwards glide there, new ones fade in. */
-export function glide(list, change) {
+/** Change the children of a list. Those that are somewhere else afterwards glide there, and new ones fade in.
+ *  The one with the key `first` passes in front of the others. */
+export function glide(list, change, first) {
   if (still()) return change();
   const place = (child) => child.getBoundingClientRect();
   const id = (child) => child.dataset.key ?? child;
@@ -43,8 +44,16 @@ export function glide(list, change) {
   for (const child of children) for (const move of child.getAnimations()) if (move.id === "glide") move.cancel();
   children.map((child) => [child, before.get(id(child)), place(child)]).forEach(([child, from, to]) => {
     if (to.bottom < 0 || to.top > innerHeight) return; // nobody would see it
-    const x = from && from.left - to.left, y = from && from.top - to.top;
+    // Something that gets another shape only moves up or down.
+    const x = from && Math.abs(from.width - to.width) < 1 ? from.left - to.left : 0, y = from && from.top - to.top;
     if (from && !x && !y) return;
-    child.animate(from ? { transform: [`translate(${x}px, ${y}px)`, "none"] } : { opacity: [0, 1] }, GLIDE).id = "glide";
+    const z = id(child) === first ? 1 : 0;
+    child.animate(from ? { transform: [`translate(${x}px, ${y}px)`, "none"], zIndex: [z, z] } : { opacity: [0, 1] }, GLIDE).id = "glide";
   });
+}
+
+/** Put something else in a place. It fades in as a whole, because many things that move at once tell nothing. */
+export function exchange(place, change) {
+  change();
+  if (!still()) place.animate({ opacity: [0, 1] }, { ...GLIDE, duration: 200 });
 }

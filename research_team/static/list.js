@@ -5,7 +5,7 @@ import { $, el, patch, setText } from "./dom.js";
 import { duration, number, plural, shorten, when } from "./format.js";
 import { icon, sign } from "./icons.js";
 import { heard, listen } from "./live.js";
-import { glide } from "./motion.js";
+import { exchange, glide } from "./motion.js";
 import { blocks } from "./run/markdown.js";
 import { headline, stages } from "./run/stages.js";
 import { worked } from "./run/state.js";
@@ -140,9 +140,10 @@ function entry(run, i) {
       icon("next")));
 }
 
-/** Draw the list again. Entries that got another place glide there, except while you type: then the
- *  answer has to be there at once. */
-export function drawRuns({ typing = false } = {}) {
+/** Draw the list again. An entry that has another place now glides there, and `news` is the one that made it
+ *  so. If you asked for something else to be shown, that is `asked`: with words, and then it has to be there
+ *  at once, or by choosing a group. */
+export function drawRuns({ asked = "", news = "" } = {}) {
   const list = runs.all(), here = !$("home").hidden && !document.hidden;
   const { shown, counts, wanted } = arrange(list, $("find").value, group);
   const papers = shown.slice(0, PAPERS);
@@ -158,7 +159,7 @@ export function drawRuns({ typing = false } = {}) {
   patch($("filters"), counts.map(([name, count]) => el("label", { class: "chip", "data-key": name },
     el("input", { type: "radio", name: "show", value: name, checked: name === group, onchange: () => {
       group = name;
-      drawRuns();
+      drawRuns({ asked: "group" });
     } }), GROUPS[name][0], " ", el("b", {}, number(count)))));
 
   const draw = () => {
@@ -166,14 +167,23 @@ export function drawRuns({ typing = false } = {}) {
     patch($("runs"), shown.map(entry));
   };
   const order = [...$("runs").children].map((node) => node.dataset.key).join();
-  if (here && order && !typing && order !== shown.map(({ id }) => id).join()) glide($("runs"), draw);
-  else draw();
+  if (!here || !order || asked === "words" || order === shown.map(({ id }) => id).join()) draw();
+  else if (asked) exchange($("runs"), draw);
+  else glide($("runs"), draw, news);
   tint(wanted);
   setText($("runs-note"), !list.length ? "Questions you ask are listed here, with their reports."
     : shown.length ? "" : wanted.length ? "No question here has these words." : GROUPS[group][1]);
 
   if (here) papers.filter(({ status }) => status === "done").forEach(read);
-  listen(here ? papers.filter(({ status }) => status === "running") : [], drawRuns);
+  listen(here ? papers.filter(({ status }) => status === "running") : [], drawWork);
+}
+
+/** Draw only the entries at work. The events of a run change nothing else, and they come often. */
+function drawWork() {
+  patch($("runs"), [...$("runs").children].map((node, i) => {
+    const run = i < PAPERS && runs.find(node.dataset.key);
+    return run && run.status === "running" ? entry(run, i) : node;
+  }));
 }
 
 /** Tint the words that were searched for, where the browser can do it without touching the page. */
@@ -200,7 +210,7 @@ export function questionOf(id) {
 }
 
 export function startList() {
-  $("find").oninput = () => drawRuns({ typing: true });
-  runs.watch(() => drawRuns());
+  $("find").oninput = () => drawRuns({ asked: "words" });
+  runs.watch(([run]) => drawRuns({ news: run?.id }));
   document.addEventListener("visibilitychange", () => drawRuns()); // nobody listens while nobody looks
 }
