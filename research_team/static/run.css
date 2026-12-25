@@ -91,6 +91,7 @@
 .pick input { margin-top: .3rem; }
 .pick :is(.claim, .pin), .pick > li > .quiet { margin-inline-start: 1.65rem; }
 .pick > li > .quiet { margin-top: .8rem; }
+.pick .pin { margin-top: .35rem; }
 .pick .side { margin-top: .4rem; }
 .claim { margin-top: .3rem; color: var(--soft); }
 .source { font-weight: 600; }
@@ -102,6 +103,7 @@
 .more { display: grid; gap: .45rem; max-width: var(--column); padding-top: 1.25rem; border-top: 1.5px solid var(--pencil); }
 .more label { font-weight: 600; }
 /* The list may be long, so what ends it stays in reach. */
+html:has(.decide) { scroll-padding-bottom: 8rem; } /* so that the bar doesn't hide what has the focus */
 .decide {
   position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; max-width: var(--column);
   padding: .9rem 0; background: var(--sheet); border-top: 1.5px solid var(--pencil);
@@ -301,7 +303,7 @@ table { border-collapse: collapse; font: 500 1rem/1.4 var(--log); }
   :root, :root[data-theme] { color-scheme: light; }
   body { background: none; font-size: 11pt; }
   #bar, #rail, #actions, #say, #run-error, #plan, #choose, #version, #work, #notice, #follow form, #follow > h2, .refs, .note-card, .doubts a, .sources summary, .sources .row:has(a) .side { display: none !important; }
-  main, .sheet { display: block; max-width: none; padding: 0; }
+  main, #run, .sheet { display: block; max-width: none; padding: 0; }
   .sheet::before { display: none; }
   .row { display: block; }
   .prose { font-size: 11pt; }

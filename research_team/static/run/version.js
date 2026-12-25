@@ -21,7 +21,7 @@ export function version(run) {
   const newer = runs.all().filter((other) => other.branch_of === run.id);
   return [
     el("h2", {}, "Make a new version"),
-    el("p", {}, "Change the questions or leave out a source, and have the report written again. "
+    el("p", {}, "Change the questions or leave out a source, and have a new report written. "
       + "What the team already found is used again, and this version stays as it is."),
     newer.length > 0 && el("p", { "data-key": "newer" }, "Newer versions: ", newer.map((other, i) => [
       i > 0 && ", ", el("a", { href: `#${other.id}` }, when(other.created))])),

@@ -255,7 +255,7 @@ function byline() {
   const asked = `Asked ${/day at /.test(date) ? date[0].toLowerCase() + date.slice(1) : `on ${date}`}, ${how}. `;
   const earlier = run.from ?? run.options.follows;
   const relation = earlier && [run.from ? "A new version of " : "Follows up on ",
-    runs.find(earlier) ? el("a", { href: `#${earlier}` }, "an earlier report") : "an earlier report", ". "];
+    runs.find(earlier) ? el("a", { href: `#${earlier}` }, "earlier research") : "earlier research", ". "];
   const facts = run.status === "done" && [
     run.sources.length > 0 && plural(run.sources.length, "source"),
     run.seconds > 0 && `${duration(run.seconds)} of work`,
