@@ -99,8 +99,9 @@ const PARTS = {
       memories(run))),
   round: (run, stage) => stage.lanes.filter(Boolean).map((lane) => part(
     { id: `q${lane.id}`, kind: "round", state: lane.state, number: lane.id }, lane.question,
-    el("p", { class: "quiet-text", dir: "auto" },
-      el("strong", {}, stage.reused ? "From the earlier version" : `Researcher ${lane.id}`), " ", REASONS[lane.why] ?? lane.why),
+    el("p", { class: "quiet-text" },
+      el("strong", {}, stage.reused ? "From the earlier version" : `Researcher ${lane.id}`), " ",
+      el("span", { dir: "auto" }, REASONS[lane.why] ?? lane.why)),
     lane.state === "failed" && el("p", { class: "objection" }, "Failed. Continue to try this one again."),
     log(lane), evidence(run, lane))),
   review: (run, stage) => part(stage, "Reviewer",

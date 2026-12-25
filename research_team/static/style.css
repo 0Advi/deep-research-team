@@ -148,7 +148,7 @@ mark {
 
 /* The number of a source. Researchers are round, sources are square. */
 .num {
-  display: inline-grid; place-items: center; min-width: 1.6em; height: 1.6em; padding: 0 .3em; border-radius: 5px;
+  flex: none; display: inline-grid; place-items: center; min-width: 1.6em; height: 1.6em; padding: 0 .3em; border-radius: 5px;
   background: var(--tint); color: var(--action); font: 700 .875rem/1 var(--ui); font-variant-numeric: tabular-nums lining-nums;
 }
 .badge {

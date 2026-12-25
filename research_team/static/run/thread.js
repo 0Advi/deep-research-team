@@ -4,7 +4,7 @@
 
 import { el, svg } from "../dom.js";
 import { duration, plural } from "../format.js";
-import { icon, sign } from "../icons.js";
+import { sign } from "../icons.js";
 import { headings } from "./report.js";
 import { stages } from "./stages.js";
 import { kept } from "./state.js";
