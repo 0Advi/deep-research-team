@@ -1,12 +1,14 @@
 /** The buttons beside a run's title.
  *
  *  To add something to do with a finished report, add an entry to `REPORT`: a `label`, and either
- *  `run(run)`, which may be async and may return a new label to confirm, or `href(run)` for a link. */
+ *  `run(run)`, which may be async and may return a new label to confirm, or `href(run)` for a link.
+ *  With `when(run)`, it is only there if that is true. */
 
 import { post, remove } from "../api.js";
 import { act, confirmed, el } from "../dom.js";
 import { drop } from "../runs.js";
 import { blocks, write } from "./markdown.js";
+import { reusable } from "./version.js";
 
 const reportFile = (run) => `/api/runs/${run.id}/report.md`;
 
@@ -15,6 +17,7 @@ const REPORT = [
   navigator.clipboard && { label: "Copy report", run: copy },
   { label: "Download", href: reportFile },
   { label: "Print", run: () => window.print() },
+  { label: "New version", when: reusable, href: (run) => `#${run.id}/version-form` },
 ].filter(Boolean);
 
 /** Copy the report twice: with headings and links for documents and mail, as Markdown for the rest. */
@@ -70,7 +73,7 @@ export function actions(run, error) {
     }) }, label);
   return [
     run.status === "running" && button("Stop", () => post(`runs/${run.id}/stop`)),
-    run.report !== null && REPORT.map((action) => (action.href
+    run.report !== null && REPORT.filter(({ when }) => !when || when(run)).map((action) => (action.href
       ? el("a", { class: "button", href: action.href(run), "data-key": action.label }, action.label)
       : button(action.label, action.run))),
     button("Delete", deleteRun, { class: "quiet" }),

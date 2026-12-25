@@ -67,7 +67,7 @@
 
 /* ---------- Checking the plan ---------- */
 
-#plan > form { display: grid; gap: 1rem; margin-top: 1.5rem; }
+#plan > form, #choose > form, #version form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; margin-top: 1.5rem; }
 #plan > details { margin-top: .75rem; }
 .plan { display: grid; gap: 1.1rem; counter-reset: question; }
 .plan li { counter-increment: question; position: relative; padding-inline-start: 1.9rem; }
@@ -79,9 +79,45 @@
 .plan .question button { flex: none; margin-top: .4rem; }
 .plan .dropped textarea { text-decoration: line-through; color: var(--soft); background: none; border-style: dashed; }
 .plan .side { padding-top: .35rem; }
-#plan .quiet { justify-self: start; }
+.plan + .quiet { justify-self: start; }
 .revise { display: grid; gap: .45rem; margin-top: .75rem; max-width: var(--column); }
 .revise label { font-weight: 600; }
+
+/* ---------- Choosing the evidence ---------- */
+
+.pick > li { padding: 1.1rem 0 1.3rem; border-top: 1.5px solid var(--pencil); }
+.pick ul { display: grid; gap: 1.1rem; margin-top: .8rem; }
+.pick .check { font: 1.0625rem/1.55 var(--text); }
+.pick input { margin-top: .3rem; }
+.pick :is(.claim, .pin), .pick > li > .quiet { margin-inline-start: 1.65rem; }
+.pick > li > .quiet { margin-top: .8rem; }
+.pick .side { margin-top: .4rem; }
+.claim { margin-top: .3rem; color: var(--soft); }
+.source { font-weight: 600; }
+.pick .out .pin { display: none; }
+.pick .out mark { background: none; color: var(--soft); text-decoration: line-through var(--pen); }
+.pick .out:has(.objection) mark { text-decoration-color: var(--red); }
+.pin[aria-pressed="true"] { padding-inline: .6rem; border-radius: 3px; background: var(--pen); color: var(--on-pen); text-decoration: none; }
+.yours { color: var(--pen); font-weight: 600; }
+.more { display: grid; gap: .45rem; max-width: var(--column); padding-top: 1.25rem; border-top: 1.5px solid var(--pencil); }
+.more label { font-weight: 600; }
+/* The list may be long, so what ends it stays in reach. */
+.decide {
+  position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; max-width: var(--column);
+  padding: .9rem 0; background: var(--sheet); border-top: 1.5px solid var(--pencil);
+}
+
+/* ---------- Where sources disagree ---------- */
+
+.dispute { padding: 1.1rem 0 1.3rem; border-top: 1.5px solid var(--pencil); }
+.dispute h3 { font-size: 1.1875rem; line-height: 1.35; }
+.dispute h3::first-letter { text-transform: uppercase; }
+.dispute .side { display: grid; gap: .3rem; align-content: start; margin-top: .6rem; }
+.dispute blockquote { font: 1.0625rem/1.55 var(--text); margin-top: .4rem; }
+.sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 1.1rem 2rem; margin-top: .6rem; }
+.ruling { color: var(--ink); font-weight: 700; }
+.disputed { margin-top: 1.25rem; }
+.disputed summary { margin-bottom: .75rem; }
 
 /* ---------- The report ---------- */
 
@@ -130,7 +166,7 @@ table { border-collapse: collapse; font: 500 1rem/1.4 var(--log); }
   display: grid; gap: .55rem; justify-items: start; margin-top: .75rem; padding: .9rem 1rem; background: var(--sheet);
   border: 1.5px solid var(--pencil); border-radius: 2px; font: 500 1rem/1.4 var(--log); color: var(--soft);
 }
-.note-card b, .refs b, .sources b { font: 700 .875rem/1 var(--ui); color: var(--pen); }
+.note-card b, .refs b, .sources b, .source b, .use b { font: 700 .875rem/1 var(--ui); color: var(--pen); }
 .note-card blockquote { font: 1.0625rem/1.55 var(--text); color: var(--ink); margin-top: .15rem; padding: 0; }
 .note-card button { font: 600 .9375rem/1.3 var(--log); }
 /* Opening a note draws the marker across the quotes. */
@@ -144,8 +180,9 @@ table { border-collapse: collapse; font: 500 1rem/1.4 var(--log); }
 .doubts li > :first-child { font: 1.0625rem/1.5 var(--text); }
 .doubts a { font: 600 1rem/1.4 var(--log); white-space: nowrap; }
 
-#sources { margin-top: 3rem; }
-#sources h2 { font-size: 1.5rem; margin-bottom: .75rem; }
+#sources, #disputes { margin-top: 3rem; }
+:is(#sources, #disputes) h2 { font-size: 1.5rem; margin-bottom: .75rem; }
+#sources > .quiet-text { margin-bottom: .75rem; max-width: var(--column); }
 .sources > li { padding: .75rem 0; border-top: 1.5px solid var(--pencil); }
 .sources b { display: inline-block; min-width: 1.4rem; }
 .sources details { margin-top: .3rem; }
@@ -160,6 +197,18 @@ table { border-collapse: collapse; font: 500 1rem/1.4 var(--log); }
 #follow label { font-weight: 600; }
 .gaps { margin-bottom: .75rem; }
 .gaps p { font-weight: 600; }
+
+/* ---------- A new version ---------- */
+
+#version > :not(h2) { max-width: 100%; }
+#version > p { max-width: var(--column); }
+#version > details { margin-top: .9rem; }
+#sheet #version-form { scroll-margin-top: 10rem; } /* so that the heading above it is in view too */
+#version h3, #version legend:not(.sr) { font: 700 1rem/1.3 var(--ui); }
+#version fieldset { display: grid; gap: .4rem; max-width: var(--column); }
+.use legend { margin-bottom: .6rem; }
+.from { color: var(--soft); font: 500 1rem/1.3 var(--log); }
+.use label:has(input:not(:checked)) > span { color: var(--soft); text-decoration: line-through var(--pen); }
 
 /* ---------- What each agent did ---------- */
 
@@ -216,7 +265,12 @@ table { border-collapse: collapse; font: 500 1rem/1.4 var(--log); }
   .row > .side:has(.objection), .doubts .side { margin-top: .1rem; }
   .reasons { display: grid; gap: .3rem; margin-bottom: .5rem; }
   .prose .row > .side { margin-bottom: -.6rem; }
-  .finding .side { margin-top: 0; }
+  .finding .side, .pick .side { margin-top: 0; }
+  /* What the source is may take two or three lines. The first quote doesn't wait for them. */
+  .pick > li:not(:has(li:first-child .side > *)) > .row > .side { margin-bottom: -1.75rem; }
+  .sources .side { margin-bottom: -1.75rem; }
+  .sources details { max-width: var(--column); }
+  .dispute .side { margin-top: 1.95rem; }
   /* The note lies over the margin, beside the citation it belongs to, so that the text stays put. */
   .note-card ~ .side .refs { visibility: hidden; }
   .cite[aria-expanded="true"] { anchor-name: --cite; }
@@ -246,13 +300,13 @@ table { border-collapse: collapse; font: 500 1rem/1.4 var(--log); }
 @media print {
   :root, :root[data-theme] { color-scheme: light; }
   body { background: none; font-size: 11pt; }
-  #bar, #rail, #actions, #say, #run-error, #plan, #work, #notice, #follow form, #follow > h2, .refs, .note-card, .doubts a, .sources summary, .sources .row:has(a) .side { display: none !important; }
+  #bar, #rail, #actions, #say, #run-error, #plan, #choose, #version, #work, #notice, #follow form, #follow > h2, .refs, .note-card, .doubts a, .sources summary, .sources .row:has(a) .side { display: none !important; }
   main, .sheet { display: block; max-width: none; padding: 0; }
   .sheet::before { display: none; }
   .row { display: block; }
   .prose { font-size: 11pt; }
   .prose :is(h2, h3), #sources h2, .answer h3 { break-after: avoid; }
-  .prose :is(p, li), .sources > li { break-inside: avoid; }
+  .prose :is(p, li), .sources > li, .dispute { break-inside: avoid; }
   .cite, .cite + .cite { color: inherit; padding: 0; margin: 0 0 0 .15em; }
   .cite::before { content: "["; }
   .cite::after { content: "]"; }

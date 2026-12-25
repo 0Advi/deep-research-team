@@ -1,9 +1,17 @@
 /** The proof behind the text: sources, quotes, and the note that a citation opens. */
 
 import { el } from "../dom.js";
-import { thrownOut } from "./state.js";
+import { published } from "../format.js";
+import { LEFT_OUT, thrownOut } from "./state.js";
 
 const isWeb = (url) => /^https?:\/\//.test(url);
+const KINDS = {
+  paper: "Research paper",
+  official: "Government or public body",
+  university: "University",
+  press_release: "Press release",
+  community: "Anyone can post there",
+};
 
 /** Where a source is from, in a few words: the site, the journal, or the reader's own file. */
 export function origin({ url, title }) {
@@ -13,12 +21,20 @@ export function origin({ url, title }) {
   try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return title; }
 }
 
-const sourceLink = ({ url, title }) => (isWeb(url)
+/** What the margin says about a source: where it is from, what it is, and whether it stands alone. */
+export function about({ url, title, kind, date, same_as, why }) {
+  const from = isWeb(url) ? origin({ url, title }) : "Your document";
+  const dated = date && !from.includes(date.slice(0, 4)); // a journal comes with its year
+  return [dated ? `${from}, ${published(date)}` : from, KINDS[kind], same_as && `Same ${why} as source ${same_as}`]
+    .filter(Boolean).map((line) => el("p", {}, line));
+}
+
+export const sourceLink = ({ url, title }) => (isWeb(url)
   ? el("a", { href: url, target: "_blank", rel: "noopener noreferrer", dir: "auto" }, title || url)
   : el("span", { dir: "auto" }, title));
 
 /** Words that really are in a source. Nothing else in the app is highlighted. */
-const quote = (text) => el("blockquote", { dir: "auto" }, el("mark", {}, text));
+export const quote = (text) => el("blockquote", { dir: "auto" }, el("mark", {}, text));
 
 const words = (text) => new Set(text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu));
 
@@ -47,7 +63,7 @@ export function note(run, { n, statement }, close) {
   if (!source) return null;
   return el("div", { class: "note-card", id: "note", role: "group", "aria-label": `Quotes from source ${n}` },
     el("p", { class: "note-source" }, el("b", {}, n), " ", sourceLink(source)),
-    isWeb(source.url) && el("p", {}, origin(source)),
+    about(source),
     closest(statement, source.evidence).map((item) => [
       quote(item.quote), provenance(run, source.url, item.quote)]),
     el("button", { type: "button", class: "quiet", onclick: close }, "Close"));
@@ -58,7 +74,7 @@ export const sourceList = (sources) => el("ol", { class: "sources" }, sources.ma
   el("li", { "data-key": `source-${source.n}` },
     el("div", { class: "row" },
       el("div", {}, el("b", {}, source.n), " ", sourceLink(source)),
-      el("p", { class: "side" }, isWeb(source.url) ? origin(source) : "Your document")),
+      el("div", { class: "side" }, about(source))),
     el("details", {},
       el("summary", {}, source.evidence.length === 1 ? "1 quote used" : `${source.evidence.length} quotes used`),
       source.evidence.map((item) => quote(item.quote))))));
@@ -66,14 +82,15 @@ export const sourceList = (sources) => el("ol", { class: "sources" }, sources.ma
 /** One thing a researcher found: the claim, the quote, and why it was thrown out if it was. */
 export function finding(run, f) {
   const out = thrownOut(run, f);
+  const yours = out === LEFT_OUT ? "You left this out" : run.pinned.includes(f.id) ? "You insisted on this one"
+    : run.rejected[f.id] === null && "You took this back in";
   return el("li", { class: `row finding${out ? " out" : ""}`, "data-key": f.id },
     el("div", {},
       f.claim !== f.quote && el("p", { dir: "auto" }, f.claim),
       out ? el("blockquote", { dir: "auto" }, el("s", {}, f.quote)) : quote(f.quote)),
     el("div", { class: "side" },
-      out && el("p", { class: "objection" }, `Thrown out. ${out}`),
-      f.url && el("p", {}, sourceLink(f)),
-      f.url && isWeb(f.url) && el("p", {}, origin(f)),
+      yours ? el("p", { class: "yours" }, yours) : out && el("p", { class: "objection" }, `Thrown out. ${out}`),
+      f.url && [el("p", {}, sourceLink(f)), about(f)],
       f.preview && el("p", {}, "From a search result or abstract. The full text was not read"),
       f.confidence === "low" && !out && el("p", {}, "The researcher was not sure about this one")));
 }

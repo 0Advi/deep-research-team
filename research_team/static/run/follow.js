@@ -5,6 +5,7 @@ import { act, el, onEnter } from "../dom.js";
 import { duration } from "../format.js";
 import { tell } from "../notify.js";
 import { start } from "../runs.js";
+import { openQuestions } from "./questions.js";
 import { doubtList, prose } from "./report.js";
 
 let form = null;
@@ -36,7 +37,7 @@ function build(run, view, key) {
   const research = el("button", { type: "button" }, "Start new research");
   field.onkeydown = onEnter(() => form.requestSubmit());
   research.onclick = () => act(research, error, async () => {
-    if (field.reportValidity()) await start({ question: field.value, follows: run.id });
+    if (field.reportValidity()) await start({ ...run.options, question: field.value, follows: run.id });
   });
 
   async function ask() {
@@ -54,19 +55,14 @@ function build(run, view, key) {
     tell(run, "The answer is ready", question, `answer-${run.answers.length - 1}`);
   }
 
-  // What the reviewer still missed after the last round makes good next questions.
-  const gaps = run.rounds.at(-1)?.review?.gaps ?? [];
   return el("form", { "data-key": key, onsubmit: (event) => {
     event.preventDefault();
     act(answer, error, ask);
   } },
-  gaps.length > 0 && el("div", { class: "gaps" },
-    el("p", {}, "The team left these open:"),
-    el("ul", { class: "plain" }, gaps.map((gap) => el("li", {},
-      el("button", { type: "button", class: "quiet", dir: "auto", onclick: () => {
-        field.value = gap.question;
-        field.focus();
-      } }, gap.question))))),
+  openQuestions(run, (question) => {
+    field.value = question;
+    field.focus();
+  }),
   el("label", { for: "follow-up" }, "Your question"),
   field,
   el("div", { class: "actions" }, answer, research),

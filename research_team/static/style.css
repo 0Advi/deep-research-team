@@ -141,6 +141,7 @@ main h1, #question { font-family: var(--text); font-weight: 900; line-height: 1.
 #question { padding: 1rem 1.1rem; min-height: 6.5rem; }
 #question::placeholder { font-weight: 400; }
 #left:empty, #examples:empty { display: none; }
+#options { display: grid; gap: .3rem; }
 #examples ul { display: grid; justify-items: start; }
 #examples p { font-weight: 600; }
 

@@ -3,9 +3,11 @@
 
 import { el, say } from "./dom.js";
 import { shorten } from "./format.js";
+import { stateOf } from "./runs.js";
 
 const NEWS = {
-  waiting: "The plan is ready to check",
+  plan: "The plan is ready to check",
+  evidence: "The evidence is ready for your choice",
   done: "The report is ready",
   failed: "The research stopped because of a problem",
 };
@@ -37,9 +39,9 @@ export function onScreen(id, title) {
   draw();
 }
 
-/** A run has a new status. Its own page shows that already. */
+/** A run has a new state. Its own page shows that already. */
 export function announce(run) {
-  const news = NEWS[run.status];
+  const news = NEWS[stateOf(run)];
   if (news && (document.hidden || run.id !== screen.id)) tell(run, news, run.question);
 }
 

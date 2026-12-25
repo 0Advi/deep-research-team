@@ -6,6 +6,7 @@ import { duration, plural } from "../format.js";
 import { headings } from "./report.js";
 import { stages } from "./stages.js";
 import { kept } from "./state.js";
+import { reusable } from "./version.js";
 import { doing } from "./work.js";
 
 const X = 9, Y = 11, FORK = 20; // where the first line runs, the height of a mark in its row, of a fork
@@ -42,7 +43,9 @@ function fork(lanes, inked, joining) {
 const started = (item) => item !== null && item.state !== "todo";
 const done = (item) => item?.state === "done";
 
+/** `item.to` is the part of the page that the row leads to, if it isn't called like the row itself. */
 function row(run, item, art) {
+  const { to = item.id } = item;
   const text = [
     el("span", { class: "who" }, item.name),
     run && el("span", { class: "sr" }, ` ${STATES[item.state]}. `),
@@ -51,7 +54,7 @@ function row(run, item, art) {
     item.since && el("time", { "data-since": item.since }, duration((Date.now() - item.since) / 1000, true)),
   ];
   return el("li", { class: `stage ${item.state}`, "data-key": item.id }, art,
-    run && item.state !== "todo" ? el("a", { href: `#${run.id}/${item.id}` }, text) : el("div", {}, text));
+    run && to && item.state !== "todo" ? el("a", { href: `#${run.id}/${to}` }, text) : el("div", {}, text));
 }
 
 /** What came back, in words and as strokes of the highlighter: one for each quote that was kept. */
@@ -90,7 +93,7 @@ function roundRow(run, stage, over) {
   const art = drawing(lanes.map((_, i) => [
     line(x(i, count), 0, "100%", over),
     mark(x(i, count), over ? "done" : "todo", "round", spacing(count) > 8 ? 5 : 2)]));
-  return row(run, over ? { ...stage, id: `q${lanes[0].id}`, ...brought(run, lanes) } : stage, art);
+  return row(run, over ? { ...stage, to: `q${lanes[0].id}`, ...brought(run, lanes) } : stage, art);
 }
 
 /** The rows of the thread. Without a run it is only a sketch, and nothing in it is a link. */
@@ -104,7 +107,7 @@ export function thread(run, list = stages(run)) {
         mark(X, stage.state, stage.kind)));
     }
     const { lanes } = stage;
-    const sketched = lanes[0] === null, over = next?.state === "done";
+    const sketched = lanes[0] === null, over = stage.reused || next?.state === "done";
     return [fork(lanes, started, false),
       sketched || over ? roundRow(run, stage, over) : lanes.map((_, n) => laneRow(run, lanes, n)),
       fork(lanes, done, true)];
@@ -117,13 +120,17 @@ export const gutter = (list) => {
   return x(most - 1, most) + X + 8;
 };
 
-/** Links to the parts of a finished report. */
+/** The parts of a finished report, as [{ id, text, deep }]. */
+export const parts = (run) => [...headings(run),
+  run.disagreements.length > 0 && { id: "disputes", text: "Where sources disagree" },
+  run.sources.length > 0 && { id: "sources", text: "Sources" },
+  run.sources.length > 0 && { id: "follow", text: "Ask about this report" },
+  reusable(run) && { id: "version", text: "Make a new version" },
+  { id: "work", text: "How it was researched" }].filter(Boolean);
+
+/** Links to them. */
 export function contents(run, here) {
   if (run.report === null) return null;
-  const parts = [...headings(run),
-    run.sources.length > 0 && { id: "sources", text: "Sources" },
-    run.sources.length > 0 && { id: "follow", text: "Ask about this report" },
-    { id: "work", text: "How it was researched" }].filter(Boolean);
-  return parts.map(({ id, text, deep }) => el("li", { "data-key": id, class: deep && "deep" },
+  return parts(run).map(({ id, text, deep }) => el("li", { "data-key": id, class: deep && "deep" },
     el("a", { href: `#${run.id}/${id}`, "aria-current": id === here && "location" }, el("span", { dir: "auto" }, text))));
 }

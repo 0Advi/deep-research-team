@@ -65,10 +65,11 @@
         <textarea id="question" rows="3" minlength="3" maxlength="1000" required dir="auto" enterkeyhint="go"
           placeholder="For example: does working from home make people more productive?"></textarea>
         <p id="left" class="quiet-text" role="status"></p>
-        <div class="actions">
-          <button class="primary" id="start">Plan the research</button>
+        <fieldset id="options">
+          <legend class="sr">Options</legend>
           <label class="check"><input id="auto" type="checkbox"> Start without asking me to approve the plan</label>
-        </div>
+        </fieldset>
+        <div class="actions"><button class="primary" id="start">Plan the research</button></div>
         <p id="ask-error" class="error" role="alert"></p>
         <p id="demo-note" class="quiet-text" hidden>Demo mode is on: searches are real, but simple rules
           stand in for the AI model, so reports are only copied sentences. To use a real model, set
@@ -141,7 +142,7 @@
   </fieldset>
   <fieldset>
     <legend>Notifications</legend>
-    <label class="check"><input type="checkbox" id="notify" aria-describedby="notify-note"> Tell me when a plan or a report is ready</label>
+    <label class="check"><input type="checkbox" id="notify" aria-describedby="notify-note"> Tell me when it is my turn or a report is ready</label>
     <p id="notify-note" class="quiet-text"></p>
   </fieldset>
   <h3>Model</h3>
