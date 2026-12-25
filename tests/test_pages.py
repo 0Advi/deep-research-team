@@ -129,3 +129,6 @@ async def test_the_number_of_pages_is_limited(deps, found):
     assert len(tried) == min(found, researcher.MOST_TRIED)
     assert len(read) == min(found, researcher.FULL_PAGES)
     assert steps[steps.index(("opening", "")) + 1] == ("reading", last)  # the best one comes first
+    deps.settings.min_pages = 99
+    _, read, _, _ = await research(deps, web, opens=[*web][:7])
+    assert len(read) == min(found, 7)  # more than there is room for, so no others are added

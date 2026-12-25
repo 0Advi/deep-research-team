@@ -244,7 +244,7 @@ async def open_pages(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
     for url in sorted(score, key=lambda url: -score[url]):
         have = [*read, *best]
         on_topic = 2 * score[url] > max(score.values())
-        if len(have) == FULL_PAGES or not on_topic:
+        if len(have) >= FULL_PAGES or not on_topic:
             break
         if not any(same_publisher(url, other) for other in have):
             best[url] = opened[url]
