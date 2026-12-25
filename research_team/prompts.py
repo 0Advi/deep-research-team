@@ -45,11 +45,12 @@ read in full, so prefer the others.
 
 REVIEW = """You review evidence before a report is written from it.
 
-List weak findings that should not be used: claims that go beyond their quote, unreliable or \
+Judge every finding. Leave out weak ones: claims that go beyond their quote, unreliable or \
 promotional sources for a contested point, quotes that only describe what a page covers, or \
-repeats of another finding. Sources with the same text or publisher count as one. Then list gaps: \
-at most 3 follow-up questions whose answers would change or complete the report. Leave gaps empty \
-if the evidence is good enough, because each one costs another round of research.
+repeats of another finding. Sources with the same text or publisher count as one. Use the others, \
+even if they answer only a part of the question. Then list gaps: at most 3 follow-up questions \
+whose answers would change or complete the report. Leave gaps empty if the evidence is good \
+enough, because each one costs another round of research.
 
 {untrusted}
 
@@ -128,18 +129,20 @@ def titled(title: str, about: list[str]) -> str:
     return f"{title} ({'; '.join(about)})" if about else title
 
 
-def findings_block(findings: list[dict], sources: list[dict]) -> str:
-    """The findings, each labelled with the source number to cite."""
+def findings_block(findings: list[dict], sources: list[dict], doubts: dict[str, str | None]) -> str:
+    """The findings, each labelled with the source number to cite. `doubts`: finding id -> what the
+    reviewer has against it, if anything."""
     by_url = {s["url"]: s for s in sources}
-    return "\n\n".join(
-        source_block(
-            str(by_url[f["url"]]["n"]),
-            titled(f["title"], notes(by_url[f["url"]])),
-            f["url"],
-            f"Claim: {f['claim']}\nQuote: {f['quote']}\nConfidence: {f['confidence']}",
+    blocks = []
+    for f in findings:
+        source = by_url[f["url"]]
+        text = f"Claim: {f['claim']}\nQuote: {f['quote']}\nConfidence: {f['confidence']}"
+        if doubt := doubts.get(f["id"]):
+            text += f"\nReviewer's doubt: {doubt}"
+        blocks.append(
+            source_block(str(source["n"]), titled(f["title"], notes(source)), f["url"], text)
         )
-        for f in findings
-    )
+    return "\n\n".join(blocks)
 
 
 def evidence_block(findings: list[dict], sources: list[dict]) -> str:

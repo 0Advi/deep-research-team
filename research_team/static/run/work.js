@@ -119,7 +119,7 @@ const PARTS = {
 };
 
 /** Earlier reports that the planner looked at. */
-export const memories = (run) => run.memories.length > 0 && el("details", { "data-key": "memories" },
+export const memories = (run) => run.memories.length > 0 && el("details", { class: "memories", "data-key": "memories" },
   el("summary", {}, `Planned with ${plural(run.memories.length, "earlier report")} in mind`),
   el("ul", { class: "plain" }, run.memories.map((memory) => el("li", {},
     el("p", { dir: "auto" }, el("strong", {}, memory.question)),

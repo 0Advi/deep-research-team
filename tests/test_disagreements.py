@@ -7,6 +7,7 @@ import re
 import time
 
 import pytest
+from conftest import reviewed
 from langgraph.types import Command
 from pydantic import BaseModel
 from test_api import follow, follow_until_rest
@@ -118,8 +119,8 @@ async def test_it_stays_within_the_limits_of_a_run(world):
     assert s.seen("report")[0]["disagreements"][0]["verdict"] == "second"
 
     world.settings.max_rounds = 2
-    gaps = [{"question": f"What is missing, part {n}?", "why": ""} for n in range(3)]
-    world.replies["Review"] = {"assessment": "", "weak_findings": [], "gaps": gaps}
+    gaps = [f"What is missing, part {n}?" for n in range(3)]
+    world.replies["Review"] = reviewed(gaps=gaps)
     s = Session(world)
     await s.run(start(settle_disagreements=True))
     assert len(s.seen("round")) == 2 and len(s.seen("round")[1]["questions"]) == 4
@@ -248,8 +249,7 @@ async def test_the_reviewer_can_not_make_a_disagreement_disappear(world):
     async def review(schema, system, user, data):
         if schema.__name__ != "Review" or not told(world, "Comparison"):
             return await decide(schema, system, user, data)
-        weak = [{"finding_id": f["id"], "reason": "Contradicted"} for f in data["findings"]]
-        return {"assessment": "", "weak_findings": weak, "gaps": []}
+        return reviewed([f["id"] for f in data["findings"]], "Contradicted")
 
     world.llm.decide = review
     s = Session(world)
@@ -307,9 +307,8 @@ def test_stop_continue_and_delete_while_a_case_is_settled(open_client, world):
 
 
 def test_a_finished_run_can_have_its_disagreements_settled(open_client, world):
-    gaps = [{"question": "What do heat pumps cost?", "why": ""}]
     world.settings.max_rounds = 1
-    world.replies["Review"] = {"assessment": "", "weak_findings": [], "gaps": gaps}
+    world.replies["Review"] = reviewed(gaps=["What do heat pumps cost?"])
     with open_client() as client:
         run = client.post("/api/runs", json=RUN).json()
         follow(client, run["id"], "done")

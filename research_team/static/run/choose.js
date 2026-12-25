@@ -15,11 +15,14 @@ export function choose(run, view) {
   if (waitsFor(run) !== "evidence") return null;
   const key = `choose-${run.id}-${run.asks}`;
   if (form?.dataset.key !== key) form = build(run, view, key);
-  const { sources } = run.asked;
+  const { sources, rejected } = run.asked;
+  const nothing = sources.every(({ evidence }) =>
+    evidence.every(({ id }) => rejected[id] && rejected[id] !== LEFT_OUT));
   return [
     el("h2", {}, "Choose the evidence"),
-    el("p", {}, sources.length ? "The report will use only what is ticked here, and it has to cite what you insist on."
-      : "The team found nothing that it can use. Ask something else, and it looks again."),
+    el("p", {}, !sources.length ? "The team found nothing that it can use. Ask something else, and it looks again."
+      : `${nothing ? "The reviewer threw out everything, but you decide. " : ""}The report will use only what is `
+        + "ticked here, and it has to cite what you insist on."),
     run.disagreements.length > 0 && el("details", { class: "disputed", open: true, "data-key": "disputed" },
       el("summary", {}, `Sources disagree about ${plural(run.disagreements.length, "point")}`),
       disputes(run.disagreements, sources)),
@@ -35,12 +38,14 @@ function build(run, view, key) {
   const go = el("button", { class: "primary" });
 
   const asks = () => more.value.trim() !== "" || !sources.length;
+  const ticked = () => groups.map((group) => group.entries.filter((entry) => entry.used()).length).filter(Boolean);
   const show = () => {
-    const used = groups.map((group) => group.entries.filter((entry) => entry.used()).length).filter(Boolean);
+    const used = ticked();
     const quotes = used.reduce((all, n) => all + n, 0);
     setText(sum, !sources.length ? "" : quotes ? `${plural(quotes, "quote")} from ${plural(used.length, "source")}`
       : "Nothing is ticked");
     setText(go, asks() ? "Research this first" : "Write the report");
+    setText(error, "");
   };
   const groups = sources.map((source) => {
     const quotes = Map.groupBy(source.evidence, ({ quote }) => quote);
@@ -63,6 +68,7 @@ function build(run, view, key) {
   return el("form", { "data-key": key, onsubmit: (event) => {
     event.preventDefault();
     act(go, error, async () => {
+      if (!asks() && !ticked().length) throw new Error("Tick at least one quote, or write down what to look for.");
       const choices = groups.flatMap((group) => group.entries).flatMap((entry) => entry.choices());
       await post(`runs/${run.id}/evidence`, {
         choices: Object.fromEntries(choices), questions: asks() ? questions() : [],

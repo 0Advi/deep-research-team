@@ -8,7 +8,7 @@ class ModelOutputError(Exception):
 
 
 class ModelCutOffError(ModelOutputError):
-    """The reply hit the length limit."""
+    """The reply hit the length limit. That takes the longest and would most likely happen again."""
 
 
 class ModelRefusedError(Exception):
@@ -23,7 +23,7 @@ CONNECTION_ERRORS = ("ConnectError", "ConnectionError", "APIConnectionError", "A
 
 
 def is_transient(error: Exception) -> bool:
-    if isinstance(error, ModelRefusedError):
+    if isinstance(error, (ModelRefusedError, ModelCutOffError)):
         return False
     status = getattr(error, "status_code", None)
     if isinstance(status, int) and status > 0:

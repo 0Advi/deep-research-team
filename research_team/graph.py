@@ -11,7 +11,6 @@ recall -> plan <-> approve -> research (one per question, in parallel) -> collec
 
 import asyncio
 import logging
-import re
 from collections.abc import Awaitable
 from datetime import UTC, datetime
 
@@ -21,7 +20,7 @@ from langgraph.runtime import Runtime
 from langgraph.types import Command, Send, interrupt
 
 from . import prompts
-from .choices import apply_choices, leaves_out, sources_to_avoid
+from .choices import apply_choices, leaves_out, sources_to_avoid, usable
 from .disagreements import MOST, current, hidden_side, listed, new_disagreements, ruling
 from .errors import RETRY, ModelOutputError, ModelRefusedError, explain, stops_everything
 from .library import terms
@@ -29,7 +28,6 @@ from .researcher import Deps, build_researcher
 from .schemas import Comparison, FactCheck, Plan, ResearchState, Review, Ruling
 from .sources import describe, independent, only_copies
 from .verify import (
-    CITATION,
     citation_problems,
     cited_numbers,
     cited_statements,
@@ -37,7 +35,7 @@ from .verify import (
     strip_unknown_citations,
     unsupported_numbers,
     unused_pins,
-    usable,
+    without_citations,
 )
 
 log = logging.getLogger(__name__)
@@ -217,9 +215,9 @@ async def review(state: ResearchState, runtime: Runtime[Deps]) -> Command:
     fixed |= {d[side] for d in state.get("disagreements", []) for side in ("first", "second")}
     ids = {f["id"] for f in findings} - fixed
     rejected = {
-        w["finding_id"]: w["reason"] or "The reviewer set this aside"
-        for w in result["weak_findings"]
-        if w["finding_id"] in ids
+        f["finding_id"]: f["reason"] or "The reviewer set this aside"
+        for f in result["findings"]
+        if f["verdict"] == "leave_out" and f["finding_id"] in ids
     }
     gaps = numbered(result["gaps"][:3], state["plan"])
     # A new version costs no more than the user asked for, so there the gaps are only noted.
@@ -346,7 +344,7 @@ def choose(state: ResearchState) -> Command:
     if state.get("disagreements"):
         emit("disagreements", items=disputes(state | update, []))
     update["avoid"] = sources_to_avoid(findings, update["rejected"], state.get("avoid", []))
-    if leaves_out(rejected, update["rejected"]):
+    if leaves_out(findings, rejected, update["rejected"]):
         # The assessment may repeat what was just left out, and the writer would believe it.
         update["assessment"] = ""
     if questions:
@@ -364,6 +362,11 @@ def disputes(state: ResearchState, sources: list[dict]) -> list[dict]:
     return listed(current(state.get("disagreements", []), findings), findings, sources)
 
 
+def only_weak(sources: list[dict], rejected: dict[str, str | None]) -> bool:
+    """True if the report rests on what the reviewer set aside, because there was nothing else."""
+    return any(rejected.get(e.get("id")) for s in sources for e in s["evidence"])
+
+
 async def write(state: ResearchState, runtime: Runtime[Deps]) -> dict:
     rejected, pinned = state.get("rejected", {}), state.get("pinned", [])
     findings = sorted(usable(state["findings"], rejected), key=finding_order)
@@ -371,13 +374,18 @@ async def write(state: ResearchState, runtime: Runtime[Deps]) -> dict:
     emit("draft_start", sources=sources)
     if not findings:
         return {"draft": NO_EVIDENCE, "sources": [], "problems": []}
-    listing = prompts.findings_block(findings, sources)
+    listing = prompts.findings_block(findings, sources, rejected)
     parts = [
         f"Question: {state['question']}",
         f"Reviewer's assessment: {state['assessment'] or 'None'}",
         f"Open gaps:\n{prompts.bullet_questions(state['gaps'])}",
         f"Findings (the source id is the number to cite):\n{listing}",
     ]
+    if only_weak(sources, rejected):
+        parts.append(
+            "The reviewer doubts all of these findings, but nothing better was found. Say in the "
+            "short answer how weak the evidence is, and claim no more than the quotes do."
+        )
     if wanted := [s["n"] for s in sources if any(e["id"] in pinned for e in s["evidence"])]:
         parts.append(f"The user wants these sources used, so cite each one: {wanted}")
     if disputed := disputes(state, sources):
@@ -407,8 +415,12 @@ async def write(state: ResearchState, runtime: Runtime[Deps]) -> dict:
     async for text in runtime.context.llm.write(
         prompts.system(prompts.WRITE), "\n\n".join(parts), data
     ):
-        draft += text
-        emit("draft", text=text)
+        if text is None:
+            draft = ""
+            emit("draft_start", sources=sources)
+        else:
+            draft += text
+            emit("draft", text=text)
     if not draft.strip():
         raise ModelOutputError("The model returned an empty report.")
     return {"draft": draft, "sources": sources}
@@ -490,6 +502,8 @@ def check_citations(state: ResearchState) -> Command:
     report = strip_unknown_citations(draft, count)
     warnings = citation_problems(report, count) if count else []
     warnings += unused_pins(report, state["sources"], state.get("pinned", []))
+    if only_weak(state["sources"], state.get("rejected", {})):
+        warnings.append("The reviewer found all the evidence weak, but there was nothing better")
     if not state.get("fact_checked", True):
         warnings.append("The fact check could not be completed")
     # Reported but not sent back: the statement may well be true, and a rewrite costs money.
@@ -520,7 +534,7 @@ async def remember(state: ResearchState, runtime: Runtime[Deps]) -> dict:
             state["run_id"],
             {
                 "question": state["question"],
-                "summary": re.sub(r"\s+", " ", CITATION.sub("", summary))[:600],
+                "summary": " ".join(without_citations(summary).split())[:600],
                 "date": datetime.now(UTC).date().isoformat(),
             },
         )

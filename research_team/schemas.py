@@ -46,17 +46,20 @@ class Extraction(BaseModel):
     findings: list[ExtractedFinding]
 
 
-class WeakFinding(BaseModel):
+class Judgement(BaseModel):
     finding_id: str
-    reason: Comment = Field(description="Why it should not be used, in one short sentence")
+    # Before the verdict, because models that do not think beforehand judge better after writing it.
+    reason: Comment = Field(description="What speaks for or against it, in one short sentence")
+    verdict: Literal["use", "leave_out"]
 
 
 class Review(BaseModel):
-    # First, because models that do not think beforehand judge the findings better after writing it.
+    # Not a list of the weak ones only: a small model puts everything on it.
+    findings: list[Judgement] = Field(description="Every finding, each with a verdict")
     assessment: Comment = Field(
-        description="How well the evidence answers the question, 1-2 sentences"
+        description="For a reader who does not know the ids: how well the evidence answers the "
+        "question, in 1-2 sentences"
     )
-    weak_findings: list[WeakFinding]
     gaps: list[PlannedQuestion] = Field(description="Follow-up questions; empty if none matter")
 
 
@@ -87,10 +90,6 @@ class Ruling(BaseModel):
         description="The fact that decides it, in one or two short sentences for a reader who has "
         "not seen these instructions. Call each source by its title, not first or second"
     )
-
-
-class Draft(BaseModel):
-    text: str = Field(description="The complete text that was asked for, in Markdown")
 
 
 class Question(TypedDict):

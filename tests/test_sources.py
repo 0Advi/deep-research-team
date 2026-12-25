@@ -2,6 +2,7 @@
 
 import httpx
 import pytest
+from conftest import reviewed
 from test_graph import Session, start
 
 from research_team import web
@@ -103,7 +104,7 @@ def test_sources_point_at_the_one_they_repeat():
 
 async def test_sites_repeating_one_text_count_as_one(deps):
     """Every page of the fake internet carries the same text."""
-    drafts, reviewed = [], []
+    drafts, seen = [], []
     normal = deps.llm.decide
 
     async def write(system, user, data):
@@ -112,8 +113,8 @@ async def test_sites_repeating_one_text_count_as_one(deps):
 
     async def decide(schema, system, user, data):
         if schema.__name__ == "Review":
-            reviewed.append(user)
-            return {"assessment": "Fine.", "weak_findings": [], "gaps": []}
+            seen.append(user)
+            return reviewed()
         return await normal(schema, system, user, data)
 
     deps.llm.write, deps.llm.decide = write, decide
@@ -125,7 +126,7 @@ async def test_sites_repeating_one_text_count_as_one(deps):
     assert [d["statement"] for d in report["doubts"]] == ["Three sources agree that bills fell."]
     assert "count as one" in report["doubts"][0]["reason"]
     assert len(drafts) == 1  # it is shown to the user, but not worth paying for a rewrite
-    assert "same text as source 1" in drafts[0] and "same text as 1-1" in reviewed[0]
+    assert "same text as source 1" in drafts[0] and "same text as 1-1" in seen[0]
     assert "(same text as source 1)" in report_markdown("Q", s.events)
     assert all(f["kind"] == "website" for f in s.seen("findings")[0]["findings"])
 

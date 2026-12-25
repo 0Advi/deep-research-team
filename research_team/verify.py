@@ -66,10 +66,6 @@ def tidy_findings(findings: list[dict], limit: int) -> list[dict]:
     return kept[:limit]
 
 
-def usable(findings: list[dict], rejected: dict[str, str | None]) -> list[dict]:
-    return [f for f in findings if f["verified"] and rejected.get(f["id"]) is None]
-
-
 def number_sources(findings: list[dict]) -> list[dict]:
     """Give each distinct source a number, in order of first use."""
     sources: dict[str, dict] = {}
@@ -99,6 +95,10 @@ def cited_numbers(text: str) -> set[int]:
     return {int(n) for group in CITATION.findall(text) for n in group.split(",")}
 
 
+def without_citations(text: str) -> str:
+    return re.sub(r"\s+([.,;:!?])", r"\1", CITATION.sub("", text)).strip()
+
+
 def cited_statements(draft: str) -> list[dict]:
     """Split a report into sentences and list items, and return those that cite something."""
     statements = []
@@ -109,8 +109,7 @@ def cited_statements(draft: str) -> list[dict]:
         # A citation may follow the full stop, so only split before the next sentence's capital.
         for sentence in re.split(r"(?<=[.!?\]])\s+(?=[A-Z\"“(*])", line):
             if cited := cited_numbers(sentence):
-                text = re.sub(r"\s+([.,;:!?])", r"\1", CITATION.sub("", sentence)).strip()
-                statements.append({"text": text, "cited": sorted(cited)})
+                statements.append({"text": without_citations(sentence), "cited": sorted(cited)})
     return statements
 
 
@@ -164,7 +163,7 @@ def unused_pins(draft: str, sources: list[dict], pinned: list[str]) -> list[str]
 
 def strip_unknown_citations(draft: str, source_count: int) -> str:
     def fix(match: re.Match) -> str:
-        keep = [n for n in re.findall(r"\d+", match[1]) if 1 <= int(n) <= source_count]
-        return f"[{', '.join(keep)}]" if keep else ""
+        keep = [n for n in re.findall(r"\d+", match[2]) if 1 <= int(n) <= source_count]
+        return f"{match[1]}[{', '.join(keep)}]" if keep else ""
 
-    return CITATION.sub(fix, draft)
+    return re.sub(r"([ \t]*)" + CITATION.pattern, fix, draft)

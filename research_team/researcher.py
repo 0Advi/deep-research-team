@@ -7,8 +7,9 @@ extract
 
 import asyncio
 from dataclasses import dataclass
+from uuid import uuid4
 
-from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import tool
 from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
@@ -16,12 +17,12 @@ from langgraph.runtime import Runtime
 
 from . import prompts
 from .config import Settings
-from .errors import RETRY
+from .errors import RETRY, ModelCutOffError
 from .library import Library, relevant_parts
 from .llm import LLM
 from .schemas import Extraction, ResearcherState
 from .sources import fingerprint, kind
-from .verify import CITATION, quote_in_text, tidy_findings
+from .verify import quote_in_text, tidy_findings, without_citations
 from .web import FetchError, fetch_page, published, search_papers, search_web
 
 
@@ -90,7 +91,13 @@ async def agent(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
             HumanMessage(brief),
         ]
     progress(task, "thinking")
-    reply = await deps.researcher.act([*messages, *new], TOOLS, {"question": task["question"]})
+    try:
+        reply = await deps.researcher.act([*messages, *new], TOOLS, {"question": task["question"]})
+    except ModelCutOffError:
+        # It thought in circles, and might do so each time. Go on with what it found, or search for
+        # the question as it is.
+        search = {"name": "web_search", "args": {"query": task["question"]}, "id": uuid4().hex}
+        reply = AIMessage("", tool_calls=[] if state.get("evidence") else [search])
     return {"messages": [*new, reply], "steps": state.get("steps", 0) + 1}
 
 
@@ -220,7 +227,7 @@ async def extract(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
             {
                 "id": f"{task['id']}-{n}",
                 "question_id": task["id"],
-                "claim": CITATION.sub("", f["claim"]).strip(),  # the page's own footnote marks
+                "claim": without_citations(f["claim"]),  # the page's own footnote marks
                 "quote": f["quote"],
                 "confidence": f["confidence"],
                 "url": source["url"] if source else "",

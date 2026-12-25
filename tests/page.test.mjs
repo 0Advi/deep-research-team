@@ -95,6 +95,17 @@ test("only new choices of evidence are told, and each quote once", () => {
   assert.equal(note(run, "review1"), "Threw out 3 findings"); // the reader asked for more, not the reviewer
 });
 
+test("what the reviewer threw out counts again if the report has nothing better", () => {
+  const run = after(RUNNING, ROUND, findings("1", found("1-1"), found("1-2", "x", { verified: false })),
+    findings("2", found("2-1")), review(1, { "1-1": "Old", "2-1": "Off topic" }));
+  assert.equal(note(run, "review1"), "Threw out 2 findings");
+  const sources = [{ evidence: [{ id: "1-1" }, { id: "2-1" }] }];
+  more(run, ["draft_start", { sources }]);
+  assert.equal(note(run, "review1"), "Doubts 2 findings");
+  assert.equal(effort(run), "2 researchers made 0 searches and opened 0 pages. "
+    + "2 quotes came back and 1 was left out. The reviewer found them weak.");
+});
+
 test("a disagreement counts as judged once it has a ruling", () => {
   const open = { id: "d1", about: "x", sides: [], question_id: "3", verdict: "", reason: "" };
   const run = after(["options", { settle_disagreements: true }], RUNNING, ROUND, findings("1"), findings("2"), review(1));
