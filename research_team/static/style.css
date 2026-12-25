@@ -419,7 +419,7 @@ input[type="radio"] { border-radius: 50%; }
 .leaf .body { display: contents; }
 .leaf .short {
   grid-area: 3 / 1 / 4 / -1; align-self: start; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
-  color: var(--soft); font: 1.0625rem/1.55 var(--text);
+  max-width: 46rem; color: var(--soft); font: 1.0625rem/1.55 var(--text); /* the only paper is as wide as the page */
 }
 .leaf.done .short { min-height: 4.65em; } /* the place for an answer that is still on its way */
 .leaf div.short { display: block; font-family: var(--ui); }
