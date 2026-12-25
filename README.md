@@ -44,6 +44,24 @@ quotes behind each citation.
 When a report is done, you can ask questions about it. **Answer from this evidence** uses only what was
 already found; **Start new research** plans a new run that knows about the first.
 
+### Find documents by meaning
+
+By default, document search only matches words, so "rent" does not find "lease". Set `EMBED_MODEL` in
+`.env` to match meaning as well. The two rankings are merged, and documents you already added are included
+the next time you search.
+
+### Use it from other AI tools
+
+The research team is also an MCP server. In Claude Code, for example:
+
+```bash
+claude mcp add research-team -- uv --directory "$PWD" run python -m research_team.mcp_server
+```
+
+It offers `research`, `search_documents`, `list_reports` and `read_report`. It uses your `.env` settings, so
+`research` costs money with a paid provider. Reports made this way go to the tool that asked and are not
+listed in the web app.
+
 ### In a container
 
 ```bash
@@ -164,5 +182,6 @@ deployed to a server. Dependabot proposes updates weekly.
 
 - The free search engines are unreliable. Set `TAVILY_API_KEY` for steadier results.
 - Pages that need JavaScript or a login can't be read, and neither can scanned PDFs.
-- Document search matches words, not meaning.
+- Document search matches only words unless you set `EMBED_MODEL`.
+- Paper search covers abstracts, and its ranking is rough.
 - Runs live in one server process. Running several would need Postgres and a job queue.

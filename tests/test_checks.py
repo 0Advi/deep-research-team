@@ -227,3 +227,50 @@ def test_the_same_file_is_added_once(tmp_path):
     library = Library(tmp_path / "l.db")
     first = library.add("a.txt", b"Some useful words here")
     assert library.add("b.txt", b"Some useful words here") == first and len(library.all()) == 1
+
+
+class FakeEmbedder:
+    """Places texts by topic, so that rent and lease are neighbours."""
+
+    model, broken = "fake", False
+    topics = (("rent", "lease"), ("banana", "fruit"))
+
+    def embed_query(self, text):
+        if self.broken:
+            raise ConnectionError("no model")
+        return [float(any(w in text.lower() for w in topic)) + 0.01 for topic in self.topics]
+
+    def embed_documents(self, texts):
+        return [self.embed_query(t) for t in texts]
+
+
+def test_documents_are_found_by_meaning(tmp_path):
+    path, embedder = tmp_path / "l.db", FakeEmbedder()
+    old = Library(path).add("office.txt", b"The lease costs 4000 euros every month.")
+    library = Library(path, embedder)  # the model was chosen after the file was added
+    library.add("food.txt", b"A banana is yellow and sweet.")
+    assert Library(path).search("How much rent do we pay?") == []
+    assert library.search("How much rent do we pay?")[0]["title"].startswith("office.txt")
+
+    embedder.broken = True
+    assert library.search("lease")[0]["title"].startswith("office.txt")  # words still work
+    assert library.add("more.txt", b"More words to find")["parts"] == 1
+    embedder.broken = False
+    library.delete(old["id"])
+    assert all("office" not in r["title"] for r in library.search("rent"))
+
+
+def test_paper_records_become_plain_text():
+    record = {
+        "DOI": "10.1/x",
+        "title": ["Heat &amp; cold"],
+        "abstract": "<jats:p>Savings were <jats:italic>24</jats:italic> percent.</jats:p>",
+        "issued": {"date-parts": [[2025, 6]]},
+        "container-title": ["Energy"],
+    }
+    assert web.paper(record) == {
+        "url": "https://doi.org/10.1/x",
+        "title": "Heat & cold (Energy, 2025)",
+        "text": "Savings were 24 percent.",
+    }
+    assert web.paper(record | {"issued": {"date-parts": [[None]]}})["title"].endswith("(Energy)")

@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     llm_model: str | None = None
     research_model: str | None = None  # a cheaper model for the researchers
     llm_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
+    embed_model: str | None = None  # "ollama:NAME" or "openai:NAME"
     tavily_api_key: str | None = None
 
     max_questions: int = 4  # sub-questions in a plan, so parallel researchers
@@ -58,4 +59,7 @@ class Settings(BaseSettings):
 
 def load_settings() -> Settings:
     load_dotenv()  # provider SDKs read their own keys from the environment
-    return Settings()
+    settings = Settings()
+    # Programs that start this one may do so from any folder.
+    settings.data_dir = Path(__file__).parent.parent / settings.data_dir
+    return settings

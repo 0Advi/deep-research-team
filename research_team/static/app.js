@@ -220,7 +220,7 @@ function finding(f, v) {
     quote,
     why ? el("p", { className: "why-out", textContent: why }) : null,
     f.url ? sourceLink(f.url, f.title) : null,
-    f.preview ? el("p", { className: "note", textContent: "From a search preview. The page itself was not read" }) : null);
+    f.preview ? el("p", { className: "note", textContent: "From a search result or abstract. The full text was not read" }) : null);
 }
 
 function laneView(q, v) {
