@@ -3,6 +3,7 @@
 import { act, el } from "../dom.js";
 import { plural, when } from "../format.js";
 import { icon } from "../icons.js";
+import { picker } from "../models.js";
 import * as runs from "../runs.js";
 import { place } from "./evidence.js";
 import { editor, extras } from "./questions.js";
@@ -38,12 +39,13 @@ function build(run, key) {
     MOST, "New. A researcher looks into it");
   const sources = run.sources.map((source) => ({ ...source, use: el("input", { type: "checkbox", checked: true }) }));
   const options = extras(run.options);
+  const model = picker(key, run.model.replace(": ", ":"), "Model for the new version");
 
   const body = () => {
     const plan = questions.values();
     const same = plan.length === asked.length && plan.every((text, i) => text === asked[i].question);
     const out = sources.filter(({ use }) => !use.checked).map(({ url }) => [url, "drop"]);
-    return { plan: same ? null : plan, choices: Object.fromEntries(out), ...options.values() };
+    return { plan: same ? null : plan, choices: Object.fromEntries(out), model: model.value, ...options.values() };
   };
   return el("details", { id: "version-form", tabindex: "-1", "data-key": key },
     el("summary", {}, "Choose what to change"),
@@ -59,7 +61,7 @@ function build(run, key) {
         el("b", { class: "num" }, source.n),
         el("span", { dir: "auto" }, source.title, " ", el("span", { class: "from" }, place(source)))))),
     el("fieldset", {}, el("legend", { class: "sr" }, "Options"), options.nodes),
-    el("div", { class: "actions" }, go),
+    el("div", { class: "actions" }, go, el("span", { class: "quiet-text" }, "with"), model.parentNode),
     error));
 }
 

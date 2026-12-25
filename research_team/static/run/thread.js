@@ -117,11 +117,12 @@ export function route(list, picture = false) {
     const stop = [
       lanes ? lanes.map((_, n) => sign("round", "done", n + 1)) : sign(kind, off ? "todo" : "done"),
       el("span", { class: "who" }, name)];
-    return el("li", { class: `stage by-${kind}${off ? " off" : ""}`, "data-key": id, "data-kin": `stop-${id}` },
-      lanes
+    const alone = lanes?.length === 1;
+    return el("li", { class: `stage by-${kind}${off ? " off" : ""}${alone ? " alone" : ""}`, "data-key": id, "data-kin": `stop-${id}` },
+      lanes && !alone
         ? svg("svg", { class: "way", viewBox: "0 0 100 72", preserveAspectRatio: "none", "aria-hidden": "true" },
           [6, 26, 46, 66].map((y) => svg("path", { class: "ink", d: `M0 36C12 36 10 ${y} 22 ${y}H76C90 ${y} 88 36 100 36` })))
-        : drawing(i < list.length - 1 && svg("line", { x1: off ? 0 : 16, x2: "100%", y1: 36, y2: 36, class: `ink by-${last}` })),
+        : drawing(i < list.length - 1 && svg("line", { x1: off && i > 0 ? 0 : 16, x2: "100%", y1: 36, y2: 36, class: `ink by-${last}` })),
       picture ? stop : [
         el("button", { type: "button", class: "bare stop", tabindex: i > 0 && "-1", "aria-describedby": `does-${id}` }, stop),
         el("span", { class: "what", id: `does-${id}`, role: "tooltip" }, note, off && ". Takes part if you choose so above")]);

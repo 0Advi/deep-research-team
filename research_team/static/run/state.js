@@ -12,7 +12,8 @@ export function blank({ id, question, model, created, status, branch_of }) {
     id, question, model, created, status,
     from: branch_of ?? null, // the run that this one is a new version of
     branch: null, // { reused, added }: ids of questions, in a new version
-    options: {}, // { choose_evidence, settle_disagreements, follows }: what was asked for with it
+    earlier: [], // the models it worked with before it was continued with another one
+    options: {}, // { choose_evidence, settle_disagreements, follows, depth, look }: what was asked for with it
     error: "",
     memories: [], // earlier reports the planner looked at
     plan: null, // the questions that wait, or waited, for approval
@@ -61,8 +62,12 @@ export const reducers = {
       if (!lane.findings && lane.steps.length) lane.steps.push({ stage: "restarted", detail: "", at });
     }
   },
-  options(run, { choose_evidence, settle_disagreements, follows }) {
-    run.options = { choose_evidence, settle_disagreements, follows };
+  model(run, { model, before }) {
+    run.earlier.push(before);
+    run.model = model;
+  },
+  options(run, { choose_evidence, settle_disagreements, follows, depth, look }) {
+    run.options = { choose_evidence, settle_disagreements, follows, depth: depth || "normal", look: look ?? {} };
   },
   branch(run, { reused, added, rejected }) {
     run.branch = { reused, added };

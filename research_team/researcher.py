@@ -10,6 +10,7 @@ extract
 import asyncio
 import logging
 from dataclasses import dataclass
+from itertools import zip_longest
 from uuid import uuid4
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
@@ -24,13 +25,14 @@ from .errors import RETRY, ModelCutOffError
 from .library import Library, relevant_parts, size, terms
 from .llm import LLM
 from .schemas import Evidence, Extraction, ResearcherState
-from .sources import fingerprint, kind, same_publisher
+from .sources import fingerprint, host, kind, same_publisher, within
 from .verify import quote_in_text, tidy_findings, without_citations
 from .web import FetchError, fetch_page, published, search_papers, search_web
 
 log = logging.getLogger(__name__)
 FULL_PAGES = 5  # as many pages as `extract` has room for
 MOST_TRIED, PATIENCE = 10, 10  # pages that `open_pages` tries at once, and seconds for each
+MOST_RESULTS = 6  # of one search
 
 
 @dataclass
@@ -38,9 +40,10 @@ class Deps:
     """What nodes need from outside. Passed as LangGraph runtime context, never saved."""
 
     settings: Settings
-    llm: LLM
+    llm: LLM | None  # None until models.py puts in the one that is chosen
     library: Library
     research_llm: LLM | None = None  # None means the researchers share `llm`
+    documents: bool = True  # whether these models may see the user's own documents
     search = staticmethod(search_web)
     fetch = staticmethod(fetch_page)
     papers = staticmethod(search_papers)
@@ -48,6 +51,21 @@ class Deps:
     @property
     def researcher(self) -> LLM:
         return self.research_llm or self.llm
+
+    @property
+    def page_bytes(self) -> int:
+        """How much of a page a researcher sees."""
+        return 3_000 if self.researcher.small else 15_000
+
+    @property
+    def check_batch(self) -> int:
+        """Statements per fact-checking call. Small models lose their way in long lists."""
+        return 3 if self.llm.small else 8
+
+    @property
+    def parallel(self) -> int:
+        """How many of the team work at the same time."""
+        return min(self.llm.parallel, self.researcher.parallel)
 
 
 # These functions only describe the tools to the model; run_tool below does the work.
@@ -77,6 +95,37 @@ def search_documents(query: str) -> str:
 
 TOOLS = [web_search, read_page, search_academic_papers, search_documents]
 PREVIEWS = ("web_search", "search_academic_papers")  # these return less than the full source
+PLACES = {  # tool -> what the user calls it (choices.Look), and what the researcher does
+    "web_search": ("web", "the web"),
+    "search_academic_papers": ("papers", "journal articles"),
+    "search_documents": ("documents", "the user's own documents"),
+}
+
+
+def allowed(look: dict, documents: bool = True) -> list:
+    """The tools for the places where the user wants the team to look."""
+    names = {name for name, (place, _) in PLACES.items() if look.get(place, True)}
+    if not documents:
+        names.discard("search_documents")
+    if names.intersection(PREVIEWS):
+        names.add("read_page")
+    return [tool for tool in TOOLS if tool.name in names]
+
+
+async def search_sites(query: str, look: dict, deps: Deps) -> list[dict]:
+    """Search the web, on the sites that the user wants if they named some, and never on others that
+    they don't want."""
+    only, never = tuple(look.get("only", ())), tuple(look.get("never", ()))
+    queries = [f"{query} site:{name}" for name in only] or [query]
+    key = deps.settings.tavily_api_key
+    replies = await asyncio.gather(*(deps.search(q, key) for q in queries), return_exceptions=True)
+    found = [reply for reply in replies if not isinstance(reply, BaseException)]
+    if not found:
+        raise replies[0]
+    mixed = [r for row in zip_longest(*found) for r in row if r]  # one from each site in turn
+    if only:
+        mixed = [r for r in mixed if within(host(r["url"]), only)][:MOST_RESULTS]
+    return [r for r in mixed if not within(host(r["url"]), never)]
 
 
 def progress(task: dict, stage: str, detail: str = "") -> None:
@@ -86,6 +135,8 @@ def progress(task: dict, stage: str, detail: str = "") -> None:
 async def agent(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
     deps, task = runtime.context, state["task"]
     messages, new = state.get("messages", []), []
+    tools = allowed(state.get("look", {}), deps.documents)
+    searches = [tool.name for tool in tools if tool.name in PLACES]
     if not messages:
         brief = (
             f"Overall question: {state['overall_question']}\n\n"
@@ -93,17 +144,19 @@ async def agent(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
         )
         if state.get("sides"):
             brief += f"\n\n{prompts.two_sides(state['sides'])}"
+        if len(searches) < len(PLACES):
+            brief += f"\n\nLook only in {' and '.join(PLACES[name][1] for name in searches)}."
         new = [
             SystemMessage(prompts.system(prompts.RESEARCH, max_steps=deps.settings.max_steps)),
             HumanMessage(brief),
         ]
     progress(task, "thinking")
     try:
-        reply = await deps.researcher.act([*messages, *new], TOOLS, {"question": task["question"]})
+        reply = await deps.researcher.act([*messages, *new], tools, {"question": task["question"]})
     except ModelCutOffError:
         # It thought in circles, and might do so each time. Go on with what it found, or search for
         # the question as it is.
-        search = {"name": "web_search", "args": {"query": task["question"]}, "id": uuid4().hex}
+        search = {"name": searches[0], "args": {"query": task["question"]}, "id": uuid4().hex}
         reply = AIMessage("", tool_calls=[] if state.get("evidence") else [search])
     return {"messages": [*new, reply], "steps": state.get("steps", 0) + 1}
 
@@ -117,7 +170,7 @@ def mentions(text: str, state: ResearcherState) -> int:
 async def read_in_full(url: str, state: ResearcherState, deps: Deps) -> Evidence:
     """What the page itself says, to replace what a search said about it."""
     page, known = await deps.fetch(url), state["evidence"][url]
-    text = relevant_parts(page, state["task"]["question"], deps.settings.page_bytes)
+    text = relevant_parts(page, state["task"]["question"], deps.page_bytes)
     # An error or a login page mentions next to nothing of what its search result did.
     if 3 * mentions(text, state) < mentions(f"{known['title']} {known['text']}", state):
         raise FetchError("The site shows something else there, such as an error or a login page")
@@ -133,8 +186,10 @@ async def read_in_full(url: str, state: ResearcherState, deps: Deps) -> Evidence
 async def run_tool(call: dict, state: ResearcherState, deps: Deps) -> tuple[str, dict]:
     """Return the text for the model and any evidence to keep."""
     name, args, task = call["name"], call["args"], state["task"]
-    known = state.get("evidence", {})
+    known, look = state.get("evidence", {}), state.get("look", {})
     try:
+        if name not in {tool.name for tool in allowed(look, deps.documents)}:
+            raise FetchError(f"There is no tool called {name}")
         if name == "read_page":
             url = str(args.get("url", ""))
             # Only pages a search returned: a hostile page can't send us to a URL of its own.
@@ -154,16 +209,14 @@ async def run_tool(call: dict, state: ResearcherState, deps: Deps) -> tuple[str,
             raise FetchError("The query was empty")
         if name == "web_search":
             progress(task, "searching", query)
-            results = await deps.search(query, deps.settings.tavily_api_key)
+            results = await search_sites(query, look, deps)
         elif name == "search_academic_papers":
             progress(task, "searching", f"Papers: {query}")
             results = await deps.papers(query)
-        elif name == "search_documents":
-            results = await asyncio.to_thread(deps.library.search, query)
-            if results:
-                progress(task, "searching", f"Your documents: {query}")
         else:
-            raise FetchError(f"There is no tool called {name}")
+            results = await asyncio.to_thread(deps.library.search, query)
+            if results or not look.get("web", True):
+                progress(task, "searching", f"Your documents: {query}")
     except FetchError as e:
         return f"Error: {e}.", {}
     results = [r for r in results if r["url"] not in state.get("avoid", [])]
@@ -266,7 +319,7 @@ def pick_evidence(evidence: dict, budget: int) -> dict[str, dict]:
 
 async def extract(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
     deps, task = runtime.context, state["task"]
-    evidence = pick_evidence(state.get("evidence", {}), deps.settings.page_bytes * FULL_PAGES)
+    evidence = pick_evidence(state.get("evidence", {}), deps.page_bytes * FULL_PAGES)
     if not evidence:
         return {"findings": []}
     progress(task, "checking", "Matching quotes to their sources")

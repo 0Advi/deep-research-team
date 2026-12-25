@@ -17,7 +17,8 @@ DEFAULT_MODELS = {
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_ignore_empty=True, extra="ignore")
 
-    llm_provider: Literal["demo", "anthropic", "openai", "ollama"] = "demo"
+    # Until a model is chosen in the app. The providers are those in catalog.json.
+    llm_provider: str = "demo"
     llm_model: str | None = None
     research_model: str | None = None  # a cheaper model for the researchers
     llm_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
@@ -39,23 +40,22 @@ class Settings(BaseSettings):
     def local_only(self) -> bool:
         return self.bind_host in ("127.0.0.1", "localhost", "::1")
 
+    def at_depth(self, depth: str) -> "Settings":
+        """The same, with the limits for a quick look or for more thorough research than usual."""
+        if depth == "quick":  # one researcher takes the question as it is (graph.py)
+            return self.model_copy(update={"max_questions": 1, "max_rounds": 1})
+        if depth == "thorough":
+            more = {
+                "max_questions": min(8, max(4, 2 * self.max_questions)),
+                "max_rounds": self.max_rounds + 1,
+                "max_steps": self.max_steps + 2,
+            }
+            return self.model_copy(update=more)
+        return self
+
     @property
     def model(self) -> str:
-        return self.llm_model or DEFAULT_MODELS[self.llm_provider]
-
-    @property
-    def page_bytes(self) -> int:
-        """How much of a page a researcher sees. Local models have small context windows."""
-        return 3_000 if self.llm_provider == "ollama" else 15_000
-
-    @property
-    def check_batch(self) -> int:
-        """Statements per fact-checking call. Small models lose their way in long lists."""
-        return 3 if self.llm_provider == "ollama" else 8
-
-    @property
-    def concurrency(self) -> int:
-        return 1 if self.llm_provider == "ollama" else 5
+        return self.llm_model or DEFAULT_MODELS.get(self.llm_provider, "")
 
 
 def load_settings() -> Settings:

@@ -55,6 +55,7 @@ def carry_over(
         "plan": [*kept, *added],
         "round": 2 if added else 1,  # what is reused counts as the first round
         "fixed_plan": True,
+        "look": state.get("look") or {},
         "revisions": 0,
         "findings": findings,
         "prints": {url: p for url, p in state.get("prints", {}).items() if url in urls},

@@ -70,6 +70,8 @@
 .route > .by-round .sign + .sign { top: 16px; left: 48%; }
 .route > .by-round .sign + .sign + .sign { top: 36px; left: 32%; }
 .route > .by-round .sign + .sign + .sign + .sign { top: 56px; left: 54%; }
+.route > .alone { padding-inline-start: 0; }
+.route > .alone .sign { --size: 2rem; inset: 20px auto auto 0; }
 .route .who { white-space: nowrap; overflow: visible; }
 .route .what { -webkit-line-clamp: none; margin-top: .15rem; color: var(--soft); font-size: 1rem; text-wrap: balance; }
 /* Point at somebody, and a halo in their ink says whom you mean. */
@@ -171,6 +173,7 @@
 .going { display: flex; align-items: center; gap: 1rem; margin-bottom: 1.5rem; color: var(--ink); text-decoration: none; transition: background-color var(--quick); }
 a.going:hover { background: var(--tint); color: var(--ink); }
 .going strong { margin-inline-end: .4em; color: var(--action); font-weight: 700; text-decoration: underline 1px; text-underline-offset: .2em; }
+.going.quick { flex-wrap: wrap; justify-content: space-between; gap: .75rem 1rem; }
 .notice { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .6rem 1rem; align-items: center; }
 .notice > :not(.sign, h2) { grid-column: 2; }
 .notice .sign { --size: 2.25rem; }
@@ -530,7 +533,7 @@ thead { border-bottom: 2px solid var(--edge); }
   mark, .note-card mark, .pick mark { background: Mark; color: MarkText; }
   .kin { outline: 2px solid Highlight; }
   .chip:has(:checked) { forced-color-adjust: none; background: SelectedItem; color: SelectedItemText; }
-  #filters::before { display: none; }
+  .chips::before { display: none; }
   #contents li::after { forced-color-adjust: none; background: CanvasText; }
   .brand mark { forced-color-adjust: none; text-decoration: none; }
   .pick .out mark { background: none; color: CanvasText; }

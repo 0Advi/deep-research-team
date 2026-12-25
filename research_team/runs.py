@@ -21,14 +21,19 @@ from langgraph.types import Command
 from . import prompts
 from .branch import carry_over, first_step, history
 from .choices import Choice, apply_choices, usable
-from .errors import ModelOutputError, TokenLimitError, explain
+from .errors import ModelOutputError, ModelSetupError, TokenLimitError, explain
 from .graph import MEMORY
+from .models import Models
 from .researcher import Deps
 from .verify import cited_statements, strip_unknown_citations, unsupported_numbers
 
 log = logging.getLogger(__name__)
 LIVE_ONLY = {"draft"}  # one event per few words: streamed, not stored
 END_STATES = {"done", "failed", "stopped"}
+KEPT_HOME = (
+    "Your documents are not shared with providers of models. Choose a model on this computer, or "
+    "allow it under Models."
+)
 PAUSES = {"approval": "plan", "evidence": "evidence"}  # events that ask the user to decide on it
 
 
@@ -36,9 +41,14 @@ class Conflict(Exception):
     """The run is not in a state that allows this action."""
 
 
-def noted(options: dict[str, bool | str]) -> list[dict]:
+def noted(options: dict[str, bool | str | dict]) -> list[dict]:
     """The event that records what else the user chose with the question, if anything."""
     return [{"type": "options", **options}] if any(options.values()) else []
+
+
+def label(ref: str) -> str:
+    """How a run names its model: "ollama:qwen3:4b" as "ollama: qwen3:4b"."""
+    return ref.replace(":", ": ", 1)
 
 
 def total_tokens(usage: UsageMetadataCallbackHandler) -> int:
@@ -46,8 +56,10 @@ def total_tokens(usage: UsageMetadataCallbackHandler) -> int:
 
 
 class RunManager:
-    def __init__(self, graph, deps: Deps, db: aiosqlite.Connection, checkpointer, store):
-        self.graph, self.deps, self.db = graph, deps, db
+    def __init__(
+        self, graph, deps: Deps, db: aiosqlite.Connection, checkpointer, store, models: Models
+    ):
+        self.graph, self.deps, self.db, self.models = graph, deps, db, models
         self.checkpointer, self.store = checkpointer, store
         self.runs: dict[str, dict] = {}
         self.events: dict[str, list[dict]] = {}
@@ -86,10 +98,25 @@ class RunManager:
         await asyncio.gather(*(self._halt(run_id) for run_id in list(self.tasks)))
 
     async def create(
-        self, question: str, auto_approve: bool, follows: str = "", **options: bool
+        self,
+        question: str,
+        auto_approve: bool,
+        follows: str = "",
+        model: str = "",
+        depth: str = "normal",
+        look: dict | None = None,
+        **options: bool,
     ) -> dict:
-        """Start a run. `options` are the optional steps that the user chose for it."""
-        run, chosen = self._new_run(question), options | {"follows": follows}
+        """Start a run. `options` are the optional steps that the user chose for it, and `model` is
+        for the whole team, if it is not to be the usual one. For `look`, see choices.Look."""
+        run, researchers = self._new_run(question, model), self._own_researchers(model)
+        look = look or {}
+        only_documents = look.get("web") is False and look.get("papers") is False
+        shared = self.models.may_see_documents(model or self.models.team, researchers)
+        if only_documents and not shared:
+            raise ModelSetupError(KEPT_HOME)
+        chosen = options | {"follows": follows, "researchers": researchers}
+        chosen |= {"look": look, "depth": "" if depth == "normal" else depth}
         await self._add(run, noted(chosen))
         self._launch(run["id"], self._input(run, chosen | {"auto_approve": auto_approve}))
         return run
@@ -97,13 +124,23 @@ class RunManager:
     def _input(self, run: dict, chosen: dict) -> dict:
         """What the graph starts with."""
         question = run["question"]
+        chosen = chosen | {"quick": chosen.get("depth") == "quick"}
         if parent := self.runs.get(chosen.get("follows")):
             # On its own, "What about Norway?" would mean nothing to the agents.
             question = f"{question} (a follow-up to: {parent['question']})"
         return {"run_id": run["id"], "question": question, "auto_approve": False} | chosen
 
+    def _own_researchers(self, model: str) -> str:
+        """The researchers' model. If another one than usual is chosen, everyone works with it."""
+        return "" if model and model != self.models.team else self.models.researchers
+
     async def branch(
-        self, run_id: str, plan: list[str] | None, choices: dict[str, Choice], **options: bool
+        self,
+        run_id: str,
+        plan: list[str] | None,
+        choices: dict[str, Choice],
+        model: str = "",
+        **options: bool,
     ) -> dict:
         """Start a new version of a run, from the research it already has. Raises ValueError if
         the changes would leave nothing to work with."""
@@ -115,26 +152,28 @@ class RunManager:
         if not saved.values.get("findings"):
             raise Conflict("This run has no research to reuse yet.")
         seed, added, fewer = carry_over(saved.values, plan, choices)
-        reviewed = not fewer and not {"research", "collect", "review"} & set(saved.next)
+        looked_at = not {"research", "collect", "review"} & set(saved.next)
+        reviewed = looked_at and not fewer and not saved.values.get("quick")
         step = first_step(seed, added, reviewed, **options)
-        run = self._new_run(old["question"], branch_of=run_id)
+        run = self._new_run(old["question"], model, branch_of=run_id)
         # The state goes first, so that a crash can't leave a run that would start from nothing.
         await self.graph.aupdate_state(
             self._config(run["id"]),
             Command(goto=step, update=seed | options | {"run_id": run["id"]}),
             as_node="review",
         )
-        await self._add(run, history(run_id, seed, added, notes, reviewed) + noted(options))
+        chosen = options | {"researchers": self._own_researchers(model)}
+        await self._add(run, history(run_id, seed, added, notes, reviewed) + noted(chosen))
         self._launch(run["id"], None)
         return run
 
-    def _new_run(self, question: str, branch_of: str | None = None) -> dict:
-        settings = self.deps.settings
+    def _new_run(self, question: str, model: str = "", branch_of: str | None = None) -> dict:
+        self.models.find(model or self.models.team)  # better now than when the run has started
         return {
             "id": uuid.uuid4().hex,
             "question": question,
             "status": "running",
-            "model": f"{settings.llm_provider}: {settings.model}",
+            "model": label(model or self.models.team),
             "created": datetime.now(UTC).isoformat(),
             "branch_of": branch_of,  # not a column: it is read back from the first event
         }
@@ -169,10 +208,13 @@ class RunManager:
             f"{prompts.findings_block(findings, sources, rejected)}"
         )
         data = {"follow_up": question, "findings": findings, "sources": sources}
+        deps = await self.models.equip(self.deps)
+        if not deps.documents and any(s["url"].startswith("doc:") for s in sources):
+            raise ModelSetupError(KEPT_HOME)
         started = time.monotonic()
         text = ""
         with get_usage_metadata_callback() as usage:
-            async for part in self.deps.llm.write(prompts.system(prompts.ANSWER), user, data):
+            async for part in deps.llm.write(prompts.system(prompts.ANSWER), user, data):
                 text = "" if part is None else text + part
         text = strip_unknown_citations(text, len(sources)).strip()
         if not text:
@@ -234,12 +276,20 @@ class RunManager:
             raise ValueError("Keep at least one piece of evidence, or ask another question.")
         self._launch(run_id, Command(resume={"choices": choices, "questions": questions}))
 
-    async def resume(self, run_id: str) -> None:
-        """Continue a stopped or failed run from its last checkpoint."""
+    async def resume(self, run_id: str, model: str = "") -> None:
+        """Continue a stopped or failed run from its last checkpoint, with another model if one is
+        given."""
         run = self.runs[run_id]
         if run["status"] not in ("stopped", "failed"):
             raise Conflict("Only a stopped or failed run can be continued.")
+        if model:
+            self.models.find(model)
         run["status"] = "running"  # claimed before the await, so two clicks can't both start it
+        if model and label(model) != run["model"]:
+            before, run["model"] = run["model"], label(model)
+            await self.db.execute("update runs set model = ? where id = ?", (run["model"], run_id))
+            event = {"type": "model", "model": run["model"], "before": before}
+            await self._publish(run_id, event)
         state = await self.graph.aget_state(self._config(run_id))
         if not state.values:  # it was cut off before its first step was saved
             chosen = next((e for e in self.events[run_id] if e["type"] == "options"), {})
@@ -302,9 +352,41 @@ class RunManager:
     def _config(self, run_id: str) -> dict:
         return {
             "configurable": {"thread_id": run_id},
-            "max_concurrency": self.deps.settings.concurrency,
             "recursion_limit": 60,
         }
+
+    async def _equipped(self, run_id: str) -> Deps:
+        """What the graph needs from outside, with the models that this run was started with."""
+        team, researchers = self.runs[run_id]["model"].replace(": ", ":", 1), ""
+        for event in self.events[run_id]:
+            if event["type"] == "options":
+                researchers = event.get("researchers", "")
+            elif event["type"] == "model":  # chosen later, for everyone
+                researchers = ""
+        deps = await self.models.equip(self.deps, team, researchers)
+        deps.settings = deps.settings.at_depth(self._depth(run_id))
+        return deps
+
+    def _depth(self, run_id: str) -> str:
+        chosen = (e.get("depth") for e in self.events[run_id] if e["type"] == "options")
+        return next(chosen, "") or "normal"
+
+    def times(self) -> dict[str, dict[str, list[int]]]:
+        """How many seconds of work each finished report took, the newest last, by model and by how
+        thorough it was."""
+        times: dict[str, dict[str, list[int]]] = {}
+        for run_id, run in self.runs.items():
+            if run["status"] != "done" or run.get("branch_of"):
+                continue  # a new version is quicker, because it uses earlier research again
+            seconds, last = 0, ""
+            for event in self.events[run_id]:
+                if event["type"] == "usage" and last != "answer":
+                    seconds += event.get("seconds", 0)
+                last = event["type"]
+            if seconds:
+                model = times.setdefault(run["model"].replace(": ", ":", 1), {})
+                model.setdefault(self._depth(run_id), []).append(seconds)
+        return times
 
     def _launch(self, run_id: str, graph_input) -> None:
         self.runs[run_id]["status"] = "running"
@@ -321,10 +403,16 @@ class RunManager:
             await self._publish(run_id, {"type": "status", "status": "running"})
             await self.db.execute("update runs set status = 'running' where id = ?", (run_id,))
             await self.db.commit()
+            deps = await self._equipped(run_id)
+            if not deps.documents:  # another model may have quoted them before
+                found = (await self.graph.aget_state(self._config(run_id))).values.get("findings")
+                if any(f["url"].startswith("doc:") for f in found or []):
+                    raise ModelSetupError(KEPT_HOME)
+            config = {"callbacks": [usage], "max_concurrency": deps.parallel}
             stream = self.graph.astream(
                 graph_input,
-                self._config(run_id) | {"callbacks": [usage]},
-                context=self.deps,
+                self._config(run_id) | config,
+                context=deps,
                 stream_mode=["custom", "updates"],
                 subgraphs=True,
             )

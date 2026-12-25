@@ -2,6 +2,7 @@
 
 import { signOut } from "./api.js";
 import { $, act, setText } from "./dom.js";
+import * as models from "./models.js";
 import { cross } from "./motion.js";
 import * as notify from "./notify.js";
 
@@ -19,9 +20,9 @@ function drawNotify() {
   setText($("notify-note"), NOTIFY_NOTES[state]);
 }
 
-export function startSettings(info) {
-  setText($("model"), info.provider === "demo" ? "Demo mode, no AI model"
-    : info.model + (info.research_model ? `, with ${info.research_model} for the researchers` : ""));
+export function startSettings() {
+  models.watch(({ team, researchers }) => setText($("model-now"), team.startsWith("demo:") ? "Demo mode, no AI."
+    : `${models.short(team)}${researchers ? `, with ${models.short(researchers)} for the researchers` : ""}.`));
 
   const theme = localStorage.getItem("theme") ?? "";
   for (const choice of document.querySelectorAll("[name=theme]")) {

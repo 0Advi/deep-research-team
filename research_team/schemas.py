@@ -174,6 +174,8 @@ class ResearchState(TypedDict, total=False):
     auto_approve: bool
     choose_evidence: bool  # pause before writing, for the user to choose the evidence
     settle_disagreements: bool  # look for contradictions, and have each one researched and judged
+    quick: bool  # one researcher, no plan, no reviewer and no second draft
+    look: dict  # where the researchers may look (choices.Look); empty means everywhere
     memories: list[dict]
     feedback: str
     plan: list[Question]
@@ -207,6 +209,7 @@ class ResearcherState(TypedDict, total=False):
     overall_question: str
     task: Question
     avoid: list[str]  # see ResearchState
+    look: dict
     sides: list[Finding]  # the two findings to settle, if that is the task
     messages: Annotated[list, add_messages]
     evidence: Annotated[dict[str, Evidence], operator.or_]

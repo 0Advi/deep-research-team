@@ -3,7 +3,8 @@
     uv run python -m research_team.evals            # every question in evals.json
     uv run python -m research_team.evals --limit 1  # only the first
 
-It uses the provider in .env and does real searches, so with a paid provider it costs money.
+It uses the model that is chosen in the app and does real searches, so with a paid provider it costs
+money.
 """
 
 import argparse
@@ -22,7 +23,7 @@ from .config import load_settings
 from .errors import explain
 from .graph import build_graph
 from .library import Library
-from .llm import build_llm, build_research_llm
+from .models import Models
 from .researcher import Deps
 from .sources import independent
 from .verify import cited_statements
@@ -58,7 +59,7 @@ async def run_one(graph, deps: Deps, case: dict, number: int) -> dict:
             {
                 "configurable": {"thread_id": str(number)},
                 "callbacks": [usage],
-                "max_concurrency": deps.settings.concurrency,
+                "max_concurrency": deps.parallel,
                 "recursion_limit": 60,
             },
             context=deps,
@@ -78,11 +79,12 @@ async def main() -> None:
     parser.add_argument("--limit", type=int, help="only run this many questions")
     cases = json.loads(QUESTIONS.read_text())[: parser.parse_args().limit]
     settings, rows = load_settings(), []
-    label = f"{settings.llm_provider}: {settings.model}"
+    models = Models(settings)
+    label = models.team
     print(f"{label}, {len(cases)} questions")
     with tempfile.TemporaryDirectory() as folder:  # your documents and memory stay out of it
         library = Library(Path(folder) / "library.db")
-        deps = Deps(settings, build_llm(settings), library, build_research_llm(settings))
+        deps = await models.equip(Deps(settings, None, library))
         for number, case in enumerate(cases):  # one at a time, so timings are comparable
             graph = build_graph(InMemorySaver(), InMemoryStore())
             row = await run_one(graph, deps, case, number)

@@ -18,7 +18,7 @@ from typing import Protocol
 import sqlite_vec
 from pypdf import PdfReader
 
-from .config import Settings
+from .errors import ModelSetupError
 
 log = logging.getLogger(__name__)
 CANDIDATES, EMBED_BATCH = 12, 32
@@ -90,10 +90,11 @@ class Embedder(Protocol):
     def embed_query(self, text: str) -> list[float]: ...
 
 
-def build_embedder(settings: Settings) -> Embedder | None:
-    if not settings.embed_model:
+def build_embedder(name: str) -> Embedder | None:
+    """The embedding model that is written like this, such as "ollama:all-minilm"."""
+    if not name:
         return None
-    provider, _, model = settings.embed_model.partition(":")
+    provider, _, model = name.partition(":")
     if provider == "ollama" and model:
         from langchain_ollama import OllamaEmbeddings
 
@@ -102,7 +103,7 @@ def build_embedder(settings: Settings) -> Embedder | None:
         from langchain_openai import OpenAIEmbeddings
 
         return OpenAIEmbeddings(model=model)
-    raise ValueError("EMBED_MODEL must look like ollama:NAME or openai:NAME")
+    raise ModelSetupError("An embedding model is written like ollama:NAME or openai:NAME.")
 
 
 def merge_rankings(*rankings: list[int]) -> list[int]:
@@ -116,9 +117,8 @@ def merge_rankings(*rankings: list[int]) -> list[int]:
 
 class Library:
     def __init__(self, path: Path, embedder: Embedder | None = None):
-        self.path, self.embedder = path, embedder
-        # Vectors from different models can't be compared, so each is stored with its model.
-        self.model = str(getattr(embedder, "model", type(embedder).__name__))
+        self.path = path
+        self.use(embedder)
         with closing(self._connect()) as db, db:
             db.execute(
                 "create table if not exists docs (id text primary key, name text, parts int)"
@@ -133,6 +133,12 @@ class Library:
                 "create table if not exists vectors"
                 "(chunk integer, model text, vector blob, primary key (chunk, model))"
             )
+
+    def use(self, embedder: Embedder | None) -> None:
+        """Search by meaning with this model from now on, or not at all."""
+        self.embedder = embedder
+        # Vectors from different models can't be compared, so each is stored with its model.
+        self.model = str(getattr(embedder, "model", type(embedder).__name__))
 
     def _connect(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path, timeout=10)

@@ -10,6 +10,7 @@ import json
 import sqlite3
 import uuid
 from contextlib import aclosing, closing
+from copy import copy
 
 from langchain_core.callbacks import UsageMetadataCallbackHandler
 from langgraph.checkpoint.memory import InMemorySaver
@@ -20,7 +21,7 @@ from mcp.server.mcpserver import Context
 from .config import Settings, load_settings
 from .graph import build_graph
 from .library import Library, build_embedder
-from .llm import build_llm, build_research_llm
+from .models import Models
 from .prompts import source_block
 from .report import report_markdown
 from .researcher import Deps
@@ -35,7 +36,8 @@ STEPS = {
 }
 
 
-def create_server(settings: Settings, deps: Deps) -> MCPServer:
+def create_server(settings: Settings, deps: Deps, models: Models | None = None) -> MCPServer:
+    """With `models`, the ones that are chosen come first. Otherwise `deps` has some."""
     server = MCPServer(
         "research-team",
         log_level="WARNING",
@@ -52,28 +54,33 @@ def create_server(settings: Settings, deps: Deps) -> MCPServer:
             return db.execute(sql, values).fetchall()
 
     @server.tool()
-    async def research(question: str, ctx: Context, settle_disagreements: bool = False) -> str:
+    async def research(
+        question: str, ctx: Context, quick: bool = False, settle_disagreements: bool = False
+    ) -> str:
         """Research a question and return a cited, fact-checked report. Takes minutes, and much
         longer with a local model. With a paid model it costs money. The report is not saved.
-        settle_disagreements also researches and judges contradictions between sources, which
-        takes longer and costs more."""
+        quick has a single researcher look, without a reviewer. settle_disagreements also researches
+        and judges contradictions between sources, which takes longer and costs more."""
         usage, events, step = UsageMetadataCallbackHandler(), [], 0
         graph = build_graph(InMemorySaver(), InMemoryStore())
         run_id = uuid.uuid4().hex
+        team = await models.equip(deps) if models else copy(deps)
+        team.settings = settings.at_depth("quick" if quick else "normal")
         stream = graph.astream(
             {
                 "run_id": run_id,
                 "question": question,
                 "auto_approve": True,
+                "quick": quick,
                 "settle_disagreements": settle_disagreements,
             },
             {
                 "configurable": {"thread_id": run_id},
                 "callbacks": [usage],
-                "max_concurrency": settings.concurrency,
+                "max_concurrency": team.parallel,
                 "recursion_limit": 60,
             },
-            context=deps,
+            context=team,
             stream_mode=["custom", "updates"],
             subgraphs=True,
         )
@@ -121,9 +128,9 @@ def create_server(settings: Settings, deps: Deps) -> MCPServer:
 
 def main() -> None:
     settings = load_settings()
-    library = Library(settings.data_dir / "library.db", build_embedder(settings))
-    deps = Deps(settings, build_llm(settings), library, build_research_llm(settings))
-    create_server(settings, deps).run("stdio")
+    models = Models(settings)
+    library = Library(settings.data_dir / "library.db", build_embedder(models.meaning))
+    create_server(settings, Deps(settings, None, library), models).run("stdio")
 
 
 if __name__ == "__main__":

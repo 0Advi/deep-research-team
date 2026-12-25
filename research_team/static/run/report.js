@@ -1,8 +1,9 @@
 /** The report: text on the left, and in the margin where each part comes from. */
 
-import { el } from "../dom.js";
+import { act, el } from "../dom.js";
 import { plural } from "../format.js";
 import { icon, sign } from "../icons.js";
+import { start } from "../runs.js";
 import { disputes } from "./disputes.js";
 import { note, origin, sourceList } from "./evidence.js";
 import { blocks, write } from "./markdown.js";
@@ -103,6 +104,7 @@ export function report(run, view) {
     const rows = el("div", { class: "prose", "data-key": "prose" },
       prose(run, view, "text", run.report, { doubts: run.doubts }));
     return [
+      run.options.depth === "quick" && quickly(run),
       run.warnings.length > 0 && el("div", { class: "warnings" }, icon("alert"),
         el("p", {}, `Read with care. ${run.warnings.join(". ")}.`)),
       doubtList(run, "text", run.doubts, rows),
@@ -129,6 +131,16 @@ export function report(run, view) {
       prose(run, view, "text", run.text, run.drafts.at(-1)?.problems ? marks : {}),
       run.before && prose(run, view, "text", run.before, { ...marks, from: written, className: "old" })),
   ];
+}
+
+/** What a quick look leaves out, and the way to real research. */
+function quickly(run) {
+  const error = el("p", { class: "error", role: "alert" });
+  return el("div", { class: "going quick", "data-key": "quick" },
+    el("p", {}, "This was a quick look: one researcher, and nobody reviewed the evidence."),
+    el("button", { type: "button", onclick: ({ currentTarget }) => act(currentTarget, error, () =>
+      start({ ...run.options, question: run.question, depth: "normal", auto_approve: true })) }, icon("round"), "Research it in full"),
+    error);
 }
 
 function state(run) {

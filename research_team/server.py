@@ -19,12 +19,13 @@ from pydantic import BaseModel, Field, StringConstraints
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .auth import COOKIE, LOCAL, MIN_PASSWORD, SESSION_SECONDS, Auth, RequireSession
-from .choices import Choice
+from .choices import Choice, Look
 from .config import Settings, load_settings
-from .errors import explain
+from .errors import ModelSetupError, explain
 from .graph import build_graph
 from .library import Library, build_embedder
-from .llm import build_llm, build_research_llm
+from .models import Models
+from .models_api import router as model_routes
 from .report import report_markdown
 from .researcher import Deps
 from .runs import END_STATES, Conflict, RunManager
@@ -66,7 +67,10 @@ class Password(BaseModel):
 class NewRun(BaseModel):
     question: Text
     auto_approve: bool = False
+    model: str = Field(default="", max_length=300)  # for the whole team; "" is the usual one
     follows: str = ""  # id of a finished run this question follows up on
+    depth: Literal["quick", "normal", "thorough"] = "normal"
+    look: Look = Look()
     choose_evidence: bool = False  # pause before the report is written
     settle_disagreements: bool = False  # research and judge contradictions; costs more
 
@@ -95,6 +99,11 @@ class NewVersion(BaseModel):
     choices: dict[str, Choice] = Field(default={}, max_length=500)
     choose_evidence: bool = False
     settle_disagreements: bool = False
+    model: str = Field(default="", max_length=300)  # as in NewRun
+
+
+class Continuation(BaseModel):
+    model: str = Field(default="", max_length=300)  # "" goes on with the one it had
 
 
 def create_app(settings: Settings | None = None, deps: Deps | None = None) -> FastAPI:
@@ -103,17 +112,18 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        library = Library(config.data_dir / "library.db", build_embedder(config))
-        app.state.deps = deps or Deps(
-            config, build_llm(config), library, build_research_llm(config)
-        )
+        usual = f"{config.llm_provider}:{config.model}"
+        models = Models(config, {usual: deps.llm} if deps else None)
+        library = Library(config.data_dir / "library.db", build_embedder(models.meaning))
+        app.state.models, app.state.deps = models, deps or Deps(config, None, library)
         async with (
             AsyncSqliteSaver.from_conn_string(str(config.data_dir / "checkpoints.db")) as saver,
             AsyncSqliteStore.from_conn_string(str(config.data_dir / "memory.db")) as store,
             aiosqlite.connect(config.data_dir / "runs.db") as db,
         ):
             await store.setup()
-            manager = RunManager(build_graph(saver, store), app.state.deps, db, saver, store)
+            graph = build_graph(saver, store)
+            manager = RunManager(graph, app.state.deps, db, saver, store, models)
             await manager.start()
             app.state.manager = manager
             try:
@@ -143,6 +153,12 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
     async def conflict(_: Request, error: Conflict):
         return Response(
             json.dumps({"detail": str(error)}), status_code=409, media_type="application/json"
+        )
+
+    @app.exception_handler(ModelSetupError)
+    async def not_set_up(_: Request, error: ModelSetupError):
+        return Response(
+            json.dumps({"detail": str(error)}), status_code=422, media_type="application/json"
         )
 
     def signed_in(request: Request) -> Response:
@@ -196,10 +212,7 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
         response.delete_cookie(COOKIE)
         return response
 
-    @app.get("/api/info")
-    async def info(request: Request):
-        s = request.app.state.deps.settings
-        return {"provider": s.llm_provider, "model": s.model, "research_model": s.research_model}
+    app.include_router(model_routes)
 
     @app.get("/api/runs")
     async def list_runs(manager: Runs):
@@ -209,13 +222,17 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
     async def create_run(body: NewRun, manager: Runs):
         if body.follows and body.follows not in manager.runs:
             raise HTTPException(404, "The run you are following up on does not exist.")
-        return await manager.create(**body.model_dump())
+        try:
+            chosen = body.model_dump() | {"look": body.look.chosen()}
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        return await manager.create(**chosen)
 
     @app.post("/api/runs/{run_id}/ask")
     async def ask(run_id: RunId, body: FollowUp, manager: Runs):
         try:
             return await manager.ask(run_id, body.question)
-        except Conflict:
+        except (Conflict, ModelSetupError):
             raise
         except Exception as error:
             log.exception("Follow-up on %s failed", run_id)
@@ -242,8 +259,8 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
             raise HTTPException(422, str(error)) from error
 
     @app.post("/api/runs/{run_id}/resume", status_code=202)
-    async def resume_run(run_id: RunId, manager: Runs):
-        await manager.resume(run_id)
+    async def resume_run(run_id: RunId, manager: Runs, body: Continuation | None = None):
+        await manager.resume(run_id, body.model if body else "")
 
     @app.post("/api/runs/{run_id}/stop", status_code=202)
     async def stop_run(run_id: RunId, manager: Runs):

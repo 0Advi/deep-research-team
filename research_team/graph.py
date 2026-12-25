@@ -79,6 +79,8 @@ async def recall(state: ResearchState, runtime: Runtime[Deps]) -> dict:
     if parent:
         newest.pop(parent.value["question"], None)
     for item in newest.values():
+        if item.value.get("private") and not runtime.context.documents:
+            continue
         shared = len(wanted & set(terms(item.value["question"])))
         if shared >= 2 and shared >= len(wanted) / 3:
             scored.append((shared, item.value))
@@ -92,6 +94,9 @@ async def recall(state: ResearchState, runtime: Runtime[Deps]) -> dict:
 
 async def plan(state: ResearchState, runtime: Runtime[Deps]) -> dict:
     deps, limit = runtime.context, runtime.context.settings.max_questions
+    if state.get("quick"):
+        why = "A quick look takes your question as it is"
+        return {"plan": numbered([{"question": state["question"], "why": why}], [])}
     parts = [f"Question: {state['question']}"]
     if state["memories"]:
         past = "\n".join(
@@ -120,7 +125,7 @@ async def plan(state: ResearchState, runtime: Runtime[Deps]) -> dict:
 def approve(state: ResearchState, runtime: Runtime[Deps]) -> Command:
     """Pause until the user approves, edits or sends back the plan."""
     questions = state["plan"]
-    if not state.get("auto_approve"):
+    if not state.get("auto_approve") and not state.get("quick"):
         answer = interrupt({"questions": questions})
         if answer["action"] == "revise":
             return Command(goto="plan", update={"feedback": answer["feedback"]})
@@ -139,7 +144,11 @@ def approve(state: ResearchState, runtime: Runtime[Deps]) -> Command:
 
 def fan_out(state: dict, questions: list[dict]) -> list[Send]:
     """One parallel branch per question, each with its own private state."""
-    shared = {"overall_question": state["question"], "avoid": state.get("avoid", [])}
+    shared = {
+        "overall_question": state["question"],
+        "avoid": state.get("avoid", []),
+        "look": state.get("look") or {},
+    }
     found = {f["id"]: f for f in state.get("findings", [])}
     sides = {
         d["question_id"]: [found[d["first"]], found[d["second"]]]
@@ -198,6 +207,9 @@ def describe_sources(state: ResearchState, findings: list[dict]) -> list[dict]:
 
 
 async def review(state: ResearchState, runtime: Runtime[Deps]) -> Command:
+    if state.get("quick"):  # real quotes have to do
+        nothing = {"rejected": {}, "assessment": "", "gaps": []}
+        return Command(goto=before_writing(state), update=nothing)
     deps, round_ = runtime.context, state["round"]
     findings = usable(state["findings"], state.get("rejected", {}))
     listing = prompts.evidence_block(findings, describe_sources(state, findings))
@@ -479,7 +491,7 @@ async def fact_check(state: ResearchState, runtime: Runtime[Deps]) -> dict:
         return True
 
     todo = [i for i in range(len(statements)) if i not in doubts]
-    size = runtime.context.settings.check_batch
+    size = runtime.context.check_batch
     batches = [todo[i : i + size] for i in range(0, len(todo), size)]
     complete = all(await asyncio.gather(*(check(b) for b in batches)))
     return {
@@ -497,7 +509,7 @@ def check_citations(state: ResearchState) -> Command:
     problems += unused_pins(draft, state["sources"], state.get("pinned", []))
     doubts = state.get("doubts", [])
     problems += [f'"{d["statement"]}": {d["reason"]}' for d in doubts]
-    if problems and state["revisions"] < MAX_REWRITES:
+    if problems and state["revisions"] < MAX_REWRITES and not state.get("quick"):
         emit("rewrite", problems=problems)
         return Command(
             goto="write", update={"problems": problems, "revisions": state["revisions"] + 1}
@@ -539,6 +551,7 @@ async def remember(state: ResearchState, runtime: Runtime[Deps]) -> dict:
                 "question": state["question"],
                 "summary": " ".join(without_citations(summary).split())[:600],
                 "date": datetime.now(UTC).date().isoformat(),
+                "private": any(s["url"].startswith("doc:") for s in state["sources"]),
             },
         )
     return {}

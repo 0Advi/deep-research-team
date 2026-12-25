@@ -40,6 +40,8 @@ const { stateOf } = await load("runs");
 const { arrange, gist } = await load("list");
 const { team } = await load("home");
 const { pieces, route } = await load("run/thread");
+const { groups, short } = await load("models");
+const { inWords } = await load("scope");
 
 const QUESTIONS = [{ id: "1", question: "One?", why: "" }, { id: "2", question: "Two?", why: "" }];
 const found = (id, quote = id, more = {}) =>
@@ -136,7 +138,7 @@ test("a new version starts with the earlier research instead of a planner", () =
     ["evidence_chosen", { rejected: { "1-1": LEFT_OUT }, pinned: [], questions: ["Three?"] }], RUNNING,
     ["round", { round: 2, questions: [{ id: "3", question: "Three?" }] }]);
   assert.deepEqual(stages(run).slice(0, 3).map(({ name, state }) => [name, state]),
-    [["Earlier research", "done"], ["You", "done"], ["Researchers", "live"]]);
+    [["Earlier research", "done"], ["You", "done"], ["Researcher", "live"]]);
   assert.equal(note(run, "choose1"), "Left out 1, asked for more");
   assert.equal(effort(run), "This version reuses the research on 2 questions. 1 new researcher made 0 searches "
     + "and opened 0 pages. 1 quote passed the checks and 1 was left out.");
@@ -297,4 +299,32 @@ test("a source leads back to the parts of the report that cite it", () => {
   const report = "## One\n\nA [1, 2].\n\n- b [2]\n  1. c [3]\n\n### Two\n\n| x |\n|---|\n| y [1] |\n\n## Three\n\nNothing.";
   const cited = [...citedIn({ report })].map(([n, parts]) => [n, [...parts].map(({ id, text }) => `${id} ${text}`)]);
   assert.deepEqual(cited, [[1, ["text-0 One", "text-3 Two"]], [2, ["text-0 One"]], [3, ["text-0 One"]]]);
+});
+
+test("a quick look has no planner and no reviewer, neither before nor after it", () => {
+  const options = ["options", { depth: "quick", look: { papers: false } }];
+  const kinds = (run) => stages(run).map((stage) => stage.kind).join(" ");
+  const run = after(options, RUNNING);
+  assert.equal(kinds(run), "round write check report");
+  assert.equal(stages(run)[0].lanes.length, 1);
+  more(run, ["round", { round: 1, questions: QUESTIONS.slice(0, 1) }], findings("1", found("1-1")));
+  assert.equal(kinds(run), "round write check report");
+  assert.equal(headline(run), "Writing the report");
+  assert.deepEqual(inWords(run.options), ["A quick look. ", "Looked only in the web and your documents. "]);
+  const off = team({ depth: "quick" }).filter((stage) => stage.off).map(({ id }) => id);
+  assert.deepEqual(off, ["plan", "review", "judge", "choose"]);
+});
+
+test("models are named as people say them, and the chosen one is never missing", () => {
+  const known = { local: { models: [{ id: "ollama:qwen3:4b", usable: true }, { id: "ollama:tiny", usable: false }] },
+    providers: [{ id: "groq", name: "Groq", ready: true, models: [{ id: "groq:openai/gpt-x" }] },
+      { id: "openai", name: "OpenAI", ready: false, models: [{ id: "openai:gpt" }] }] };
+  const ids = (chosen) => groups(known, chosen).map(({ name, models }) => [name, ...models.map(({ id }) => short(id))]);
+  assert.deepEqual(ids("ollama:qwen3:4b"), [["On this computer", "qwen3:4b"], ["Groq", "gpt-x"], ["Without AI", "demo mode"]]);
+  assert.deepEqual(ids("ollama:gone:latest")[0], ["Not there right now", "gone"]);
+});
+
+test("a run that goes on with another model names both", () => {
+  const run = after(["model", { model: "groq: gpt", before: "ollama: qwen3:4b" }]);
+  assert.deepEqual([run.model, run.earlier], ["groq: gpt", ["ollama: qwen3:4b"]]);
 });

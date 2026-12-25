@@ -6,9 +6,11 @@ import { duration, number, plural, when } from "../format.js";
 import { icon, sign } from "../icons.js";
 import { keepKin, markKin } from "../kin.js";
 import { remember } from "../live.js";
+import { picker, short } from "../models.js";
 import { cross } from "../motion.js";
 import { onScreen } from "../notify.js";
 import * as runs from "../runs.js";
+import { inWords } from "../scope.js";
 import { actions } from "./actions.js";
 import { choose } from "./choose.js";
 import { follow } from "./follow.js";
@@ -304,8 +306,8 @@ function header() {
 }
 
 function byline() {
-  const [provider, model] = run.model.split(": ");
-  const how = provider === "demo" ? "in demo mode" : `with ${model}`;
+  const names = [...run.earlier, run.model].map((name) => short(name.replace(": ", ":")));
+  const how = names.length === 1 && names[0] === "demo mode" ? "in demo mode" : `with ${names.join(", then ")}`;
   const date = when(run.created);
   const asked = `Asked ${/day at /.test(date) ? date[0].toLowerCase() + date.slice(1) : `on ${date}`}, ${how}. `;
   const earlier = run.from ?? run.options.follows;
@@ -316,7 +318,7 @@ function byline() {
     run.seconds > 0 && `${duration(run.seconds)} of work`,
     run.tokens > 0 && `${number(run.tokens)} tokens`,
   ].filter(Boolean);
-  return [asked, relation, facts?.length > 0 && `${facts.join(", ")}.`];
+  return [asked, inWords(run.options), relation, facts?.length > 0 && `${facts.join(", ")}.`];
 }
 
 function rail() {
@@ -344,6 +346,7 @@ function notice() {
   if (run.status !== "stopped" && run.status !== "failed") return null;
   const error = el("p", { class: "error", role: "alert" });
   const failed = run.status === "failed";
+  const model = picker(`resume-${run.id}`, run.model.replace(": ", ":"), "Model to continue with");
   return el("div", { class: failed ? "notice failed" : "notice", "data-key": run.status },
     sign("rest", failed ? "failed" : "paused"),
     el("h2", {}, failed ? "The research stopped because of a problem"
@@ -355,9 +358,10 @@ function notice() {
         el("a", { href: `#${run.id}/version-form` }, "make a new version"), " without the question that causes it."]),
     el("div", { class: "actions" }, el("button", { type: "button", class: "primary",
       onclick: ({ currentTarget }) => act(currentTarget, error, async () => {
-        await post(`runs/${run.id}/resume`);
+        await post(`runs/${run.id}/resume`, { model: model.value });
         runs.setStatus(run.id, "running");
-      }) }, icon("go"), "Continue")),
+      }) }, icon("go"), "Continue"),
+    el("span", { class: "quiet-text" }, "with"), model.parentNode),
     error);
 }
 

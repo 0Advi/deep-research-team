@@ -22,7 +22,8 @@
   <a class="brand" href="#"><mark>Research team</mark></a>
   <nav aria-label="Main">
     <a id="nav-ask" href="#" data-icon="ask">Ask</a>
-    <a href="#research" data-icon="report">Research <span id="waiting" hidden><b id="waiting-count"></b><span> for you</span></span></a>
+    <a id="nav-research" href="#research" data-icon="report">Research <span id="waiting" hidden><b id="waiting-count"></b><span> for you</span></span></a>
+    <a id="nav-models" href="#models" data-icon="model">Models</a>
     <button type="button" popovertarget="settings" data-icon="set">Settings</button>
   </nav>
 </header>
@@ -68,26 +69,44 @@
         </div>
         <p id="left" class="quiet-text" role="status"></p>
         <div class="foot">
-          <fieldset id="options">
-            <legend class="sr">Options</legend>
-            <label class="check" data-kin="stop-you"><input id="auto" type="checkbox"> Start without asking me to approve the plan</label>
-          </fieldset>
-          <button class="primary" id="start">Plan the research</button>
+          <div class="choices">
+            <div id="depth" class="chips" role="radiogroup" aria-label="How thorough" aria-describedby="depth-note"></div>
+            <p id="depth-note" class="quiet-text"></p>
+            <fieldset id="options">
+              <legend class="sr">Options</legend>
+              <label class="check" data-kin="stop-you"><input id="auto" type="checkbox"> Start without asking me to approve the plan</label>
+            </fieldset>
+          </div>
+          <div class="begin">
+            <label for="model">Model</label>
+            <span class="select"><select id="model" aria-describedby="pace"></select></span>
+            <p id="pace" class="quiet-text"></p>
+            <button class="primary" id="start">Plan the research</button>
+          </div>
         </div>
       </div>
       <p id="ask-error" class="error" role="alert"></p>
-      <p id="demo-note" class="quiet-text" hidden>Demo mode is on: searches are real, but simple rules
-        stand in for the AI model, so reports are only copied sentences. To use a real model, set
-        LLM_PROVIDER in your .env file and restart.</p>
+      <p id="demo-note" class="quiet-text" hidden>In demo mode, searches are real, but simple rules stand
+        in for the AI, so reports are only copied sentences. Choose a real one under <a href="#models">Models</a>.</p>
       <div id="examples" hidden></div>
     </form>
     <section class="places" aria-labelledby="documents-title">
       <h2 id="documents-title">Where the team looks</h2>
       <ul>
-        <li data-icon="web">The web</li>
-        <li data-icon="paper">Journal articles</li>
-        <li data-icon="file">Documents that you add here</li>
+        <li><label class="check"><input type="checkbox" id="look-web" checked><span data-icon="web">The web</span></label></li>
+        <li><label class="check"><input type="checkbox" id="look-papers" checked><span data-icon="paper">Journal articles</span></label></li>
+        <li><label class="check"><input type="checkbox" id="look-documents" checked aria-describedby="look-note"><span data-icon="file">Documents that you add here</span></label></li>
       </ul>
+      <p id="look-note" class="quiet-text"></p>
+      <details id="sites">
+        <summary>Choose web sites</summary>
+        <div>
+          <label for="only">Only these</label>
+          <input id="only" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="who.int, nature.com">
+          <label for="never">Never these</label>
+          <input id="never" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="pinterest.com">
+        </div>
+      </details>
       <ul id="documents"></ul>
       <label class="button add-files" data-icon="add">Add files
         <input id="files" type="file" multiple accept=".pdf,.txt,.md,.csv">
@@ -103,13 +122,77 @@
   <section id="research" aria-labelledby="research-title" tabindex="-1">
     <div class="head">
       <h2 id="research-title">Your research</h2>
-      <div id="filters" role="radiogroup" aria-label="Show" hidden></div>
+      <div id="filters" class="chips" role="radiogroup" aria-label="Show" hidden></div>
       <label id="find-box" hidden data-icon="round"><span class="sr">Find</span>
         <input id="find" type="search" autocomplete="off" placeholder="Find a question"></label>
     </div>
     <ul id="runs"></ul>
     <p id="runs-note" class="quiet-text" role="status"></p>
   </section>
+</main>
+
+<main id="models" hidden>
+  <div class="front room">
+    <h1 tabindex="-1">Models</h1>
+    <p class="lead">The AI that does the work. One on this computer is free and keeps your questions here. One from a
+      provider is faster and often better, but everything it works on goes to that provider.</p>
+    <form id="crew" class="paper" aria-label="Who works with which model">
+      <div>
+        <div id="team-signs" class="signs" aria-hidden="true"></div>
+        <label for="team-model"><strong>The team</strong> plans, judges, writes and checks</label>
+        <span class="select"><select id="team-model"></select></span>
+      </div>
+      <div>
+        <div id="round-signs" class="signs" aria-hidden="true"></div>
+        <label for="round-model"><strong>The researchers</strong> search and read, which takes the most work</label>
+        <span class="select"><select id="round-model"></select></span>
+      </div>
+      <p id="crew-error" class="error" role="alert"></p>
+    </form>
+  </div>
+  <div class="desk">
+    <p id="models-loading" class="quiet-text" role="status">Looking for models</p>
+    <div id="models-body" hidden>
+      <section aria-labelledby="here-title">
+        <h2 id="here-title">On this computer</h2>
+        <p class="quiet-text">Free, and nothing you ask leaves it.<span id="memory"></span></p>
+        <div id="ollama-off" class="empty" hidden></div>
+        <div id="local-list">
+          <p id="none-yet" class="empty" hidden>There is no model here yet. Download one of these to begin.</p>
+          <ul id="installed" class="models"></ul>
+          <h3 id="offers-title">Good ones to add</h3>
+          <div id="outdated" class="tried weak" hidden></div>
+          <ul id="offers" class="models"></ul>
+          <form id="get" class="join">
+            <label for="get-name" class="sr">Name of another model</label>
+            <input id="get-name" type="text" required maxlength="300" autocomplete="off" autocapitalize="off" spellcheck="false"
+              placeholder="Another one by its name">
+            <button id="get-button" data-icon="save">Download</button>
+          </form>
+          <p class="quiet-text">You find names on <a id="library" target="_blank" rel="noopener noreferrer">ollama.com</a>. Look
+            for models with the label “tools”, because the researchers search with tools.</p>
+          <p id="get-error" class="error" role="alert"></p>
+        </div>
+      </section>
+      <section aria-labelledby="providers-title">
+        <h2 id="providers-title">From a provider</h2>
+        <p class="quiet-text">You make a key on the provider’s page and paste it here. Your questions and the pages that
+          the team reads are then sent there.</p>
+        <p><label class="check"><input type="checkbox" id="share"> Passages from my documents may go to providers too</label></p>
+        <p id="share-error" class="error" role="alert"></p>
+        <ul id="providers"></ul>
+      </section>
+      <section aria-labelledby="meaning-title">
+        <h2 id="meaning-title">Finding passages in your documents</h2>
+        <p class="quiet-text">By words, the team finds “heating costs” only where it says so. With a small model of its own
+          it also finds “what you pay for warmth”.</p>
+        <p><label for="meaning-model" class="sr">How passages are found</label>
+          <span class="select"><select id="meaning-model"></select></span></p>
+        <p id="meaning-error" class="error" role="alert"></p>
+        <ul id="meaning-offers" class="models"></ul>
+      </section>
+    </div>
+  </div>
 </main>
 
 <main id="run" class="room" hidden>
@@ -157,7 +240,7 @@
   </fieldset>
   <section>
     <h3>Model</h3>
-    <p id="model"></p>
+    <p><span id="model-now"></span> <a href="#models">Change it</a></p>
   </section>
   <button type="button" id="sign-out" data-icon="leave">Sign out</button>
   <p id="settings-error" class="error" role="alert"></p>
