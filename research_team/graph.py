@@ -37,7 +37,6 @@ from .verify import (
 log = logging.getLogger(__name__)
 MEMORY = ("reports",)
 MAX_REWRITES = 1
-CHECK_BATCH = 8  # statements per fact-checking call
 NO_EVIDENCE = (
     "## Short answer\n\nNo usable evidence was found for this question, so there is nothing "
     "reliable to report. Try rewording it, or add documents that cover it."
@@ -268,7 +267,8 @@ async def fact_check(state: ResearchState, runtime: Runtime[Deps]) -> dict:
         return True
 
     todo = [i for i in range(len(statements)) if i not in doubts]
-    batches = [todo[i : i + CHECK_BATCH] for i in range(0, len(todo), CHECK_BATCH)]
+    size = runtime.context.settings.check_batch
+    batches = [todo[i : i + size] for i in range(0, len(todo), size)]
     complete = all(await asyncio.gather(*(check(b) for b in batches)))
     return {
         "doubts": [

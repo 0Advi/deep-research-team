@@ -39,6 +39,11 @@ class Settings(BaseSettings):
         return 3_000 if self.llm_provider == "ollama" else 15_000
 
     @property
+    def check_batch(self) -> int:
+        """Statements per fact-checking call. Small models lose their way in long lists."""
+        return 3 if self.llm_provider == "ollama" else 8
+
+    @property
     def concurrency(self) -> int:
         return 1 if self.llm_provider == "ollama" else 5
 
