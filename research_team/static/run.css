@@ -241,8 +241,9 @@ p.yours { color: var(--action); font-weight: 500; }
 .pick ul > li:is(:hover, .kin) { background: color-mix(in srgb, var(--inset) 60%, var(--sheet)); }
 .pick ul > li::before { content: ""; position: absolute; inset: -1px auto -1px -1px; width: 3px; background: var(--action); scale: 1 0; transition: scale var(--calm) var(--ease); }
 .pick .insisted::before { scale: 1; }
-.pick ul > li > * { grid-column: 1; }
-.pick .check { grid-column: 1 / -1; font: 1.0625rem/1.65 var(--text); padding: 0; }
+.pick ul > li > * { grid-column: 1 / -1; }
+.pick .check + * { grid-column: 1; } /* beside the button */
+.pick .check { font: 1.0625rem/1.65 var(--text); padding: 0; }
 .pick .check input { margin-top: .25rem; }
 .pick ul > li > :not(.check) { margin-inline-start: 1.9rem; }
 .pick .pin { justify-self: start; }
