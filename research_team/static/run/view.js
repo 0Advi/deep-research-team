@@ -25,6 +25,9 @@ const PANELS = { notice, plan, report, follow, work };
 const RESTING = new Set(["done", "failed", "stopped"]);
 const QUIET = 400; // ms without a message, after which the past has been told and news begins
 
+// Run id -> what this tab knows about it. Coming back to a run fills the same object again, because its
+// forms, and an answer that is still on its way, hold on to it.
+const opened = new Map();
 let run = null; // what the events say so far
 let source, live, settling, retry; // the stream
 let hold = 0; // draw nothing until this many events are back, after connecting again
@@ -36,7 +39,7 @@ let target = ""; // the part of the page to go to once it is there
 export function openRun(listed, part = "") {
   if (run?.id === listed.id) return goTo(part);
   closeRun();
-  run = blank(listed);
+  run = fresh(listed);
   target = part;
   seen = JSON.parse(sessionStorage.getItem(`seen-${run.id}`) ?? "{}");
   runs.setStreaming(run.id);
@@ -44,6 +47,13 @@ export function openRun(listed, part = "") {
   flush();
   scrollTo(0, 0);
   if (!part) focusTitle();
+}
+
+/** An empty run, ready to be filled from its log. Only a question that is being answered stays. */
+function fresh(listed) {
+  const known = opened.get(listed.id) ?? {};
+  opened.set(listed.id, known);
+  return Object.assign(known, blank(listed), { asking: known.asking ?? null });
 }
 
 export function closeRun() {
@@ -136,8 +146,7 @@ function reconnect() {
   const listed = runs.find(run.id);
   disconnect();
   hold = run.events;
-  // The same object, because the forms on the page hold on to it.
-  Object.assign(run, blank(listed), { asking: run.asking });
+  fresh(listed);
   connect(listed);
 }
 
@@ -157,6 +166,7 @@ function again(mine) {
 
 /** Follow what happens to this run elsewhere: in the list, or in another tab. */
 function keepUp() {
+  for (const id of opened.keys()) if (!runs.find(id)) opened.delete(id);
   if (!run) return;
   const listed = runs.find(run.id);
   if (!listed) {

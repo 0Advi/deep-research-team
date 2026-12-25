@@ -44,7 +44,8 @@ function build(run, view, key) {
     run.asking = { question, since: Date.now() };
     view.draw();
     try {
-      run.answers.push(await post(`runs/${run.id}/ask`, { question }));
+      const answer = await post(`runs/${run.id}/ask`, { question });
+      run.answers.push(answer); // a list that may be a new one by now, if you left and came back
       if (field.value === question) field.value = "";
     } finally {
       run.asking = null;
