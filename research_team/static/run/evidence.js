@@ -81,10 +81,14 @@ export function note(run, { n, statement }, close) {
     el("button", { type: "button", class: "quiet", onclick: close }, icon("cross"), "Close"));
 }
 
-/** The numbered list at the end of a report, with every quote used. */
-export const sourceList = (sources) => el("ol", { class: "sources" }, sources.map((source) =>
+/** The numbered list at the end of a report, with every quote used, and the way back to the parts that cite
+ *  each source. `cited` tells which: source number -> headings. */
+export const sourceList = (run, cited) => el("ol", { class: "sources" }, run.sources.map((source) =>
   el("li", { "data-key": `source-${source.n}`, "data-kin": `source-${source.n}` },
     heading(source),
+    el("p", { class: "cited" }, !cited.has(source.n) ? "Not cited in the text" : cited.get(source.n).size > 0
+      && ["Cited in ", [...cited.get(source.n)].map(({ id, text }, i) => [i > 0 && ", ",
+        el("a", { href: `#${run.id}/${id}`, dir: "auto" }, text)])]),
     el("details", {},
       el("summary", {}, source.evidence.length === 1 ? "1 quote used" : `${source.evidence.length} quotes used`),
       source.evidence.map((item) => quote(item.quote))))));

@@ -51,22 +51,23 @@ async function route(anew = false) {
     else open();
     return;
   }
+  const run = page === "run";
   const home = () => {
     closeRun();
     show("home");
     onScreen(null, "Research team");
     drawRuns();
-    arrive(id, again);
+    arrive(id, again, run && (again || id === "research"));
   };
   if (page && page !== "home") cross(home, { from: $("title"), to: () => left && questionOf(left.id) });
   else home();
 }
 
-/** Go to the right place on the first page: the field, the list, or, coming `back`, where you left it. Coming
- *  from a run, its entry is in sight and has the focus. */
-function arrive(id, back) {
+/** Go to the right place on the first page: the field, the list, or, coming `back`, where you left it. With
+ *  `toEntry`, the entry of the run that you come from is in sight and has the focus. */
+function arrive(id, back, toEntry) {
   if (id && id !== "research") say("That research is not here any more.");
-  const entry = left && (back || id === "research") && $("runs").querySelector(`[data-key="${CSS.escape(left.id)}"] a`);
+  const entry = toEntry && $("runs").querySelector(`[data-key="${CSS.escape(left.id)}"] a`);
   if (back && left) scrollTo(0, left.y);
   else if (id === "research") $("research").scrollIntoView();
   else scrollTo(0, 0);

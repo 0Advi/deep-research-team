@@ -33,6 +33,7 @@ const { work } = await load("run/work");
 const { blocks, write } = await load("run/markdown");
 const { lines } = await load("run/questions");
 const { about } = await load("run/evidence");
+const { citedIn } = await load("run/report");
 const { icon } = await load("icons");
 const { duration, published } = await load("format");
 const { stateOf } = await load("runs");
@@ -278,4 +279,10 @@ test("the line follows the questions that are left in a plan, and tells how far 
   const done = pieces(stages(run)).map((piece) => piece.attributes.class);
   assert.deepEqual(done, ["by-plan done", "by-you done", "by-round done", "by-round live", "by-review todo", "by-write todo",
     "by-check todo", "by-report todo"]);
+});
+
+test("a source leads back to the parts of the report that cite it", () => {
+  const report = "## One\n\nA [1, 2].\n\n- b [2]\n  1. c [3]\n\n### Two\n\n| x |\n|---|\n| y [1] |\n\n## Three\n\nNothing.";
+  const cited = [...citedIn({ report })].map(([n, parts]) => [n, [...parts].map(({ id, text }) => `${id} ${text}`)]);
+  assert.deepEqual(cited, [[1, ["text-0 One", "text-3 Two"]], [2, ["text-0 One"]], [3, ["text-0 One"]]]);
 });

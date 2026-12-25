@@ -60,7 +60,7 @@
 .route .stage { padding: 82px 1.25rem 0 0; }
 .route .way { inset: 0 0 auto; height: 72px; }
 .route .way > * { stroke: var(--role); stroke-width: 3; vector-effect: non-scaling-stroke; transition: stroke var(--calm); }
-.stop:is(button, :hover) { display: block; padding: 0; color: inherit; font: inherit; text-align: start; }
+.stop:is(button, :hover) { display: block; padding: 0 0 .3rem; color: inherit; font: inherit; text-align: start; }
 .stop:focus-visible { outline: none; }
 .stop:focus-visible .who { outline: 3px solid var(--action); outline-offset: 3px; border-radius: 3px; }
 .route .sign { position: absolute; inset: 20px auto auto 0; --size: 2rem; transition: scale var(--calm) var(--ease); }
@@ -357,7 +357,10 @@ thead { border-bottom: 2px solid var(--edge); }
 #sources > .quiet-text { margin-bottom: .75rem; }
 .sources > li { padding: .9rem 0; scroll-margin-top: 1rem; }
 .sources > li + li { border-top: 1px solid var(--line); }
-.sources details { margin: .35rem 0 0 2.15rem; }
+.sources :is(details, .cited) { margin: .35rem 0 0 2.15rem; }
+.cited { color: var(--soft); font-size: 1rem; }
+.cited a { color: inherit; }
+.cited a:hover { color: var(--action); }
 .sources summary { color: var(--soft); font-weight: 400; }
 .sources blockquote { margin-top: .5rem; }
 
@@ -454,6 +457,7 @@ thead { border-bottom: 2px solid var(--edge); }
 @media (max-width: 77.99em) {
   .prose .row > .side:has(.objection) { margin-top: .4rem; }
   html:has(.decide) { scroll-padding-bottom: 8rem; } /* so that the bar doesn't hide what has the focus */
+  html:has(.decide) #say { bottom: 7rem; } /* and nothing hides the bar */
   .decide { position: sticky; bottom: 0; z-index: 1; margin: 0 calc(1px - var(--pad)) calc(1px - 1.75rem); }
   .decide > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .25rem 1rem; padding: .8rem var(--pad); border-width: 1px 0 0; border-radius: 0 0 13px 13px; box-shadow: 0 -.5rem 1.5rem var(--shade); }
   .decide .primary { grid-area: 1 / 2 / span 2; }
@@ -547,7 +551,7 @@ thead { border-bottom: 2px solid var(--edge); }
   :root, :root[data-theme] { --scheme: light; }
   html, body, .room, #sheet { background: none; color-scheme: light; color: var(--ink); }
   body { font-size: 11pt; }
-  #bar, #rail, #actions, #say, #run-error, #plan, #choose, #version, #work, #notice, #follow form, #follow > h2, .refs, .note-card, .doubts a, .sources summary { display: none !important; }
+  #bar, #rail, #actions, #say, #run-error, #plan, #choose, #version, #work, #notice, #follow form, #follow > h2, .refs, .note-card, .doubts a, .sources summary, .cited { display: none !important; }
   main, #run, #sheet, .panel { display: block; max-width: none; margin: 0; padding: 0; } /* a sheet is as narrow as a phone */
   .row { display: block; margin-inline: 0; }
   .panel::before, summary::before { display: none; }

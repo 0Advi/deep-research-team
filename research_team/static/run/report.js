@@ -73,6 +73,25 @@ const table = ([head, ...rows], cite) => el("div",
 export const headings = (run) => blocks(run.report ?? "").flatMap((block, i) =>
   (/^h/.test(block.tag) ? [{ id: `text-${i}`, text: block.text, deep: block.tag === "h3" }] : []));
 
+/** In which parts of the report each source is cited: source number -> headings. */
+export function citedIn(run) {
+  const found = new Map();
+  let part = null;
+  const look = (content, i) => {
+    if (/^h/.test(content.tag)) part = { id: `text-${i}`, text: content.text };
+    const words = [content.text, content.rows].flat(2).join(" ");
+    for (const [, numbers] of words.matchAll(/\[(\d+(?:\s*,\s*\d+)*)\]/g)) {
+      for (const n of numbers.split(",").map(Number)) {
+        if (!found.has(n)) found.set(n, new Set());
+        if (part) found.get(n).add(part);
+      }
+    }
+    for (const item of content.items ?? content.list?.items ?? []) look(item);
+  };
+  blocks(run.report ?? "").forEach(look);
+  return found;
+}
+
 /** An objection of the fact checker, which arrives as `"statement": reason`. */
 export function objection(problem) {
   const [, statement, reason] = problem.match(/^"(.*)": (.*)$/s) ?? [null, problem, ""];
@@ -94,7 +113,7 @@ export function report(run, view) {
         el("h2", {}, "Sources"),
         run.independent < run.sources.length && run.independent > 0 && el("p", { class: "quiet-text" },
           `These ${run.sources.length} sources count as ${run.independent}, because some have the same text or publisher.`),
-        sourceList(run.sources)),
+        sourceList(run, citedIn(run))),
     ];
   }
   if (!run.text && !run.before) return null;

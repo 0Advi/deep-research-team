@@ -14,8 +14,20 @@ export function markKin(kin = pointed) {
   for (const node of lit) node.classList.add("kin");
 }
 
+/** Do something that moves the focus, such as following a link, and leave the light on. */
+export function keepKin(change) {
+  const kin = pointed;
+  change();
+  markKin(kin);
+}
+
 export function startKin() {
-  const follow = ({ target }) => {
+  let x, y;
+  const follow = ({ type, target, screenX, screenY }) => {
+    if (type === "pointerover") {
+      if (screenX === x && screenY === y) return; // the page has moved under a mouse that rests
+      [x, y] = [screenX, screenY];
+    }
     const kin = target.closest?.("[data-kin]")?.dataset.kin ?? "";
     if (kin !== pointed) markKin(kin);
   };

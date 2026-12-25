@@ -4,7 +4,7 @@ import { post } from "../api.js";
 import { $, act, el, patch, say, setText } from "../dom.js";
 import { duration, number, plural, when } from "../format.js";
 import { icon, sign } from "../icons.js";
-import { markKin } from "../kin.js";
+import { keepKin, markKin } from "../kin.js";
 import { remember } from "../live.js";
 import { cross } from "../motion.js";
 import { onScreen } from "../notify.js";
@@ -75,7 +75,7 @@ function fresh(listed) {
 export function closeRun() {
   if (!run) return;
   disconnect();
-  remember(run);
+  if (run.status === "running") remember(run); // for its entry in the list
   run = null;
   hold = 0;
   told = false;
@@ -365,7 +365,7 @@ function goTo(part) {
   toggleRail(false);
   for (let box = place.closest("details"); box; box = box.parentElement.closest("details")) box.open = true;
   place.scrollIntoView();
-  place.focus({ preventScroll: true });
+  keepKin(() => place.focus({ preventScroll: true }));
   // A light on it, so that nobody has to look for the place after the jump.
   place.classList.remove("landed");
   void place.offsetWidth; // so that it shines again after a second jump
