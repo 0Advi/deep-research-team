@@ -40,14 +40,15 @@ export function stages(run) {
   const written = run.drafts.length > 0 || run.report !== null;
   const judge = (n, finished, cases) => {
     const judged = cases.filter((item) => item.verdict).length;
-    const sent = cases.some((item) => item.question_id && !item.verdict); // to a researcher
+    // Some cases go to a researcher first, and are judged in the next round.
+    const sent = n < run.rounds.length && cases.some((item) => item.question_id && !item.verdict);
     stage(`judge${n}`, "judge", "Judge", finished, {
       todo: "Settles where sources disagree",
       live: cases.length ? `Settling ${plural(cases.length, "disagreement")}` : "Looking for sources that disagree",
       done: !cases.length ? "Found no disagreement"
-        : n < run.rounds.length && sent ? `Found ${plural(cases.length, "disagreement")}, asked for more`
+        : sent ? `Found ${plural(cases.length, "disagreement")}, asked for more`
           : `Judged ${judged < cases.length ? `${judged} of ` : ""}${plural(cases.length, "disagreement")}`,
-    }, { cases });
+    }, { cases, sent });
   };
   const choose = (n, chosen) => stage(`choose${n}`, "you", "You", Boolean(chosen), {
     todo: "Choose the evidence",

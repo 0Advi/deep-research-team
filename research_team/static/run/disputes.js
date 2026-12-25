@@ -3,15 +3,15 @@
 import { el } from "../dom.js";
 import { origin, quote, sourceLink } from "./evidence.js";
 
-/** The judge's ruling in words. A side is called by its number, once it has one. */
-export function ruling({ verdict, sides }) {
+/** The judge's ruling in words, or `missing`. A side is called by its number, once it has one. */
+export function ruling({ verdict, sides }, missing = "Not judged") {
   const [one, two] = sides.map((side) => (side.n ? `Source ${side.n}` : origin(side)));
   return {
     first: `${one} is better supported`,
     second: `${two} is better supported`,
     both: "Both can be right",
     unclear: "The evidence does not settle it",
-  }[verdict] ?? "Not judged yet";
+  }[verdict] ?? missing;
 }
 
 /** Each case with both sides, and the ruling in the margin. `sources` give the sides their numbers. */

@@ -68,7 +68,7 @@ function evidence(run, lane) {
   if (!lane.findings.length) return el("p", {}, `${lane.note || "Found nothing usable"}.`);
   const good = kept(run, lane), out = lane.findings.length - good;
   return el("details", { open: run.report === null && run.status !== "waiting", "data-key": "evidence" },
-    el("summary", {}, `${plural(good, "quote")} kept${out ? `, ${out} thrown out` : ""}`),
+    el("summary", {}, `${plural(good, "quote")} kept${out ? `, ${out} left out` : ""}`),
     el("ul", {}, lane.findings.map((f) => finding(run, f))));
 }
 
@@ -102,11 +102,15 @@ const PARTS = {
       el("p", {}, stage.asks ? "New questions for the team:" : "Left open:"),
       el("ul", { class: "bullets" }, stage.review.gaps.map((gap) => el("li", { dir: "auto" }, gap.question))),
     ]),
-  judge: (run, stage) => part(stage.id, "Judge", null,
-    el("p", {}, `${stage.note}.`),
-    stage.cases.length > 0 && el("ul", {}, stage.cases.map((item) => el("li", { class: "row finding" },
-      el("p", { dir: "auto" }, item.about),
-      el("p", { class: "side", dir: "auto" }, `${ruling(item)}. ${item.reason}`))))),
+  judge(run, stage) {
+    const missing = stage.sent ? "A researcher was sent to look into it"
+      : stage.state === "done" ? "Not judged" : "Not judged yet";
+    return part(stage.id, "Judge", null,
+      el("p", {}, `${stage.note}.`),
+      stage.cases.length > 0 && el("ul", {}, stage.cases.map((item) => el("li", { class: "row finding" },
+        el("p", { dir: "auto" }, item.about),
+        el("p", { class: "side", dir: "auto" }, `${ruling(item, missing)}. ${item.reason}`)))));
+  },
   check: (run, stage) => part(stage.id, "Fact checker", null,
     el("p", {}, `${stage.note}.`),
     stage.draft.problems && el("ul", {}, stage.draft.problems.map(objection).map(({ statement, reason }) =>
