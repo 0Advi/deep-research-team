@@ -95,9 +95,23 @@ def around(quote: str, text: str) -> tuple[str, str]:
     return before, after
 
 
+SAYS_NO = re.compile(
+    r"\b(?:no|not|never|neither|nor|none|nobody|nothing|without|cannot|unproven|unsupported|"
+    r"unlikely)\b|n['\u2019]t\b",
+    re.I,
+)
+
+
+def at_odds(claim: str, quote: str) -> bool:
+    """Whether only one of the two says no. A small model may write down what a source refutes as if
+    the source had said it."""
+    return bool(SAYS_NO.search(claim)) != bool(SAYS_NO.search(quote))
+
+
 def tidy_findings(findings: list[dict], limit: int) -> list[dict]:
-    """Drop findings that repeat a quote from the same source, then keep the first few. A small
-    model may give several quotes one and the same claim. Then each quote speaks for itself."""
+    """Drop findings that repeat a quote from the same source, then keep the first few. If several
+    quotes have one and the same claim, or a claim may say the opposite of its quote, the quote
+    speaks for itself."""
     kept: list[dict] = []
     for f in findings:
         quote = f" {' '.join(words(f['quote']))} "
@@ -105,7 +119,12 @@ def tidy_findings(findings: list[dict], limit: int) -> list[dict]:
         if not any(quote in other or other in quote for other in seen):
             kept.append(f)
     claims = [f["claim"] for f in kept]
-    return [f | {"claim": f["quote"]} if claims.count(f["claim"]) > 1 else f for f in kept[:limit]]
+    return [
+        f | {"claim": f["quote"]}
+        if claims.count(f["claim"]) > 1 or at_odds(f["claim"], f["quote"])
+        else f
+        for f in kept[:limit]
+    ]
 
 
 def number_sources(findings: list[dict]) -> list[dict]:

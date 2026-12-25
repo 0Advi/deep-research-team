@@ -454,3 +454,27 @@ def provider_error(name, status=None):
 def test_errors_of_providers_are_understood(error, again, says):
     assert is_transient(error) is again
     assert says in explain(error)
+
+
+@pytest.mark.parametrize(
+    ("claim", "quote", "kept"),
+    [  # The first two are what qwen3:4b made of these quotes.
+        (
+            "Blue light filtering lenses reduce digital eye strain",
+            "The available evidence does not support the use of these lenses for eye strain",
+            False,
+        ),
+        (
+            "The lenses improve sleep",
+            "The sleep hypothesis is plausible but not yet backed by robust trials",
+            False,
+        ),
+        ("They don\u2019t help", "Current evidence suggests they do not help most users", True),
+        ("Bills fall by 24%", "Households cut their heating bills by 24% on average", True),
+        ("Nobody saved money", "Households saved 24% on average", False),
+        ("Notable savings", "Heating bills fell a lot", True),  # "not" only as a word of its own
+    ],
+)
+def test_a_claim_never_says_the_opposite_of_its_quote(claim, quote, kept):
+    [found] = tidy_findings([{"claim": claim, "quote": quote, "source": "E1"}], 6)
+    assert found["claim"] == (claim if kept else quote)
