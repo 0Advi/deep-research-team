@@ -28,8 +28,9 @@ model, so reports are only copied sentences. For real reports, choose a model on
 **On this computer.** With [Ollama](https://ollama.com/download) installed, the page lists its models, says
 which others fit your memory, and downloads them. They are free, and nothing you ask leaves the computer. They
 are also slow and make more mistakes: on an M1 Mac with 8 GB of memory, `qwen3:4b` took between 24 and 62
-minutes per report, with 2 questions, 1 round and up to 3 steps. The page says if a model needs a newer
-Ollama. Take that seriously: with an older one, some ignore the forms that the team fills in, without an error.
+minutes per report, with 2 questions, 1 round and up to 3 steps, and 5 to 6 minutes for a quick look. The page
+says if a model needs a newer Ollama. Take that seriously: with an older one, some ignore the forms that the
+team fills in, without an error.
 
 **From a provider.** Paste a key for Claude, OpenAI, Google Gemini, OpenRouter, Groq or DeepSeek, or connect a
 server of your own that has an API like OpenAI's, such as LM Studio. Gemini, OpenRouter and Groq can be used
