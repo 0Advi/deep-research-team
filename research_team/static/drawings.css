@@ -42,9 +42,9 @@
   .holders { display: block; }
   .holds:is(button) { position: absolute; inset: var(--y, 0) auto auto 0; width: 14rem; max-width: calc(50% - 6rem); transition: inset var(--glide) var(--ease), translate var(--quick) var(--ease), box-shadow var(--quick), background-color var(--quick); }
   .threads { display: block; position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-  .threads path { fill: none; stroke: color-mix(in srgb, var(--action) 42%, var(--sheet)); stroke-width: 2; transition: stroke var(--quick), stroke-width var(--quick), opacity var(--glide); }
-  .threads .doubted { stroke: color-mix(in srgb, var(--red) 55%, var(--sheet)); }
-  .threads .gone { stroke: var(--edge); stroke-width: 1.5; stroke-dasharray: 2 7; opacity: .75; }
+  .threads path { fill: none; stroke: color-mix(in srgb, var(--action) 66%, var(--sheet)); stroke-width: 1.75; transition: stroke var(--quick), stroke-width var(--quick), opacity var(--glide); }
+  .threads .doubted { stroke: color-mix(in srgb, var(--red) 70%, var(--sheet)); }
+  .threads .gone { stroke: var(--edge); stroke-width: 1.5; stroke-dasharray: 2 7; opacity: .9; }
   .threads .kin:not(.gone) { stroke: var(--action); stroke-width: 3; }
   .rests { visibility: hidden; } /* the lines say it */
 }
@@ -69,17 +69,18 @@
 .band { inset-block: -.3rem; border-radius: 5px; background: color-mix(in srgb, var(--role) 9%, var(--sheet)); }
 .bar:is(button, :hover, :active) { display: block; min-width: 0; padding: 0; border: 0; box-shadow: none; translate: none; }
 .bar.model { top: calc(var(--row) * (var(--call) + 3px)); height: var(--call); border-radius: 4px; background: var(--role); }
-.bar:is(.search, .page) { top: calc(var(--calls) * (var(--call) + 3px) + var(--row) * (var(--thin) + 2px) + 1px); height: var(--thin); border-radius: 3px; background: color-mix(in srgb, var(--role) 48%, var(--sheet)); }
-.bar.search { background: color-mix(in srgb, var(--role) 78%, var(--sheet)); }
-.bar.model.no { background: color-mix(in srgb, var(--role) 38%, var(--sheet)); }
+.bar:is(.search, .page) { top: calc(var(--calls) * (var(--call) + 3px) + var(--row) * (var(--thin) + 2px) + 1px); height: var(--thin); border-radius: 3px; background: color-mix(in srgb, var(--role) 80%, var(--sheet)); }
+/* A "no" is short and a "yes" is tall, so that nobody needs to tell two shades apart. */
+.bar.model.no { top: calc(var(--row) * (var(--call) + 3px) + var(--call) * .6); height: calc(var(--call) * .4); border-radius: 2px; background: color-mix(in srgb, var(--role) 80%, var(--sheet)); }
 .bar.failed { background: repeating-linear-gradient(135deg, var(--red) 0 3px, var(--red-tint) 3px 6px); }
 .bar:hover { filter: brightness(.88); }
 .bar::after { content: ""; position: absolute; inset: -2px -3px; } /* some of them are thin */
 .bar[aria-expanded="true"] { outline: 3px solid var(--ink); outline-offset: 1px; z-index: 1; }
 #trace .key i { width: 16px; height: 12px; border-radius: 3px; background: var(--role, var(--round)); vertical-align: -.08em; }
 #trace .key .call { background: var(--soft); }
-#trace .key .no { background: color-mix(in srgb, var(--round) 38%, var(--sheet)); }
-#trace .key .web { height: 7px; background: color-mix(in srgb, var(--round) 48%, var(--sheet)); vertical-align: .12em; }
+#trace .key .yes { width: 6px; height: 16px; }
+#trace .key .no { width: 6px; height: 7px; background: color-mix(in srgb, var(--round) 80%, var(--sheet)); }
+#trace .key .web { height: 7px; background: color-mix(in srgb, var(--round) 80%, var(--sheet)); vertical-align: .12em; }
 #trace .key .failed { background: repeating-linear-gradient(135deg, var(--red) 0 3px, var(--red-tint) 3px 6px); }
 .step-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: .6rem; margin-top: 1.25rem !important; padding: 1rem 1.15rem 1.15rem; border-radius: 12px; border-inline-start: 4px solid var(--role); background: var(--inset); }
 .step-name { display: flex; gap: .55rem; }
