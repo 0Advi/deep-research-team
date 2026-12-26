@@ -8,6 +8,7 @@ from test_api import follow, until
 
 from research_team import agenda
 from research_team.agenda import Awake, changes, short_answer
+from research_team.questions import out_of_date
 from research_team.runs import RunManager
 
 BODY = {"question": "Do heat pumps save money?", "auto_approve": True}
@@ -104,6 +105,45 @@ def test_looking_again_tells_what_changed(open_client, deps):
         assert told["answer"] and "[" not in told["answer"]
 
 
+def test_a_page_that_says_something_else_by_now_is_told():
+    text = (
+        "Electricity costs 19.1 cents per kilowatt hour for homes in the north.\n"
+        "Homes with gas saved nothing at all, and one in five of them paid more."
+    )
+    quotes = [
+        "Electricity costs 18.34 cents per kilowatt hour for homes in the north. It is dear.",
+        "Homes with gas saved nothing at all, and one in five of them paid more.",
+        "The government pays a third of every new heat pump.",
+    ]
+    old = {
+        "report": "x",
+        "sources": [
+            {"n": 1, "url": "a", "title": "A", "evidence": [{"quote": q} for q in quotes]},
+            {"n": 2, "url": "b", "title": "B", "evidence": [{"quote": "It was not read again."}]},
+        ],
+    }
+    told = changes(old, old | {"sources": []}, {"a": {"text": text}})["reworded"]
+    assert [(item["title"], item["before"], item["after"]) for item in told] == [
+        ("A", quotes[0].partition(" It")[0], text.partition("\n")[0]),
+        ("A", quotes[2], ""),
+    ]
+    assert changes(old, old)["reworded"] == []  # pages that nobody has kept tell nothing
+
+
+@pytest.mark.parametrize(
+    ("dates", "year"),
+    [
+        (["", "2020", "2021-05-01"], "2021"),
+        ([str(datetime.now(UTC).year)], ""),
+        ([str(datetime.now(UTC).year - 1)], ""),
+        ([(datetime.now(UTC) - timedelta(days=100)).date().isoformat(), "2001"], ""),
+        (["", ""], ""),
+    ],
+)
+def test_old_sources_are_named_if_somebody_asks_about_now(dates, year):
+    assert out_of_date(dates) == year
+
+
 def test_a_followed_question_is_researched_again_when_it_is_due(open_client):
     with open_client() as client:
         run = client.post("/api/runs", json=BODY).json()["id"]
@@ -169,7 +209,8 @@ def test_the_mac_stays_awake_only_while_somebody_works(monkeypatch):
 
 def test_settings_are_kept(open_client):
     with open_client() as client:
-        assert client.get("/api/settings").json() == {"awake": True, "can_stay_awake": False}
+        chosen = {"awake": True, "can_stay_awake": False, "shelf": None}
+        assert client.get("/api/settings").json() == chosen
         assert client.put("/api/settings", json={"awake": False}).status_code == 204
     with open_client() as client:
         assert client.get("/api/settings").json()["awake"] is False

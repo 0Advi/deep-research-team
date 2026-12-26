@@ -4,7 +4,7 @@
  *  To show a new agent, add a `stage(...)` call where it does its work. */
 
 import { number, plural } from "../format.js";
-import { kept, laneState, thrownOut, waitsFor } from "./state.js";
+import { checking, kept, laneState, thrownOut, waitsFor } from "./state.js";
 
 /** What the first unfinished stage is doing, by the status of the run. */
 const NOW = { running: "live", queued: "todo", waiting: "yours", stopped: "paused", failed: "failed", done: "done" };
@@ -142,8 +142,15 @@ function verdict(run, review, lanes, asks) {
 }
 
 function outcome(run, draft) {
-  if (run.doubts.length) return `Doubts ${plural(run.doubts.length, "statement")}`;
-  return draft.count ? `Checked ${plural(draft.count, "statement")}` : "Nothing to check";
+  const did = run.doubts.length ? `Doubts ${plural(run.doubts.length, "statement")}`
+    : draft.count ? `Checked ${plural(draft.count, "statement")}` : "Nothing to check";
+  return run.corrected.length ? `${did}, put ${number(run.corrected.length)} right` : did;
+}
+
+/** What the fact checker is doing, as far as the page has heard. */
+function comparing(run, count) {
+  const { passed, doubted } = checking(run);
+  return count && doubted && passed + doubted >= count ? `Putting ${plural(doubted, "statement")} right` : `Checking ${plural(count, "statement")}`;
 }
 
 /** The run in a few words, for the status line and the tab's title. */
@@ -163,7 +170,7 @@ export function headline(run) {
     judge: () => (now.cases.length ? "Settling disagreements" : "Comparing the sources"),
     you: () => "Passing on your choice",
     write: () => (run.drafts.at(-1)?.problems || run.drafts.length > 1 ? "Correcting the draft" : "Writing the report"),
-    check: () => `Checking ${plural(now.draft.count, "statement")}`,
+    check: () => comparing(run, now.draft.count),
   }[now?.kind]?.() ?? "Finishing";
 }
 

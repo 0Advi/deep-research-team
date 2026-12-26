@@ -4,8 +4,9 @@ import asyncio
 
 from test_api import follow, until
 
+from research_team import runs
 from research_team.choices import LEFT_OUT
-from research_team.report import bibtex, report_page, report_sources
+from research_team.report import bibtex, report_markdown, report_page, report_sources
 from research_team.web import FetchError
 
 QUESTION = "Do heat pumps save money?"
@@ -62,6 +63,35 @@ def test_the_web_page_tells_what_a_reader_should_know():
     assert "<li>Dealers promise more (Shop)</li>" in page
 
 
+def test_saved_files_tell_the_same_as_the_page():
+    other = SOURCE | {"n": 2, "url": "https://b.example", "title": "B", "same_as": 1, "why": "text"}
+    asked = {
+        "type": "answer",
+        "question": "And at night?",
+        "about": "It saves <24%>",
+        "text": "It is quiet [3], says one [1].",
+        "doubts": [],
+        "sources": [
+            SOURCE | {"n": 3, "title": "Night", "evidence": [{"quote": "It is quiet."}]},
+            SOURCE | {"evidence": [*SOURCE["evidence"], {"quote": "Says one."}]},
+        ],
+    }
+    [report] = events(
+        sources=[SOURCE, other],
+        balance={"yes": [1], "no": [], "open": [2]},
+        corrected=[{"before": "All save.", "after": "Most save.", "reason": "Not all"}],
+    )
+    text, page = (make(QUESTION, [report, asked]) for make in (report_markdown, report_page))
+    assert "Yes: 1. Leaves it open: 2." in text and "2 sources count as 1" in text
+    assert "- Most save. (before: All save.)" in text and "> It saves <24%>" in text
+    assert "\n3. Night <https://example.org/a?x=1&y=2>" in text
+    assert "Yes: 1. Leaves it open: 2." in page and "<s>All save.</s> Most save." in page
+    assert "<p class=about>It saves &lt;24%&gt;</p>" in page
+    assert page.count("It is quiet.</mark>") == 2  # in the list, and behind the citation
+    assert "Says one.</mark>" in page and page.count('popovertarget="quotes-3"') == 1
+    assert len(report["sources"][0]["evidence"]) == 1  # the event itself stays as it is
+
+
 def test_sources_for_a_reference_manager():
     web = report_sources(QUESTION, events())
     assert web.startswith("@online{example2025-1,") and "urldate = {2025-12-2" in web
@@ -97,9 +127,9 @@ def test_all_kinds_of_files_can_be_downloaded(open_client):
         assert client.get(f"{url}.exe").status_code == 422
 
 
-def test_the_report_can_be_written_before_everyone_is_back(open_client, deps):
+def test_the_report_can_be_written_before_everyone_is_back(open_client, deps, monkeypatch):
     act, gates = deps.llm.act, [asyncio.Event(), asyncio.Event()]
-    deps.llm.parallel = 1  # one researcher after another, as on a small computer
+    monkeypatch.setattr(runs, "RESEARCHERS", 1)  # one after another, so that the last one waits
     asked = []
 
     async def wait(messages, tools, data):

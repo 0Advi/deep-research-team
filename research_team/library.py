@@ -44,6 +44,17 @@ def pdf_pages(data: bytes) -> list[str]:
     return [page.extract_text() or "" for page in PdfReader(io.BytesIO(data)).pages]
 
 
+def excerpt(text: str, words: list[str], around: int = 160) -> str:
+    """The part of a text that has the first of these words, which are in small letters."""
+    text = " ".join(text.split())
+    at = min((i for w in words if (i := text.lower().find(w)) >= 0), default=0)
+    start = 0 if at < around / 2 else text.rfind(" ", 0, at - around // 3) + 1
+    end = start + around
+    if end < len(text):
+        end = text.rfind(" ", start, end)
+    return ("… " if start else "") + text[start:end] + (" …" if end < len(text) else "")
+
+
 def split_words(text: str) -> list[str]:
     tokens = text.split()
     if tokens and len(text) / len(tokens) > 30:  # a language written without spaces
@@ -300,6 +311,34 @@ class Library:
         with closing(self._connect()) as db:
             rows = db.execute("select id, name, parts, link from docs order by name")
             return [dict(r) for r in rows]
+
+    def passage(self, address: str) -> str:
+        """The text at an address that `search` gave, or nothing."""
+        _, _, number = address.rpartition("/")
+        with closing(self._connect()) as db:
+            found = db.execute("select text from chunks where rowid = ?", (int(number),)).fetchone()
+        return found["text"] if found else ""
+
+    def find(self, words: str, limit: int = 6) -> list[dict]:
+        """Documents with these words in their name or text, for somebody who is typing. That never
+        asks the model that finds meaning, which would take the memory of another one."""
+        wanted = words.lower().split()
+        named = [d for d in self.all() if wanted and all(w in d["name"].lower() for w in wanted)]
+        found = [{"id": d["id"], "name": d["name"], "text": ""} for d in named]
+        passages = self._by_words(words)
+        marks = ",".join("?" * len(passages))
+        with closing(self._connect()) as db:
+            rows = db.execute(
+                "select chunks.rowid as n, text, doc_id, name from chunks "
+                f"join docs on docs.id = doc_id where chunks.rowid in ({marks})",
+                passages,
+            ).fetchall()
+        for row in sorted(rows, key=lambda row: passages.index(row["n"])):
+            has_all = all(word in row["text"].lower() for word in wanted)
+            if has_all and row["doc_id"] not in {f["id"] for f in found}:
+                text = excerpt(row["text"], wanted)
+                found.append({"id": row["doc_id"], "name": row["name"], "text": text})
+        return found[:limit]
 
     def delete(self, doc_id: str) -> None:
         with closing(self._connect()) as db, db:

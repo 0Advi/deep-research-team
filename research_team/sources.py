@@ -167,12 +167,22 @@ def independent(sources: list[dict]) -> int:
     return sum(s.get("same_as") is None for s in sources)
 
 
+def balance(sources: list[dict], stances: dict[str, str]) -> dict[str, list[int]] | None:
+    """The numbers of the sources that say yes to the question, that say no, and that say both or
+    leave it open. None if fewer than two take a side."""
+    sides: dict[str, list[int]] = {"yes": [], "no": [], "open": []}
+    for source in sources:
+        said = {stances.get(e["id"]) for e in source["evidence"]} & {"yes", "no"}
+        sides[said.pop() if len(said) == 1 else "open"].append(source["n"])
+    return sides if len(sides["yes"]) + len(sides["no"]) > 1 else None
+
+
 def notes(source: dict, names: dict[int, str] | None = None) -> list[str]:
     """What to tell a reader about a source, in a few words each. `names` replaces the numbers."""
     same_as = source.get("same_as")
     other = (names or {}).get(same_as, f"source {same_as}")
     found = [
-        KINDS[source.get("kind", "website")],
+        source.get("study") or KINDS[source.get("kind", "website")],
         f"published {source['date']}" if source.get("date") else "",
         f"same {source['why']} as {other}" if same_as else "",
     ]

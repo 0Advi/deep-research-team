@@ -24,6 +24,11 @@ function draw() {
   ICON.href = unseen.size ? DOT : PLAIN;
 }
 
+/** Tell on the app's icon how many things wait for you, if the page was installed as an app. */
+export function badge(count) {
+  (count ? navigator.setAppBadge?.(count) : navigator.clearAppBadge?.())?.catch(() => {}); // nobody has to be told that it can't
+}
+
 /** Whether someone can see how this run is doing: on its own page, or in the list on the first page. */
 const inView = (id) => !document.hidden && (screen.id === null || screen.id === id);
 

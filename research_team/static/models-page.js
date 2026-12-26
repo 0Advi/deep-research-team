@@ -38,11 +38,12 @@ function saveCrew() {
 /** What trying it out has shown. */
 function shown(trial) {
   if (!trial) return null;
-  const [real, all] = trial.quotes;
+  const [real, all] = trial.judged ?? trial.quotes;
   const words = trial.speed && `${number(Math.max(1, Math.round(trial.speed * 0.75)))} words a second`;
-  const good = ["Searches on its own", "keeps to the forms", `${real} of ${plural(all, "quote")} word for word`, words].filter(Boolean);
+  const good = ["Searches on its own", "keeps to the forms", trial.judged ? `judges ${real} of ${plural(all, "sentence")} right`
+    : `${real} of ${plural(all, "quote")} word for word`, words].filter(Boolean);
   const bad = [!trial.tools && "It did not search on its own.", !trial.forms && "Its answers did not fit the forms.",
-    trial.forms && !real && "Its quotes were not in the text."].filter(Boolean);
+    trial.judged ? real < all - 1 && "It can’t tell which sentences answer a question." : trial.forms && !real && "Its quotes were not in the text."].filter(Boolean);
   return el("p", { class: trial.good ? "tried" : "tried weak", "data-key": "tried" },
     icon(trial.good ? "tick" : "alert"),
     el("span", {}, trial.good ? `${good.join(", ")}.` : `Not good enough for this work. ${bad.join(" ")}`, " ",
@@ -61,7 +62,7 @@ function use(id, known, extra = []) {
         const sure = trial?.good || pace(id) || await confirmed({
           title: trial ? "Use it all the same?" : "Use it without trying it out?",
           text: trial ? "It did not manage the small task, so reports will most likely fail."
-            : "Nobody knows yet whether it can do this work. Trying it out takes a few minutes, a failed report takes longer.",
+            : "Nobody knows yet whether it can do this work. Trying it out takes a minute or two, a failed report takes longer.",
           yes: "Use it", no: "Not now", calm: true });
         if (!sure) return;
         await choose(id);
@@ -71,7 +72,7 @@ function use(id, known, extra = []) {
         onclick: ({ currentTarget }) => act(currentTarget, error, () => tryOut(id)) },
       icon("test"), busy ? "Trying it out" : "Try it out"),
       extra),
-    busy && el("p", { class: "quiet-text", role: "status", "data-key": "busy" }, "It gets one small task. A local model may take a few minutes, because it thinks first."),
+    busy && el("p", { class: "quiet-text", role: "status", "data-key": "busy" }, "It gets one small task. A large model on this computer may take a few minutes for it."),
     error,
   ];
 }

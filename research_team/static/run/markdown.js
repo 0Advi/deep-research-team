@@ -76,9 +76,10 @@ export function blocks(source) {
 const INLINE = /\*\*(.+?)\*\*|\*([^*\s][^*]*)\*|`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|<(https?:\/\/[^\s>]+)>|\[(\d+(?:\s*,\s*\d+)*)\]/g;
 const LONG_WORD = 24;
 
-/** Put a line of text into `parent`. `cite(n)` makes the node for each citation such as [2]. */
+/** Put a line of text into `parent`. `cite(n, clause)` makes the node for each citation such as [2], where
+ *  `clause` is what stands between it and the citation before. */
 function inline(parent, text, cite) {
-  let last = 0;
+  let last = 0, since = 0;
   for (const m of text.matchAll(INLINE)) {
     const [all, bold, italic, code, label, href, address, cites] = m;
     const before = text.slice(last, m.index);
@@ -87,8 +88,10 @@ function inline(parent, text, cite) {
       // Keep a citation on the same line as the word in front of it.
       const word = before.match(/\S+\s*$/);
       const held = word && word[0].length < LONG_WORD ? word[0] : "";
+      const clause = text.slice(since, m.index);
+      since = last;
       parent.append(before.slice(0, before.length - held.length),
-        el("span", { class: "held" }, held.trimEnd(), cites.split(/\s*,\s*/).map((n) => cite(Number(n)))));
+        el("span", { class: "held" }, held.trimEnd(), cites.split(/\s*,\s*/).map((n) => cite(Number(n), clause))));
       continue;
     }
     parent.append(before);
@@ -103,8 +106,8 @@ function inline(parent, text, cite) {
 
 /** A sentence as the fact checker saw it: without its citations. The server cuts and cleans
  *  statements in the same way (verify.py, `cited_statements`), so the two can be compared. */
-const plain = (sentence) =>
-  sentence.replace(/\[\d+(?:\s*,\s*\d+)*\]/g, "").replace(/\s+([.,;:!?])/g, "$1").trim();
+const plain = (sentence) => sentence.replace(/\b(sources?) \[(\d+(?:\s*,\s*\d+)*)\]/gi, "$1 $2") // "Source [1] says"
+  .replace(/\[\d+(?:\s*,\s*\d+)*\]/g, "").replace(/\s+([.,;:!?])/g, "$1").trim();
 
 const isWhole = (text) => ["**", "`"].every((mark) => text.split(mark).length % 2 === 1);
 
@@ -119,18 +122,18 @@ function sentences(text) {
 }
 
 /** Fill `parent` with a line of text, sentence by sentence.
- *  `cite(n, statement)` makes the node for a citation. `doubts` maps doubted statements to the id that
- *  their marks in the text get. */
-export function write(parent, text, cite, doubts = new Map()) {
+ *  `cite(n, statement, clause)` makes the node for a citation. `doubts` maps doubted statements to the id that
+ *  their marks in the text get, and `passed` has those that the fact checker is done with. */
+export function write(parent, text, cite, { doubts = new Map(), passed = new Set() } = {}) {
   for (const sentence of sentences(text)) {
-    const statement = plain(sentence);
-    if (!doubts.has(statement)) {
-      inline(parent, sentence, (n) => cite(n, statement));
+    const statement = plain(sentence), id = doubts.get(statement);
+    const found = (n, clause) => cite(n, statement, clause);
+    if (!id && !passed.has(statement)) {
+      inline(parent, sentence, found);
       continue;
     }
-    const id = doubts.get(statement);
-    const mark = el("span", { class: "doubt", id, tabindex: "-1", "data-kin": id });
-    inline(mark, sentence.trimEnd(), (n) => cite(n, statement));
+    const mark = el("span", id ? { class: "doubt", id, tabindex: "-1", "data-kin": id } : { class: "ok" });
+    inline(mark, sentence.trimEnd(), found);
     parent.append(mark, " ");
   }
   return parent;

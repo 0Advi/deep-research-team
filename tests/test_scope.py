@@ -3,6 +3,7 @@
 import pytest
 from test_api import follow
 
+from research_team import researcher
 from research_team.choices import Look, site
 from research_team.config import Settings
 from research_team.researcher import allowed, search_sites
@@ -120,7 +121,7 @@ def test_tools_for_each_place():
     assert names(web=False, papers=False) == ["search_documents"]
 
 
-async def test_searching_only_some_sites_or_never_on_others(deps):
+async def test_searching_only_some_sites_or_never_on_others(deps, monkeypatch):
     asked = []
 
     async def search(query, _key):
@@ -136,8 +137,11 @@ async def test_searching_only_some_sites_or_never_on_others(deps):
     found = [r["url"] for r in await search_sites("pumps", look, deps)]
     assert asked == [f"pumps site:{name}" for name in look["only"]]
     assert found[:3] == [f"https://www.{x}" for x in ("a.example/0", "b.example/0", "a.example/1")]
-    assert len(found) == 6 and not any("spam" in url for url in found)
-    rest = await search_sites("pumps", {"never": ["spam.example"]}, deps)
-    assert len(rest) == 4
+    assert len(found) == 8 and not any("spam" in url for url in found)
+    monkeypatch.setattr(researcher, "progress", lambda *_: None)
+    state = {"task": {"id": "1"}, "look": {"never": ["spam.example"]}}
+    state["avoid"] = ["https://www.any.example/3"]
+    rest = [r["url"] for r in await researcher.find("web_search", "pumps", state, deps)]
+    assert rest == [f"https://www.any.example/{n}" for n in range(3)]
     with pytest.raises(FetchError):
         await search_sites("pumps", {"only": ["broken.example"]}, deps)

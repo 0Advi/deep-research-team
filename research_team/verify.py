@@ -1,6 +1,7 @@
 """Checks done in plain code, so a model cannot talk its way past them."""
 
 import re
+from collections.abc import Callable
 from difflib import SequenceMatcher
 
 CITATION = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
@@ -14,6 +15,22 @@ WORD = re.compile(rf"[{UNSPACED}]|[^\W{UNSPACED}]+")
 PIECE = re.compile(rf"[{UNSPACED}]|[^\s{UNSPACED}]+")  # a word with what is stuck to it
 LEFT_OUT_HERE = "[Part of this page was left out here]"  # in what a researcher sees of a long page
 AROUND = 260  # characters shown on each side of a quote
+REPEATED = 0.65  # share of a sentence's words that a quote has, if it is where they come from
+WHOLE = 0.85  # share of a quoted sentence that a statement needs, to be a copy of it
+# Words that change what a sentence says. A copy that lacks one of them is none.
+DECISIVE = NEGATIONS | set(
+    "may might could can only some up if unless except about almost nearly less more fewer least "
+    "most often sometimes usually claims claimed claim projected expected estimated mice "
+    "rats".split()
+)
+COMMON = set(
+    "the and for that this these those with their they them was were are had has have been from "
+    "but who which its our your his her than then there here over into also such very".split()
+)
+CLOSE, LONGEST_QUOTE = (
+    0.4,
+    300,
+)  # share of the words, and characters, of a quote to put in its place
 
 
 def words(text: str) -> list[str]:
@@ -108,6 +125,49 @@ def at_odds(claim: str, quote: str) -> bool:
     return bool(SAYS_NO.search(claim)) != bool(SAYS_NO.search(quote))
 
 
+def quoted_sentences(quote: str) -> list[str]:
+    return [s for s in re.split(r"(?<=[.!?])\s+(?=[A-Z\"“(])", " ".join(quote.split())) if s]
+
+
+def is_copy(statement: str, quote: str) -> bool:
+    """Whether a statement is a sentence of this quote, word for word but for small slips. Then it
+    needs nobody to say that the quote supports it."""
+    said = words(statement)
+    for sentence in quoted_sentences(quote):
+        full = words(sentence)
+        if len(full) < 5 or not WHOLE * len(full) <= len(said) <= len(full):
+            continue
+        if not (set(full) - set(said)) & DECISIVE and quote_in_text(statement, sentence):
+            return True
+    return False
+
+
+def content(text: str) -> set[str]:
+    """The words of a sentence that tell what it is about, whether it has one or several."""
+    told = (w for w in words(text) if w.isdigit() or (len(w) > 2 and w not in COMMON))
+    return {w.removesuffix("s") for w in told}
+
+
+def quote_instead(statement: str, quotes: list[str], draft: str) -> str | None:
+    """The sentence of these quotes that comes closest to a doubted statement, as a quote that can
+    stand in its place. It is true to the source by its nature, and needs no model. None if none is
+    close, or if the draft says it already. An answer that begins with yes or no can't be quoted."""
+    if re.match(r"(?:yes|no|it depends)\b", statement, re.I):
+        return None
+    said, best, closest = content(statement), "", 0.0
+    for sentence in (s for quote in quotes for s in quoted_sentences(quote)):
+        theirs = content(sentence)
+        if len(theirs) < 4 or len(sentence) > LONGEST_QUOTE:
+            continue
+        share = len(said & theirs) / max(1, min(len(said), len(theirs)))
+        if share > closest:
+            best, closest = sentence, share
+    rest = content(draft.replace(statement, ""))
+    if closest < CLOSE or len(content(best) & rest) > 0.9 * len(content(best)):
+        return None
+    return f"“{best.strip(' ."“”')}”"
+
+
 def tidy_findings(findings: list[dict], limit: int) -> list[dict]:
     """Drop findings that repeat a quote from the same source, then keep the first few. If several
     quotes have one and the same claim, or a claim may say the opposite of its quote, the quote
@@ -141,6 +201,8 @@ def number_sources(findings: list[dict]) -> list[dict]:
                 "link": f.get("link", ""),
                 "copy": f.get("copy", ""),
                 "authors": f.get("authors", ""),
+                "study": f.get("study", ""),
+                "read_at": f.get("read_at", ""),
                 "evidence": [],
             },
         )
@@ -162,21 +224,75 @@ def cited_numbers(text: str) -> set[int]:
 
 
 def without_citations(text: str) -> str:
+    text = re.sub(rf"(?i)\b(sources?) {CITATION.pattern}", r"\1 \2", text)  # "Source [1] says"
     return re.sub(r"\s+([.,;:!?])", r"\1", CITATION.sub("", text)).strip()
+
+
+def by_sentence(draft: str, change: Callable[[str], str]) -> str:
+    """The draft with each sentence and list item as `change` returns it. Headings stay. A line of
+    which nothing is left is gone."""
+    lines = []
+    for line in draft.splitlines():
+        mark, text = re.match(r"(\s*(?:(?:[-*+]|\d+[.)])\s+)?)(.*)", line).groups()
+        if text and not text.startswith("#"):
+            # A citation may follow the full stop, so only split before the next one's capital.
+            parts = re.split(r"(?<=[.!?\]])\s+(?=[A-Z\"“(*])", text.strip())
+            text = " ".join(filter(None, map(change, parts)))
+            if not text:
+                continue
+        lines.append(mark + text)
+    return "\n".join(lines)
 
 
 def cited_statements(draft: str) -> list[dict]:
     """Split a report into sentences and list items, and return those that cite something."""
     statements = []
-    for line in draft.splitlines():
-        line = re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+", "", line).strip()
-        if line.startswith("#"):
-            continue
-        # A citation may follow the full stop, so only split before the next sentence's capital.
-        for sentence in re.split(r"(?<=[.!?\]])\s+(?=[A-Z\"“(*])", line):
-            if cited := cited_numbers(sentence):
-                statements.append({"text": without_citations(sentence), "cited": sorted(cited)})
+
+    def note(sentence: str) -> str:
+        if cited := cited_numbers(sentence):
+            statements.append({"text": without_citations(sentence), "cited": sorted(cited)})
+        return sentence
+
+    by_sentence(draft, note)
     return statements
+
+
+def replace_statement(draft: str, statement: str, new: str) -> str:
+    """The draft with `new` in place of a statement that cites something, with its citations."""
+
+    def change(sentence: str) -> str:
+        if without_citations(sentence) != statement or not (cited := cited_numbers(sentence)):
+            return sentence
+        text, end = re.fullmatch(r"(.*?)([.!?]?)", new.strip(), re.S).groups()
+        return f"{text} [{', '.join(map(str, sorted(cited)))}]{end or '.'}" if text else ""
+
+    return by_sentence(draft, change)
+
+
+def cite_quotes(draft: str, sources: list[dict]) -> str:
+    """Add the citation to a sentence that repeats most of a quote without naming its source. Small
+    writers forget some. Whether the quote supports it is up to the fact checker."""
+    quotes = [(s["n"], set(words(e["quote"]))) for s in sources for e in s["evidence"]]
+    body, heading, rest = re.split(r"(?mi)(^#+\s*open questions.*$)", f"{draft}\n", maxsplit=1) + (
+        [] if re.search(r"(?mi)^#+\s*open questions", draft) else ["", ""]
+    )
+
+    def change(sentence: str) -> str:
+        said = {word for word in words(sentence) if len(word) > 3 or word.isdigit()}
+        if len(said) < 5 or CITATION.search(sentence) or not quotes:
+            return sentence
+        share, n = max((len(said & quote) / len(said), -n) for n, quote in quotes)
+        if share < REPEATED:
+            return sentence
+        text, end = re.fullmatch(r"(.*?)([.!?]?)", sentence, re.S).groups()
+        return f"{text} [{-n}]{end}"
+
+    return f"{by_sentence(body, change)}\n{heading}{rest}".strip()
+
+
+def without_end(draft: str) -> str:
+    """The draft without its open questions."""
+    return re.split(r"(?mi)^#+\s*open questions", draft)[0].rstrip()
 
 
 def numbers(text: str) -> set[str]:
@@ -190,13 +306,19 @@ def unsupported_numbers(statement: dict, sources: list[dict], allowed: str = "")
     if not cited:
         return None  # citation_problems reports citations that point nowhere
     quotes = " ".join(e["quote"] for s in cited for e in s["evidence"])
+    quotes += "".join(f" {s.get('date', '').replace('-', ' ')}" for s in cited)  # "a study of 2025"
     known = {str(s["n"]) for s in sources}
     stated = NAMED.sub(lambda m: "" if numbers(m[0]) <= known else m[0], statement["text"])
     missing = numbers(stated) - numbers(quotes) - numbers(allowed)
     if not missing:
         return None
-    listed = ", ".join(sorted(missing))
-    return f"The cited quotes do not contain this figure: {listed}"
+    *others, last = sorted(missing, key=lambda n: float(re.match(r"\d+(?:\.\d+)?", n)[0]))
+    if not others:
+        return f"The cited quotes do not contain this figure: {last}"
+    return f"The cited quotes do not contain these figures: {', '.join(others)} and {last}"
+
+
+NO_SOURCES = "The report cites no sources"
 
 
 def citation_problems(draft: str, source_count: int) -> list[str]:
@@ -206,7 +328,7 @@ def citation_problems(draft: str, source_count: int) -> list[str]:
     if unknown:
         problems.append(f"These citations point to no source: {unknown}")
     if not cited - set(unknown):
-        problems.append("The report cites no sources")
+        problems.append(NO_SOURCES)
     body = re.split(r"(?mi)^#+\s*open questions.*$", draft)[0]
     body = re.sub(r"(?m)^#+\s.*$", "\n", body)  # a paragraph may directly follow its heading
     for paragraph in re.split(r"\n\s*\n", body):

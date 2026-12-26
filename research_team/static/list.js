@@ -1,21 +1,25 @@
-/** "Your research" on the first page. What needs you or is newest lies on top as papers, with the short
- *  answer, or with who is at work and how far. What is older is a line below them. */
+/** What the first page tells about your research: what goes on right now, in one line on top, and below it the list
+ *  of everything. There the newest lies on top as papers, with the short answer, or with who is at work and how far.
+ *  What is older is a line below them. */
 
 import { $, el, patch, setText } from "./dom.js";
-import { duration, number, plural, shorten, when } from "./format.js";
+import { duration, number, plural, when } from "./format.js";
 import { icon, sign } from "./icons.js";
 import { heard, listen } from "./live.js";
+import * as models from "./models.js";
 import { exchange, glide } from "./motion.js";
 import { nextLook } from "./run/again.js";
-import { blocks } from "./run/markdown.js";
 import { headline, stages } from "./run/stages.js";
 import { worked } from "./run/state.js";
 import { pieces } from "./run/thread.js";
 import { doing } from "./run/work.js";
 import * as runs from "./runs.js";
+import { tint } from "./tint.js";
+import { unread } from "./unread.js";
 
 const PAPERS = 6; // so many entries are papers, which makes two rows of three
 const FEW = 6; // up to here, looking is quicker than searching
+const MOST_NOW = 4; // cards in the line on top
 
 /** How a run is doing: in words, as a sign, and what that means for you. */
 const STATUS = {
@@ -25,8 +29,11 @@ const STATUS = {
   queued: ["In line", "rest", "todo", "Begins when the research before it is done."],
   stopped: ["Stopped", "rest", "paused", "Everything found so far is kept, and you can continue."],
   failed: ["Stopped by a problem", "rest", "failed", "Everything found so far is kept, and you can continue."],
-  done: ["Report ready", "tick", "done"],
+  done: ["Report", "tick", "done"],
 };
+/** The same for the line on top, where there is less room. */
+const NOW = { plan: "Check the plan", evidence: "Choose the evidence", running: "Working", done: "New report" };
+const FIRST = ["waiting", "running", "queued", "done"]; // the order there
 /** What the list can be narrowed down to, and what it says if there is nothing. */
 const GROUPS = {
   all: ["All", ""],
@@ -39,50 +46,36 @@ const groupOf = ({ status }) => ({ failed: "stopped", queued: "running" }[status
 
 let group = "all";
 
-/** What to show: the entries of a group that have all the words, and how many each group has of those.
- *  Runs that wait for you come first, then those at work, then the rest by date. */
+/** What to show: the entries of a group that have all the words, the newest first, and how many each group has of
+ *  those. */
 export function arrange(list, words = "", chosen = "all") {
   const wanted = words.toLowerCase().split(/\s+/).filter(Boolean);
   const found = list.filter(({ question }) => wanted.every((word) => question.toLowerCase().includes(word)));
   const inGroup = (all, name) => all.filter((run) => name === "all" || groupOf(run) === name);
-  const urgent = ({ status, place }) => (status === "waiting" ? 0 : status === "running" ? 1 : status === "queued" ? 2 + place / 1000 : 3);
   return {
     wanted,
-    shown: inGroup(found, chosen)
-      .sort((a, b) => urgent(a) - urgent(b) || Date.parse(b.created) - Date.parse(a.created)),
+    shown: inGroup(found, chosen).sort((a, b) => Date.parse(b.created) - Date.parse(a.created)),
     // An empty group would be a dead end. One that is only empty because of the words stays in its place.
     counts: Object.keys(GROUPS).filter((name) => name === chosen || inGroup(list, name).length)
       .map((name) => [name, inGroup(found, name).length]),
   };
 }
 
+/** What goes on right now and what is new, the most urgent first. Runs in line come in their order. */
+export function current(list, fresh) {
+  const rank = ({ status }) => FIRST.indexOf(status);
+  return list.filter((run) => rank(run) >= 0 && (run.status !== "done" || fresh.has(run.id)))
+    .sort((a, b) => rank(a) - rank(b) || (a.place ?? 0) - (b.place ?? 0) || Date.parse(b.created) - Date.parse(a.created));
+}
+
 /* ---------- What a paper tells ---------- */
 
-const reports = new Map(); // run id -> what `gist` made of its report, or null while it is on its way
+/** What kind of report it is, if it isn't one like any other. */
+const variety = ({ branch_of, brief = {} }) => (branch_of ? "New version" : brief.looks_again ? "Looked again"
+  : brief.follows ? "Follow-up" : brief.depth === "quick" ? "Quick look" : "");
 
-/** The gist of a report, from the file that the server makes of it: its first words, and what stands behind
- *  them. */
-export function gist(file, question) {
-  const text = file.slice(question.length + 2); // the question may have several lines, like a paragraph
-  const first = blocks(text.slice(0, 5000)).find((block) => block.items || ["p", "blockquote"].includes(block.tag));
-  const part = (name) => text.split(`\n## ${name}\n`).slice(1).at(-1)?.split("\n## ")[0] ?? "";
-  const count = (name, start) => part(name).match(start)?.length ?? 0;
-  return {
-    short: shorten((first?.text ?? first?.items[0].text ?? "").replace(/\[\d+(?:\s*,\s*\d+)*\]/g, "")
-      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[*`]/g, "").replace(/\s+(?=[.,;:!?\s])/g, "").trim(), 400),
-    sources: count("Sources", /^\d+\. /gm),
-    doubts: count("Statements to double-check", /^- /gm),
-  };
-}
-
-async function read({ id, question }) {
-  if (reports.has(id)) return;
-  reports.set(id, null);
-  const file = await fetch(`/api/runs/${id}/report.md`).then((response) => response.ok && response.text(), () => null);
-  if (!file) return reports.delete(id); // the next time the list is drawn, it is asked for again
-  reports.set(id, gist(file, question));
-  drawRuns();
-}
+const facts = ({ brief = {} }) => brief.sources > 0 && [plural(brief.sources, "source"),
+  brief.doubts > 0 && [", ", el("span", { class: "objection" }, `${number(brief.doubts)} to double-check`)]];
 
 /** What goes on right now: the newest step of a researcher, or what the stage says about itself. */
 function step(list) {
@@ -111,19 +104,43 @@ function body(run, means) {
       el("p", { class: "pieces", "data-key": "pieces", "aria-hidden": "true" }, pieces(list)),
     ];
   }
-  const report = reports.get(run.id);
+  const next = nextLook(run), what = facts(run);
   return [
-    el("p", { class: "short", dir: "auto", "data-key": report ? "answer" : "short" }, means ?? report?.short),
-    report?.sources > 0 && el("p", { class: "facts", "data-key": "facts" }, nextLook(run) || plural(report.sources, "source"),
-      report.doubts > 0 && el("span", { class: "objection" }, `${number(report.doubts)} to double-check`)),
+    el("p", { class: "short", dir: "auto", "data-key": "short" }, means ?? run.brief?.short),
+    (what || next) && el("p", { class: "facts", "data-key": "facts" }, what, next && el("span", {}, next)),
   ];
+}
+
+/* ---------- What goes on, on top ---------- */
+
+/** How a run is doing, in as few words as possible. */
+export const inWords = (run) => (run.status === "queued" ? runs.inLine(run) : NOW[runs.stateOf(run)]);
+
+function card(run) {
+  const [, kind, shape] = STATUS[runs.stateOf(run)], news = run.status === "running" && heard(run.id);
+  const now = news && stages(news).find((stage) => stage.state === "live"), usual = news && models.pace(run.model.replace(": ", ":"), run.brief?.depth || "normal");
+  const since = news && worked(news) !== null ? news.since - news.seconds * 1000 : Date.parse(run.created);
+  return el("li", { "data-key": run.id }, el("a", { href: `#${run.id}`, class: `by-${now?.kind ?? kind}` },
+    sign(now?.kind ?? kind, shape),
+    el("span", { class: "how" }, news ? headline(news) : inWords(run)),
+    run.status === "running"
+      ? el("span", { class: "when" }, el("time", { "data-since": since, "data-short": true }, duration((Date.now() - since) / 1000)), usual && ` of ~${usual}`)
+      : run.status !== "queued" && el("time", { datetime: run.created }, when(run.created).replace(/^Today at /, "")),
+    el("span", { class: "about-what", dir: "auto" }, run.question)));
+}
+
+function drawNow(list) {
+  const items = current(list, unread(list)), more = items.length - MOST_NOW;
+  $("now").hidden = !items.length;
+  patch($("now").querySelector("ul"), items.slice(0, MOST_NOW).map(card),
+    more > 0 && el("li", { class: "others", "data-key": "others" }, el("a", { href: "#research" }, `and ${number(more)} more`)));
 }
 
 /* ---------- The list ---------- */
 
-function entry(run, i) {
-  const [words, kind, shape, means] = STATUS[runs.stateOf(run)] ?? [run.status, "rest", "todo"];
-  const text = run.status === "queued" ? runs.inLine(run) : words;
+function entry(run, i, fresh) {
+  const [words, kind, shape, means] = STATUS[runs.stateOf(run)] ?? [run.status, "rest", "todo"], done = run.status === "done";
+  const text = run.status === "queued" ? runs.inLine(run) : done ? variety(run) || words : [variety(run), words].filter(Boolean).join(". ");
   const paper = i < PAPERS, news = run.status === "running" && paper && heard(run.id);
   const now = news && stages(news).find(({ state }) => state === "live");
   const asked = Date.parse(run.created);
@@ -133,10 +150,11 @@ function entry(run, i) {
     el("div", { class: "face" },
       el("p", { class: "status", id: `is-${run.id}` },
         now ? sign(now.kind, "live") : sign(kind, shape),
-        el("span", {}, run.branch_of && "New version. ", news ? headline(news) : text)),
-      el("p", { class: "question", dir: "auto" },
+        el("span", {}, news ? headline(news) : paper || !done ? text : facts(run) || "Report")),
+      el("p", { class: "question", dir: "auto" }, fresh.has(run.id) && el("span", { class: "new" }, "New"),
         el("a", { href: `#${run.id}`, "aria-describedby": `is-${run.id}` }, run.question)),
-      paper && el("div", { class: "body" }, body(run, means)),
+      paper ? el("div", { class: "body" }, body(run, means))
+        : (run.brief?.short || means) && el("p", { class: "says", dir: "auto" }, done && variety(run) && el("b", {}, `${variety(run)}. `), run.brief?.short || means),
       run.status === "running"
         ? el("time", { "data-since": since, "data-short": true }, duration((Date.now() - since) / 1000))
         : el("time", { datetime: run.created }, when(run.created)),
@@ -152,9 +170,10 @@ export function drawRuns({ asked = "", news = "" } = {}) {
     $("find").value = "";
     group = "all";
   }
-  const { shown, counts, wanted } = arrange(list, $("find").value, group);
+  const { shown, counts, wanted } = arrange(list, $("find").value, group), fresh = unread(list);
   const papers = shown.slice(0, PAPERS);
 
+  drawNow(list);
   const waiting = list.filter((run) => run.status === "waiting").length;
   $("waiting").hidden = !waiting;
   setText($("waiting-count"), String(waiting));
@@ -172,43 +191,27 @@ export function drawRuns({ asked = "", news = "" } = {}) {
 
   const draw = () => {
     $("runs").dataset.papers = papers.length;
-    patch($("runs"), shown.map(entry));
+    patch($("runs"), shown.map((run, i) => entry(run, i, fresh)));
   };
   const order = [...$("runs").children].map((node) => node.dataset.key).join();
   if (!here || !order || asked === "words" || order === shown.map(({ id }) => id).join()) draw();
   else if (asked) exchange($("runs"), draw);
   else glide($("runs"), draw, news);
-  tint(wanted);
+  tint($("runs").querySelectorAll(".question a"), wanted);
   setText($("runs-note"), !list.length ? "Questions you ask are listed here, with their reports."
     : shown.length ? "" : wanted.length ? "No question here has these words." : GROUPS[group][1]);
 
-  if (here) papers.filter(({ status }) => status === "done").forEach(read);
-  listen(here ? papers.filter(({ status }) => status === "running") : [], drawWork);
+  listen(here ? list.filter(({ status }) => status === "running") : [], drawWork);
 }
 
 /** Draw only the entries at work. The events of a run change nothing else, and they come often. */
 function drawWork() {
+  const list = runs.all(), fresh = unread(list);
+  drawNow(list);
   patch($("runs"), [...$("runs").children].map((node, i) => {
     const run = i < PAPERS && runs.find(node.dataset.key);
-    return run && run.status === "running" ? entry(run, i) : node;
+    return run && run.status === "running" ? entry(run, i, fresh) : node;
   }));
-}
-
-/** Tint the words that were searched for, where the browser can do it without touching the page. */
-function tint(words) {
-  if (!CSS.highlights) return;
-  if (!words.length) return CSS.highlights.delete("found");
-  const ranges = [];
-  for (const { firstChild: text } of $("runs").querySelectorAll(".question a")) {
-    const all = text.data.toLowerCase();
-    if (all.length !== text.length) continue; // some letters get longer, and then the places would be wrong
-    for (const word of words) {
-      for (let at = all.indexOf(word); at >= 0; at = all.indexOf(word, at + word.length)) {
-        ranges.push(new StaticRange({ startContainer: text, startOffset: at, endContainer: text, endOffset: at + word.length }));
-      }
-    }
-  }
-  CSS.highlights.set("found", new Highlight(...ranges));
 }
 
 /** The question of a run in the list, if it is in sight. */

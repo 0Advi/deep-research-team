@@ -134,19 +134,20 @@ export const pieces = (list) => list.flatMap(({ id, kind, state, lanes }) =>
   (lanes?.[0] ? lanes.map((lane) => [lane.state, `${id}-${lane.id}`]) : [[state, id]]).map(([how, key]) =>
     el("i", { class: `by-${kind} ${how}`, "data-key": key })));
 
-/** The parts of a finished report, as [{ id, text, deep }]. */
+/** The parts of a finished report, as [{ id, text, deep, tool }]. What comes after the text is there to do something
+ *  `with` the report. */
 export const parts = (run) => [...headings(run),
   run.disagreements.length > 0 && { id: "disputes", text: "Where sources disagree" },
   run.sources.length > 0 && { id: "sources", text: "Sources" },
-  run.sources.length > 0 && { id: "follow", text: "Ask about this report" },
-  reusable(run) && { id: "version", text: "Make a new version" },
-  run.status === "done" && { id: "again", text: "Look again" },
-  { id: "work", text: "How it was researched" }].filter(Boolean);
+  run.sources.length > 0 && { id: "follow", text: "Ask about this report", tool: true },
+  reusable(run) && { id: "version", text: "Make a new version", tool: true },
+  run.status === "done" && { id: "again", text: "Look again", tool: true },
+  { id: "work", text: "How it was researched", tool: true }].filter(Boolean);
 
 /** Links to them. */
 export function contents(run, here) {
   if (run.report === null) return null;
   const list = parts(run), at = list.findIndex(({ id }) => id === here);
-  return list.map(({ id, text, deep }, i) => el("li", { "data-key": id, class: `${deep ? "deep" : ""}${i < at ? " read" : ""}` },
+  return list.map(({ id, text, deep, tool }, i) => el("li", { "data-key": id, class: `${deep ? "deep" : ""}${tool ? "tool" : ""}${i < at ? " read" : ""}` },
     el("a", { href: `#${run.id}/${id}`, "aria-current": id === here && "location" }, el("span", { dir: "auto" }, text))));
 }

@@ -257,6 +257,11 @@ async def test_doubted_statements_go_back_once_then_are_flagged(deps):
         "Heat pumps save 99 percent.",
         "They always pay off.",
     ]
+    # The page hears how each statement fared, whoever checked it. The second draft is the same, so
+    # what has passed is not asked for again.
+    fared = [(e["statement"], e["sure"]) for e in s.seen("checked")]
+    first = [("Heat pumps save 99 percent.", 0), ("They always pay off.", 0), ("Bills fell.", 1)]
+    assert fared[:3] == first and sorted(fared[3:]) == sorted(first)
     assert "99" in doubts[0]["reason"]
 
 
@@ -311,7 +316,7 @@ async def test_researchers_can_use_their_own_model(deps):
     deps.llm, deps.research_llm = Spy("main"), Spy("research")
     await Session(deps).run(start())
     assert set(used["research"]) == {"act", "Extraction"}
-    assert set(used["main"]) == {"Plan", "Review", "FactCheck"}
+    assert set(used["main"]) == {"Plan", "Review", "Stances", "FactCheck"}
 
 
 async def test_search_previews_are_labelled(deps):

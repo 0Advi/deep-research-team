@@ -11,6 +11,7 @@ from test_graph import Session, start
 
 from research_team.choices import LEFT_OUT
 from research_team.graph import MEMORY
+from research_team.runs import LIVE_ONLY
 
 RUN = {"question": "Do heat pumps save money?", "auto_approve": True}
 NEW = "What does a heat pump cost?"
@@ -62,7 +63,7 @@ def test_only_new_questions_are_researched(open_client, asked):
         run, events = branch(
             client, url, plan=[second, first.upper(), NEW], choices={dropped: "drop"}
         )
-        assert set(asked) - {"FactCheck"} == {NEW, "Extraction", "Review"}
+        assert set(asked) - {"FactCheck"} == {NEW, "Extraction", "Review", "Stances"}
         old_id = url.split("/")[-1]
         assert run["branch_of"] == old_id and run["question"] == RUN["question"]
         first_event = events[0]
@@ -76,7 +77,7 @@ def test_only_new_questions_are_researched(open_client, asked):
         assert cited == {"2", "4"}  # question 1 was only answered by the source that was dropped
 
         # The old run is as it was, and the new one doesn't need it.
-        assert follow(client, old_id, "done") == [e for e in before if e["type"] != "draft"]
+        assert follow(client, old_id, "done") == [e for e in before if e["type"] not in LIVE_ONLY]
         listed = client.get("/api/runs").json()
         assert [(r["id"], r["branch_of"]) for r in listed] == [(run["id"], old_id), (old_id, None)]
         assert client.delete(url).status_code == 204

@@ -1,24 +1,28 @@
 /** Starting the app: signing in, then showing the page that the address asks for.
  *
- *  Addresses: nothing for the first page, #research for the list on it, #models for the models, #<run> for a
- *  run and #<run>/<part> for a part of it. */
+ *  Addresses: nothing for the first page, #research for the list on it, #documents/<id> for a document there, #models
+ *  for the models, #<run> for a run and #<run>/<part> for a part of it. */
 
 import { api, post } from "./api.js";
 import { $, act, patch, say, setText } from "./dom.js";
-import { loadDocuments, startDocuments } from "./documents.js";
+import { commands } from "./commands.js";
+import { loadDocuments, showDocument, startDocuments } from "./documents.js";
 import { duration } from "./format.js";
 import { asked, nextQuestion, startHome, team } from "./home.js";
 import { startIcons } from "./icons.js";
 import { startKin } from "./kin.js";
-import { drawRuns, questionOf, startList } from "./list.js";
+import { current, drawRuns, questionOf, startList } from "./list.js";
 import { showModels, startModelsPage } from "./models-page.js";
 import * as models from "./models.js";
 import { cross } from "./motion.js";
-import { announce, onScreen } from "./notify.js";
+import { announce, badge, onScreen } from "./notify.js";
+import { startPalette } from "./palette.js";
+import { moveBars } from "./run/forecast.js";
 import { route as line } from "./run/thread.js";
 import { closeRun, isOpen, openRun, startRunPage } from "./run/view.js";
 import * as runs from "./runs.js";
 import { startSettings } from "./settings.js";
+import { unread } from "./unread.js";
 
 let page = ""; // the one on screen
 let left = null; // how the first page was left: { id, y }, the run on screen since then and how far down that was
@@ -38,7 +42,7 @@ async function route(anew = false) {
   const [id, part] = location.hash.slice(1).split("/");
   const known = () => runs.find(id);
   // It may have been asked in another tab.
-  if (id && !["research", "models"].includes(id) && !known()) await runs.refresh().catch(() => {});
+  if (id && !["research", "documents", "models"].includes(id) && !known()) await runs.refresh().catch(() => {});
   // The browser keeps a note for each step of its history, so a step back can be told from a new visit.
   const again = !anew && Boolean(history.state?.seen);
   history.replaceState({ seen: true }, "");
@@ -76,6 +80,7 @@ async function route(anew = false) {
     onScreen(null, "Research team");
     drawRuns();
     arrive(id, again, run && (again || id === "research"));
+    if (id === "documents") showDocument(part);
   };
   if (page && page !== "home") cross(home, { from: run ? $("title") : null, to: () => run && left && questionOf(left.id) });
   else home();
@@ -84,7 +89,7 @@ async function route(anew = false) {
 /** Go to the right place on the first page: the field, the list, or, coming `back`, where you left it. With
  *  `toEntry`, the entry of the run that you come from is in sight and has the focus. */
 function arrive(id, back, toEntry) {
-  if (id && id !== "research") say("That research is not here any more.");
+  if (id && !["research", "documents"].includes(id)) say("That research is not here any more.");
   const entry = toEntry && $("runs").querySelector(`[data-key="${CSS.escape(left.id)}"] a`);
   if (back && left) scrollTo(0, left.y);
   else if (id === "research") $("research").scrollIntoView();
@@ -109,7 +114,11 @@ async function enter() {
   startKin();
   startDocuments();
   startRunPage();
-  runs.watch((news) => news.forEach(announce));
+  startPalette(commands);
+  runs.watch((news) => {
+    news.forEach(announce);
+    badge(current(runs.all(), unread(runs.all())).filter(({ status }) => ["waiting", "done"].includes(status)).length);
+  });
   history.scrollRestoration = "manual"; // the page does it itself, once the list is back
   addEventListener("hashchange", () => route());
   // A link to where the address already points changes nothing, but it should still go there.
@@ -125,9 +134,11 @@ async function enter() {
   await route();
 }
 
+let ticks = 0;
 /** Keep the running times running. */
 function tick() {
   if (document.hidden) return;
+  if ((ticks += 1) % 5 === 0) moveBars();
   for (const node of document.querySelectorAll("time[data-since]")) {
     setText(node, duration((Date.now() - node.dataset.since) / 1000, !("short" in node.dataset)));
   }

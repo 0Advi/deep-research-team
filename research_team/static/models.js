@@ -72,9 +72,12 @@ export function picker(key, chosen, name) {
   return pickers.get(key);
 }
 
-/** How long a report took with this model, in words, or nothing. The middle one of the last few counts. */
-export function pace(id, depth = "normal") {
-  const times = (known?.times[id]?.[depth] ?? []).slice(-5).sort((a, b) => a - b);
+/** How many seconds the last few reports took with this model, the newest last. */
+export const past = (id, depth = "normal") => (known?.times?.[id]?.[depth] ?? []).slice(-5);
+
+/** The middle one of them in words, or nothing. */
+export function pace(id, depth) {
+  const times = past(id, depth).sort((a, b) => a - b);
   return times.length ? duration(times[Math.floor(times.length / 2)]) : "";
 }
 

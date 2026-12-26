@@ -2,12 +2,15 @@
 
 Nodes ask for three things: a decision that fits a schema, the next step in a tool loop, or
 streamed prose. `data` carries the same facts as the prompt in structured form; only the
-rule-based demo uses it.
+rule-based demo uses it. Of a model on this computer, they can also ask how sure it is of a yes.
 """
 
+import asyncio
 import json
+import math
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
+from contextlib import aclosing
 from dataclasses import dataclass, field
 from itertools import combinations
 from typing import Protocol
@@ -18,9 +21,38 @@ from pydantic import BaseModel, ValidationError
 
 from .errors import ModelCutOffError, ModelOutputError, ModelRefusedError
 from .library import terms
-from .schemas import Ruling
+from .schemas import Comparison, FactCheck, Review, Ruling, Stances
 
 LAST_THOUGHTS = 6_000  # characters. They often end in a draft of the answer
+# A finished thought, put into the mouth of a local model that always thinks first. It goes on
+# behind it, so it starts to write at once. Before that, qwen3:4b thought for four minutes about
+# each report, and then wrote for less than half a minute. The reports are as good without.
+READY = (
+    "I have all the findings I need. I will now write the report from them, in plain sentences, "
+    "and cite the source number after each claim."
+)
+WEIGHED = "I have compared them."  # the same, before a yes or a no
+# Such a model thinks aloud in a form, too, and that makes the texts in it long. Where it has to
+# judge, it needs that: with a finished thought, 7 instead of 9 of 9 verdicts were right.
+FORM = "I know what to write. I fill in the form now, in short sentences and on one line."
+ONE_LINE = "\n\nWrite the JSON on one line, without line breaks."  # they are a third of its tokens
+JUDGING = (Review, FactCheck, Comparison, Stances)
+# Characters of an entry in a form, by its name. Asked for a sentence, a small model writes as much
+# as it may, at 70 ms for each word. Ollama stops it there.
+LONGEST = {
+    "quote": 700,
+    "assessment": 320,
+    "corrected": 300,
+    "claim": 300,
+    "reason": 220,
+    "question": 170,
+    "wrong": 150,
+    "why": 110,
+    "about": 90,
+    "words": 80,
+}
+LONGEST_OTHER = 400
+CIRCLE = 100  # characters. A text that says the last ones for the third time goes round in circles
 # Ways to get a reply that fits a schema. Not every provider knows the first one.
 METHODS = ("json_schema", "function_calling", "json_mode")
 
@@ -46,14 +78,28 @@ class Model:
         return f"{self.provider}: {self.name}"
 
 
+Odds = dict[str, float]  # word -> how likely it is
+
+
 class LLM(Protocol):
     small: bool  # as in Model
     parallel: int
+    judges: bool  # whether it can tell how sure it is (`odds`)
 
     async def decide(self, schema: type[BaseModel], system: str, user: str, data: dict) -> dict: ...
     async def act(self, messages: list[AnyMessage], tools: list, data: dict) -> AIMessage: ...
     def write(self, system: str, user: str, data: dict) -> AsyncIterator[str | None]:
         """Yields a text in pieces. None means that it starts over."""
+
+    async def odds(
+        self,
+        system: str,
+        questions: list[str],
+        tell: Callable[[int, Odds], None] | None = None,
+        words: tuple[str, ...] = ("yes", "no"),
+    ) -> list[Odds]:
+        """How likely each of these words is as the answer to each question. Together that makes 1,
+        or nothing if the model said something else. `tell` hears of each question at once."""
 
 
 def check_stop(message: AIMessage) -> None:
@@ -72,6 +118,9 @@ class ChatLLM:
 
     def __init__(self, model: Model):
         self.small, self.parallel = model.small, model.parallel
+        self.judges = model.provider == "ollama" and model.small
+        # Whoever is at work may ask at any time, and waits here for a turn.
+        self.turn = asyncio.Semaphore(model.parallel)
         self.model = build_chat_model(model)
         self.free_model = self.model  # for replies that no schema constrains
         self.methods = list(METHODS if model.address else METHODS[:1])
@@ -79,16 +128,33 @@ class ChatLLM:
             # Some local models, such as qwen3:4b, always think. Ollama only separates the thoughts
             # from the answer when thinking is on; otherwise they would end up in the report.
             self.free_model = self.model.model_copy(update={"reasoning": True})
+        if self.judges:
+            one_word = {"num_predict": 1, "logprobs": True, "top_logprobs": 10}
+            self.judge = self.free_model.model_copy(update=one_word)
 
     async def decide(self, schema, system, user, data):
         # Thinking takes a local model minutes. Rulings on contradictions are wrong without it, but
         # reviews and fact checks get no better.
-        if schema is Ruling and self.free_model is not self.model:
-            try:
-                return await self._fill_in(self.free_model, schema, system, user)
-            except ModelOutputError:
-                pass  # it spent all its room on thinking, so it has to answer directly
-        return await self._fill_in(self.model, schema, system, user)
+        async with self.turn:
+            if schema is Ruling and self.free_model is not self.model:
+                try:
+                    return await self._fill_in(self.free_model, schema, system, user)
+                except ModelOutputError:
+                    pass  # it spent all its room on thinking, so it has to answer directly
+            return await self._fill_in(self.model, schema, system, user)
+
+    async def odds(self, system, questions, tell=None, words=("yes", "no")):
+        # It says one word, and Ollama tells how likely "yes" and "no" were. That takes half a
+        # second, and it separates true from false better than a form does: there, a model that
+        # would like to say something else has to take a word that is allowed.
+        found, answer = [], thought(WEIGHED, "Answer:")
+        async with self.turn:  # one for all, because Ollama only remembers how the last one began
+            for question in questions:
+                messages = [SystemMessage(system), HumanMessage(question), answer]
+                found.append(chances(await self.judge.ainvoke(messages), words))
+                if tell:
+                    tell(len(found) - 1, found[-1])
+        return found
 
     async def _fill_in(self, model, schema, system, user):
         while True:
@@ -96,47 +162,131 @@ class ChatLLM:
             if method == "json_mode":  # which only promises that it is JSON
                 extra = "\n\nReply with one JSON object that fits this JSON schema:\n"
                 extra += json.dumps(schema.model_json_schema())
-            runnable = model.with_structured_output(schema, method=method, include_raw=True)
+            form = bounded(schema.model_json_schema()) if self.judges else schema
+            runnable = model.with_structured_output(form, method=method, include_raw=True)
+            messages = [SystemMessage(system + extra), HumanMessage(user)]
+            if model is not self.free_model and not issubclass(schema, JUDGING):
+                messages = [SystemMessage(system + ONE_LINE), HumanMessage(user), thought(FORM)]
             try:
-                result = await runnable.ainvoke([SystemMessage(system + extra), HumanMessage(user)])
+                result = await runnable.ainvoke(messages)
                 break
             except Exception as error:
                 if getattr(error, "status_code", None) not in (400, 422) or len(self.methods) == 1:
                     raise
                 self.methods.pop(0)  # this provider can't do it, now or later
         check_stop(result["raw"])
-        parsed = result["parsed"] or salvage(result["raw"].text, schema)
+        parsed = result["parsed"]
+        if not isinstance(parsed, BaseModel):
+            parsed = salvage(result["raw"].text, schema)
         if parsed is None:
             raise ModelOutputError("The model's reply did not fit the expected format.")
-        return parsed.model_dump()
+        filled = parsed.model_dump()
+        return finished("", filled) if self.judges else filled
 
     async def act(self, messages, tools, data):
-        reply = await self.free_model.bind_tools(tools).ainvoke(messages)
+        async with self.turn:
+            reply = await self.free_model.bind_tools(tools).ainvoke(messages)
         check_stop(reply)
         return reply
 
     async def write(self, system, user, data):
-        messages = [SystemMessage(system), HumanMessage(user)]
-        while True:
-            full, spoken = None, Spoken()
-            async for chunk in self.free_model.astream(messages):
-                full = chunk if full is None else full + chunk
-                if text := spoken.add(chunk.text):
-                    yield text
+        async with self.turn, aclosing(self._write(system, user)) as parts:
+            async for part in parts:
+                yield part
+
+    async def _write(self, system, user):
+        messages, thoughts = [SystemMessage(system), HumanMessage(user)], []
+        if self.free_model is not self.model:
+            thoughts = [thought(READY)]
+        for last_try in (False, True):
+            full, spoken, said = None, Spoken(), ""
+            async with aclosing(self.free_model.astream([*messages, *thoughts])) as stream:
+                async for chunk in stream:
+                    full = chunk if full is None else full + chunk
+                    if text := spoken.add(chunk.text):
+                        said += text
+                        yield text
+                        if self.small and (end := in_circles(said)):
+                            yield None
+                            yield said[:end]
+                            return
             if full is None:
                 raise ModelOutputError("The model returned nothing.")
             try:
                 check_stop(full)
                 return
             except ModelCutOffError:
-                thoughts = full.additional_kwargs.get("reasoning_content", "")
-                if not thoughts or len(messages) > 2:
+                more = full.additional_kwargs.get("reasoning_content", "")
+                if not more or last_try:
                     raise
             # A local model used up its room on thinking, and at temperature 0 it would do so again.
             # It goes on where the last message ends: behind its own thoughts, so it has to write.
-            last = {"reasoning_content": thoughts[-LAST_THOUGHTS:]}
-            messages.append(AIMessage("", additional_kwargs=last))
+            thoughts = [thought(more[-LAST_THOUGHTS:])]
             yield None
+
+
+def thought(text: str, said: str = "") -> AIMessage:
+    """A last message that a local model goes on from, as if it had thought and said this itself."""
+    return AIMessage(said, additional_kwargs={"reasoning_content": text})
+
+
+def chances(reply: AIMessage, words: tuple[str, ...]) -> Odds:
+    """How likely each of the words was as the first one of a reply, or nothing if none was."""
+
+    def meant(token: str) -> str | None:  # a longer word comes in pieces
+        start = token.strip().lower()
+        return next((word for word in words if start and word.startswith(start)), None)
+
+    weight = dict.fromkeys(words, 0.0)
+    first = next(iter(reply.response_metadata.get("logprobs") or []), None)
+    for option in first.top_logprobs if first else []:
+        if word := meant(option.token):
+            weight[word] += math.exp(option.logprob)
+    if (known := sum(weight.values())) > 0.1:
+        return {word: value / known for word, value in weight.items()}
+    # An older Ollama only tells the word itself.
+    said = meant(reply.text)
+    return dict.fromkeys(words, 0.0) | {said: 1.0} if said else {}
+
+
+def in_circles(text: str) -> int:
+    """If a text has begun to repeat itself without end, how much of it is worth keeping."""
+    tail = text[-CIRCLE:]
+    if len(text) < 4 * CIRCLE or text.count(tail) < 3:
+        return 0
+    start = text.find(tail)
+    once = text.find(tail, start + 1)  # the first round ends about here
+    ends = [m.end() for m in re.finditer(r"[.!?\]](?=\s)|\n", text) if m.end() <= once]
+    return ends[-1] if ends else once
+
+
+def bounded(form: dict) -> dict:
+    """A JSON schema with a limit for the length of each text."""
+
+    def limit(name: str, part):
+        if isinstance(part, list):
+            return [limit(name, item) for item in part]
+        if not isinstance(part, dict):
+            return part
+        inside = {key: key if "properties" in (name, key) else name for key in part}
+        part = {key: limit(inside[key], value) for key, value in part.items()}
+        if part.get("type") == "string" and not {"enum", "const"} & part.keys():
+            part.setdefault("maxLength", LONGEST.get(name, LONGEST_OTHER))
+        return part
+
+    return {key: limit(key, value) for key, value in form.items()}
+
+
+def finished(name: str, part):
+    """A filled-in form in which no text breaks off in the middle of a word or a thought."""
+    if isinstance(part, dict):
+        return {key: finished(key, value) for key, value in part.items()}
+    if isinstance(part, list):
+        return [finished(name, item) for item in part]
+    if not isinstance(part, str) or len(part) < LONGEST.get(name, LONGEST_OTHER):
+        return part
+    ends = [m.end() for m in re.finditer(r"[.!?](?=\s)", part) if m.end() > len(part) / 3]
+    return part[: ends[-1]] if ends else f"{part.rpartition(' ')[0]}…"
 
 
 def salvage(text: str, schema: type[BaseModel]) -> BaseModel | None:
@@ -219,7 +369,7 @@ class DemoLLM:
     It exercises every part of the graph for free, and it is what the tests run on.
     """
 
-    small, parallel = False, 4
+    small, parallel, judges = False, 4, False
 
     async def decide(self, schema, system, user, data):
         return getattr(self, f"_{schema.__name__.lower()}")(data)
@@ -289,6 +439,9 @@ class DemoLLM:
                 pair |= {"question": f"{about}: which figures are right"}
                 pairs.append(pair | {"reason": "Other figures.", "verdict": "contradiction"})
         return {"contradictions": pairs}
+
+    def _stances(self, data):  # these rules can't tell
+        return {"findings": []}
 
     def _ruling(self, data):
         first, second = (f.get("date") or "" for f in data["sides"])

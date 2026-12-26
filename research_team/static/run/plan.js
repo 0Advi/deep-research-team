@@ -3,6 +3,7 @@
 import { post } from "../api.js";
 import { act, el, onEnter } from "../dom.js";
 import { icon } from "../icons.js";
+import { before } from "./forecast.js";
 import { editor } from "./questions.js";
 import { waitsFor } from "./state.js";
 import { memories } from "./work.js";
@@ -18,6 +19,7 @@ export function plan(run, view) {
   return [
     el("h2", {}, "Check the plan"),
     el("p", {}, "Each question goes to its own researcher. Change them as you like."),
+    el("p", { class: "quiet-text", "data-key": "takes" }, before(run)),
     memories(run),
     form,
   ];

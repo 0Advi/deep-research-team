@@ -12,13 +12,32 @@ from markdown_it import MarkdownIt
 
 from .choices import LEFT_OUT
 from .disagreements import ruling
-from .sources import host, notes
+from .sources import host, independent, notes
 
 
 def source_line(source: dict) -> str:
     link = "" if source["url"].startswith("doc:") else f" <{source['url']}>"
     about = notes(source)
     return f"{source['n']}. {source['title']}{link}" + (f" ({'; '.join(about)})" if about else "")
+
+
+def rests_on(report: dict) -> list[str]:
+    """What the page tells right below the short answer: how the sources are divided, if yes or no
+    answers the question, and how many of them stand on their own."""
+    sources, sides, told = report["sources"], report.get("balance"), []
+    if sides:
+        names = {"yes": "Yes", "no": "No", "open": "Leaves it open"}
+        found = [
+            f"{names[side]}: {', '.join(map(str, sides[side]))}" for side in names if sides[side]
+        ]
+        told.append(
+            f"What the sources say, by their numbers, as the model sorted them. {'. '.join(found)}"
+        )
+    if (alone := independent(sources)) < len(sources):
+        told.append(
+            f"{len(sources)} sources count as {alone}, because some have the same text or publisher"
+        )
+    return told
 
 
 def left_out(events: list[dict]) -> list[dict]:
@@ -36,7 +55,8 @@ def report_markdown(question: str, events: list[dict]) -> str | None:
         return None
     report = reports[-1]
     lines = [f"# {question}", "", report["report"], "", "## Sources"]
-    lines += [source_line(s) for s in report["sources"]]
+    lines += [source_line(s) for s in all_sources(report, events)]
+    lines += [f"\n{line}." for line in rests_on(report)]
     if dropped := left_out(events):
         lines += ["", "## Evidence left out by hand"]
         # Several researchers may have found the same thing.
@@ -49,15 +69,30 @@ def report_markdown(question: str, events: list[dict]) -> str | None:
     if report.get("doubts"):
         lines += ["", "## Statements to double-check"]
         lines += [f"- {d['statement']} ({d['reason']})" for d in report["doubts"]]
+    if report.get("corrected"):
+        lines += ["", "## Put right after the fact check"]
+        lines += [f"- {c['after']} (before: {c['before']})" for c in report["corrected"]]
     if report.get("warnings"):
         lines += ["", "## Warnings", *(f"- {w}" for w in report["warnings"])]
     answers = [e for e in events if e["type"] == "answer"]
     if answers:
         lines += ["", "## Follow-up questions"]
         for a in answers:
-            lines += ["", f"### {a['question']}", "", a["text"]]
+            passage = [f"> {a['about']}", ""] if a.get("about") else []
+            lines += ["", f"### {a['question']}", "", *passage, a["text"]]
             lines += [f"\nDouble-check: {d['reason']}" for d in a["doubts"]]
     return "\n".join(lines) + "\n"
+
+
+def all_sources(report: dict, events: list[dict]) -> list[dict]:
+    """The sources of a report, with the pages and the quotes that answers about it have added."""
+    sources = {s["n"]: s | {"evidence": [*s["evidence"]]} for s in report["sources"]}
+    for event in events:
+        for source in event.get("sources", []) if event["type"] == "answer" else []:
+            mine = sources.setdefault(source["n"], source | {"evidence": []})
+            known = {e["quote"] for e in mine["evidence"]}
+            mine["evidence"] += [e for e in source["evidence"] if e["quote"] not in known]
+    return list(sources.values())
 
 
 def last(events: list[dict], kind: str) -> dict | None:
@@ -77,7 +112,7 @@ def report_page(question: str, events: list[dict]) -> str | None:
     report = last(events, "report")
     if not report:
         return None
-    sources = report["sources"]
+    sources = all_sources(report, events)
     known = {s["n"] for s in sources}
 
     def cite(n: int) -> str:
@@ -101,22 +136,29 @@ def report_page(question: str, events: list[dict]) -> str | None:
         reason = f"<span class=warning>{escape(item['reason'])}</span>"
         return f"{escape(item['statement'])} {reason}"
 
-    answers = [
-        f"<section><h3>{escape(e['question'])}</h3>{prose(e['text'])}</section>"
-        for e in events
-        if e["type"] == "answer"
-    ]
+    def correction(item: dict) -> str:
+        return f"<s>{escape(item['before'])}</s> {escape(item['after'])}"
+
+    def answer(event: dict) -> str:
+        about = f"<p class=about>{escape(event['about'])}</p>" if event.get("about") else ""
+        return (
+            f"<section><h3>{escape(event['question'])}</h3>{about}{prose(event['text'])}</section>"
+        )
+
+    answers = [answer(e) for e in events if e["type"] == "answer"]
     dropped = dict.fromkeys(escape(f"{f['claim']} ({f['title']})") for f in left_out(events))
     parts = {
         "title": escape(question),
         "warnings": "".join(
             f"<p class=warning>{escape(w)}.</p>" for w in report.get("warnings", [])
         ),
-        "report": prose(report["report"]),
+        "report": prose(report["report"])
+        + "".join(f"<p class=about>{escape(line)}.</p>" for line in rests_on(report)),
         "disagreements": listed(
             "Disagreements between sources", map(dispute, report.get("disagreements", []))
         ),
-        "doubts": listed("Statements to double-check", map(doubt, report.get("doubts", []))),
+        "doubts": listed("Statements to double-check", map(doubt, report.get("doubts", [])))
+        + listed("Put right after the fact check", map(correction, report.get("corrected", []))),
         "answers": f"<h2>Follow-up questions</h2>{''.join(answers)}" if answers else "",
         "sources": "".join(f"<li id=source-{s['n']}>{source_block(s)}</li>" for s in sources),
         "left_out": listed("Evidence left out by hand", dropped),
@@ -161,7 +203,7 @@ def report_sources(question: str, events: list[dict]) -> str | None:
     if not report:
         return None
     seen = datetime.fromtimestamp(report["at"]).date().isoformat() if "at" in report else ""
-    return "\n".join(bibtex(source, seen) for source in report["sources"])
+    return "\n".join(bibtex(source, seen) for source in all_sources(report, events))
 
 
 def bibtex(source: dict, seen: str) -> str:

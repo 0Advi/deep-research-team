@@ -40,7 +40,8 @@ class Settings(BaseSettings):
     def at_depth(self, depth: str) -> "Settings":
         """The same, with the limits for a quick look or for more thorough research than usual."""
         if depth == "quick":  # one researcher takes the question as it is (graph.py)
-            return self.model_copy(update={"max_questions": 1, "max_rounds": 1})
+            more = {"max_findings": max(8, self.max_findings)}  # nobody else brings any
+            return self.model_copy(update={"max_questions": 1, "max_rounds": 1, **more})
         if depth == "thorough":
             more = {
                 "max_questions": min(8, max(4, 2 * self.max_questions)),

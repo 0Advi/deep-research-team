@@ -2,7 +2,7 @@
  *
  *  Only voices of this computer are used. Some browsers also have voices that send the text away. */
 
-import { say } from "../dom.js";
+import { say, textOf } from "../dom.js";
 
 const speech = globalThis.speechSynthesis;
 export const canRead = Boolean(speech);
@@ -26,13 +26,6 @@ function voice(text) {
   return wanted ? match : match ?? speaks("en")[0] ?? own[0];
 }
 
-/** What is said of a part: its text without the numbers of the sources. */
-function words(node) {
-  const copy = node.cloneNode(true);
-  for (const cite of copy.querySelectorAll(".cite")) cite.remove();
-  return copy.textContent.trim();
-}
-
 /** Mark a part without touching the page, which may be drawn again at any time. */
 function mark(part) {
   if (!globalThis.CSS?.highlights) return;
@@ -45,7 +38,7 @@ function mark(part) {
 /** Read from the part with this number on. */
 function read(from) {
   at = from;
-  const part = parts[at], text = part?.isConnected ? words(part) : "";
+  const part = parts[at], text = part?.isConnected ? textOf(part) : "";
   if (!part) return silence();
   if (!text) return read(at + 1);
   const chosen = voice(text), speaker = new SpeechSynthesisUtterance(text);

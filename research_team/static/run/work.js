@@ -5,6 +5,8 @@ import { duration, plural, published, time } from "../format.js";
 import { icon, sign } from "../icons.js";
 import { ruling } from "./disputes.js";
 import { finding } from "./evidence.js";
+import { outlook } from "./forecast.js";
+import { knownList } from "./known.js";
 import { objection } from "./report.js";
 import { effort, stages } from "./stages.js";
 import { kept, waitsFor } from "./state.js";
@@ -21,13 +23,16 @@ function phrase({ stage, detail }, past) {
   if (stage === "reading") return `${past ? "Opened" : "Reading"} “${detail}”`;
   if (stage === "unreadable") return detail ? `Could not open “${detail}”` : "Could not open any of the results";
   if (stage === "checking") return `${past ? "Matched" : "Matching"} quotes to their sources`;
+  if (stage === "weighing") { // the detail is their number
+    return Number(detail) ? `${past ? "Weighed" : "Weighing"} ${plural(Number(detail), "sentence")}` : past ? "" : "Weighing what was found";
+  }
   if (stage === "thinking") return past ? "" : "Deciding what to do next";
   if (stage === "failed") return "Failed";
   if (stage === "restarted") return past ? "Was stopped here, then started over" : "Starting over";
   return detail;
 }
 
-const DRAWN = { searching: "round", opening: "read", reading: "read", unreadable: "shut", checking: "match", restarted: "again", failed: "cross" };
+const DRAWN = { searching: "round", opening: "read", reading: "read", unreadable: "shut", checking: "match", weighing: "judge", restarted: "again", failed: "cross" };
 
 /** The step a researcher is on. */
 export function doing(lane) {
@@ -35,7 +40,8 @@ export function doing(lane) {
   return { text: phrase(step, false), at: step.at };
 }
 
-const STARTS = ["thinking", "opening", "checking", "restarted"]; // what comes after one of these belongs to it
+const STARTS = ["thinking", "opening", "checking", "weighing", "restarted"]; // what comes after one of these belongs to it
+const FEW = 4; // turns of somebody at work that are shown beside what is known
 
 /** The steps in turns. What a researcher does in one turn, it does at the same time. */
 function turns(steps) {
@@ -47,7 +53,8 @@ function turns(steps) {
   return list.filter((turn) => turn.length);
 }
 
-function log(run, lane) {
+/** The log of a researcher. While others are at work too, only its last turns are shown, if `few` are wanted. */
+function log(run, lane, few = false) {
   if (!lane.steps.length) return null;
   const count = (stage) => lane.steps.filter((step) => step.stage === stage).length;
   const live = lane.state === "live";
@@ -67,10 +74,11 @@ function log(run, lane) {
   // long as you are here: a list that turns around loses its reader. Next time it is a record.
   const newest = run.lanes[lane.id].watched ||= live;
   const sums = [plural(count("searching"), "search", "searches"), `${plural(count("reading"), "page")} opened`];
-  // The key changes when the work goes on after a stop, so that it opens again.
-  return el("details", { open: live, "data-key": `log-${count("restarted")}` },
+  // The key changes when the work goes on after a stop, so that it opens again. Beside what is known, the log of
+  // whoever is done folds up.
+  return el("details", { open: live, "data-key": `log-${count("restarted")}${few && live ? "-now" : ""}` },
     el("summary", {}, sums.filter((sum) => !sum.startsWith("0")).join(", ") || "First steps"),
-    el("ol", { class: "log", "data-newest": newest }, entries));
+    el("ol", { class: "log", "data-newest": newest }, few && live ? entries.filter(Boolean).slice(-FEW) : entries));
 }
 
 function evidence(run, lane) {
@@ -139,24 +147,39 @@ export const memories = (run) => run.memories.length > 0 && el("details", { clas
     el("p", { dir: "auto" }, memory.summary),
     memory.date && el("p", { class: "quiet-text" }, published(memory.date))))));
 
-/** Who is at work, and the way there: once somebody has come back, that is below everything found so far. */
-function going(run, { id, kind, name, note, state, round, lanes, finished } = {}) {
-  if (state !== "live" || kind === "plan" || (round === 1 && !finished)) return null;
-  const busy = (lanes ?? []).filter((lane) => lane.state === "live"), [one] = busy;
-  const alone = busy.length === 1; // a small computer sends one after another
-  return el("a", { class: "going", href: `#${run.id}/${lanes ? `q${(one ?? lanes[0]).id}` : id}`, "data-key": "going" },
-    sign(kind, "live", alone ? one.id : null),
-    el("p", {}, el("strong", {}, alone ? `Researcher ${one.id}` : name), " ", alone ? doing(one).text : note));
+/** Who is at work and what they do right now. Of several researchers, that is the one with the newest step. */
+function going({ kind, name, note, lanes }) {
+  const [one] = (lanes ?? []).filter((lane) => lane.state === "live").sort((a, b) => (b.steps.at(-1).at ?? 0) - (a.steps.at(-1).at ?? 0));
+  const alone = lanes?.length === 1, step = one && doing(one);
+  return el("p", { class: "now", "data-key": "now" }, sign(kind, "live", one && !alone ? one.id : null),
+    el("span", {}, el("strong", {}, one && !alone ? `Researcher ${one.id}` : name), " ", step?.text ?? note),
+    step?.at && el("time", { "data-since": step.at }, duration((Date.now() - step.at) / 1000, true)));
+}
+
+/** The page while the team is at work and there is no text yet: how long it takes, what is known so far, and who is
+ *  doing what. */
+function atWork(run, list) {
+  const last = list.at(-1), found = knownList(run);
+  const crew = list.map((stage) => (stage.kind !== "round" ? PARTS[stage.kind](run, stage)
+    : stage.lanes.map((lane) => part({ id: `q${lane.id}`, kind: "round", state: lane.state, number: lane.id },
+      run.options.depth === "quick" ? "Researcher" : lane.question, // in a quick look, the question is that of the title
+      lane.findings && el("p", {}, lane.findings.length ? `${plural(kept(run, lane), "quote")} kept` : `${lane.note || "Found nothing usable"}.`),
+      lane.state === "todo" && el("p", { class: "quiet-text" }, "Waiting to start"),
+      log(run, lane, true)))));
+  return [
+    el("div", { class: "ahead", "data-key": "ahead" }, last?.state === "live" && going(last), outlook(run)),
+    el("div", { class: found ? "split" : "alone", "data-key": "split" }, found,
+      el("section", { class: "crew", "data-key": "crew" }, el("h2", {}, "Who is doing what"), el("div", {}, crew))),
+  ];
 }
 
 export function work(run) {
   if (waitsFor(run) === "plan" || (run.status === "queued" && !run.rounds.length)) return null;
-  const list = stages(run).filter((stage) => stage.state !== "todo" && PARTS[stage.kind]);
-  const last = list.at(-1);
+  const list = stages(run).filter((stage) => stage.state !== "todo" && PARTS[stage.kind]), over = run.report !== null;
+  if (run.status === "running" && !over && !run.text && !run.before) return atWork(run, list);
   return [
-    el("h2", {}, run.report === null ? "The team at work" : "How it was researched"),
-    run.report !== null && el("p", { class: "effort" }, effort(run)),
-    going(run, last),
+    el("h2", {}, over ? "How it was researched" : run.status === "running" ? "The team at work" : "What the team did so far"),
+    over && el("p", { class: "effort" }, effort(run)),
     list.map((stage) => PARTS[stage.kind](run, stage)),
   ];
 }

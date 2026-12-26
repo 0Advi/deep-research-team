@@ -62,6 +62,7 @@ def carry_over(
         "failures": {q["id"]: "" for q in kept},
         "rejected": rejected,
         "pinned": [i for i in chosen["pinned"] if i in ids],
+        "stances": {i: said for i, said in state.get("stances", {}).items() if i in ids},
         "avoid": sources_to_avoid(state["findings"], chosen["rejected"], state.get("avoid", [])),
         "disagreements": [
             d if d["question_id"] in {q["id"] for q in known} else without_research(d)
@@ -90,7 +91,7 @@ def first_step(
         return "review"
     if settle_disagreements:
         return "compare"
-    return "choose" if choose_evidence else "write"
+    return "choose" if choose_evidence else "weigh"
 
 
 def history(

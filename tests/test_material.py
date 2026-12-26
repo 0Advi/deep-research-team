@@ -7,9 +7,10 @@ import pytest
 from test_api import follow
 
 from research_team.library import Library, docx_text
+from research_team.papers import authors
 from research_team.researcher import title_of
 from research_team.verify import LEFT_OUT_HERE, around
-from research_team.web import FetchError, authors
+from research_team.web import FetchError
 
 TEXT = f"""Published: 2025-03-04
 We followed 77 homes in the far north for one winter. Homes that had been heated with electric \

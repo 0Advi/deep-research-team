@@ -1,7 +1,8 @@
-/** The settings panel: theme, notifications, the model in use, signing out. */
+/** The settings panel: theme, notifications, kept pages, the app in the Dock, the model in use, signing out. */
 
-import { api, signOut } from "./api.js";
-import { $, act, setText } from "./dom.js";
+import { api, remove, signOut } from "./api.js";
+import { $, act, confirmed, setText } from "./dom.js";
+import { plural } from "./format.js";
 import * as models from "./models.js";
 import { cross } from "./motion.js";
 import * as notify from "./notify.js";
@@ -18,6 +19,36 @@ function drawNotify() {
   $("notify").checked = state === "on";
   $("notify").disabled = state === "blocked" || state === "missing";
   setText($("notify-note"), NOTIFY_NOTES[state]);
+}
+
+/** How many pages were kept, and how much room they take. */
+function drawShelf(shelf) {
+  $("shelf-box").hidden = !shelf;
+  if (!shelf) return;
+  const room = shelf.characters / 1e6;
+  setText($("shelf-note"), shelf.pages ? `${plural(shelf.pages, "page")}, ${room < 0.1 ? "less than 0.1" : room.toFixed(1)} MB` : "None so far.");
+  $("empty-shelf").hidden = !shelf.pages;
+}
+
+/** A window of its own with an icon in the Dock. Chrome offers that to the page, and other browsers have a menu for it. */
+function startApp() {
+  let offer = null;
+  const mine = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone, agent = navigator.userAgent;
+  const draw = () => {
+    const how = offer ? "Opens in a window of its own. Its icon shows when something waits for you."
+      : /Macintosh/.test(agent) && /Version\/\d+.*Safari/.test(agent) ? "In Safari: File, then Add to Dock. Its icon shows when something waits for you." : "";
+    setText($("app-note"), how);
+    $("app-box").hidden = mine() || !how;
+    $("install").hidden = !offer;
+  };
+  addEventListener("beforeinstallprompt", (event) => {
+    event.preventDefault(); // it is offered here, and not in the middle of something else
+    offer = event;
+    draw();
+  });
+  addEventListener("appinstalled", () => { offer = null; draw(); });
+  $("install").onclick = () => offer.prompt();
+  draw();
 }
 
 export function startSettings() {
@@ -40,10 +71,24 @@ export function startSettings() {
   };
   drawNotify();
 
-  api("settings").then(({ awake, can_stay_awake: possible }) => {
+  const read = () => api("settings").then(({ awake, can_stay_awake: possible, shelf }) => {
     $("awake-box").hidden = !possible;
     $("awake").checked = awake;
-  }).catch(() => {}); // then the choice stays hidden
+    drawShelf(shelf);
+  }).catch(() => {}); // then these stay hidden
+  read();
+  $("settings").addEventListener("toggle", ({ newState }) => { if (newState === "open") read(); });
+  $("empty-shelf").onclick = () => act($("empty-shelf"), $("settings-error"), async () => {
+    const sure = await confirmed({
+      title: "Throw away the kept pages?",
+      text: "Reports keep their text, their sources and their quotes. Only the whole pages go, and the team reads them anew when it needs them.",
+      yes: "Throw them away", no: "Keep them",
+    });
+    if (!sure) return;
+    await remove("shelf");
+    await read();
+  });
+  startApp();
   $("awake").onchange = () => act($("awake"), $("settings-error"), () =>
     api("settings", { method: "PUT", json: { awake: $("awake").checked } }));
 

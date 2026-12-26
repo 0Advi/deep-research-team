@@ -29,6 +29,7 @@ from .models_api import router as model_routes
 from .report import report_markdown, report_page, report_sources
 from .researcher import Deps, title_of
 from .runs import END_STATES, Conflict, RunManager
+from .shelf import Shelf
 from .web import FetchError
 
 log = logging.getLogger(__name__)
@@ -91,6 +92,11 @@ class Page(BaseModel):
 
 class FollowUp(BaseModel):
     question: Text
+    about: str = Field(default="", max_length=600)  # the passage of the report that it is about
+
+
+class Words(BaseModel):
+    words: str = Field(max_length=200)
 
 
 class PlanDecision(BaseModel):
@@ -129,7 +135,9 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
         usual = f"{config.llm_provider}:{config.model}"
         models = Models(config, {usual: deps.llm} if deps else None)
         library = Library(config.data_dir / "library.db", build_embedder(models.meaning))
-        app.state.models, app.state.deps = models, deps or Deps(config, None, library)
+        shelf = Shelf(config.data_dir / "shelf.db")
+        app.state.models = models
+        app.state.deps = deps or Deps(config, None, library, shelf=shelf)
         async with (
             AsyncSqliteSaver.from_conn_string(str(config.data_dir / "checkpoints.db")) as saver,
             AsyncSqliteStore.from_conn_string(str(config.data_dir / "memory.db")) as store,
@@ -246,7 +254,7 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
     @app.post("/api/runs/{run_id}/ask")
     async def ask(run_id: RunId, body: FollowUp, manager: Runs):
         try:
-            return await manager.ask(run_id, body.question)
+            return await manager.ask(run_id, body.question, " ".join(body.about.split()))
         except (Conflict, ModelSetupError):
             raise
         except Exception as error:
@@ -293,7 +301,40 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
 
     @app.get("/api/settings")
     async def read_settings(manager: Runs):
-        return {"awake": manager.awake.wanted, "can_stay_awake": manager.awake.possible}
+        shelf = manager.deps.shelf
+        return {
+            "awake": manager.awake.wanted,
+            "can_stay_awake": manager.awake.possible,
+            "shelf": await asyncio.to_thread(shelf.size) if shelf else None,
+        }
+
+    @app.delete("/api/shelf", status_code=204)
+    async def empty_shelf(manager: Runs):
+        """Throw away the pages that were kept. Reports and their quotes stay."""
+        if manager.deps.shelf:
+            await asyncio.to_thread(manager.deps.shelf.empty)
+
+    @app.post("/api/search")
+    async def search(body: Words, manager: Runs, request: Request):
+        """Where words stand in reports, quotes, answers and documents. They are not part of the
+        address, because addresses end up in logs."""
+        library = request.app.state.deps.library
+        return {
+            "runs": manager.find(body.words),
+            "documents": await asyncio.to_thread(library.find, body.words),
+        }
+
+    @app.get("/api/runs/{run_id}/pages")
+    async def list_pages(run_id: RunId, manager: Runs):
+        """The numbers of the sources whose text can be read here."""
+        return sorted(await manager.pages(run_id))
+
+    @app.get("/api/runs/{run_id}/pages/{n}")
+    async def read_source(run_id: RunId, n: int, manager: Runs):
+        """The page behind a source of a report, as the team has read it."""
+        if page := (await manager.pages(run_id)).get(n):
+            return page
+        raise HTTPException(404, "This page was not kept. Open it on the web.")
 
     @app.put("/api/settings", status_code=204)
     async def change_settings(body: Preferences, manager: Runs):

@@ -1,7 +1,7 @@
 """One researcher: a subgraph that loops over tools, then extracts checked findings.
 
-agent <-> tools
-  |
+agent <-> tools               seek <-> judge
+  |                           (for a small model on this computer: legwork.py)
 open_pages
   |
 extract
@@ -25,25 +25,19 @@ from .config import Settings
 from .errors import RETRY, ModelCutOffError
 from .library import Library, relevant_parts, size, terms
 from .llm import LLM
+from .papers import DOI, Paper, look_up, open_copy, search_papers
+from .questions import about_now
 from .schemas import Evidence, Extraction, ResearcherState
+from .shelf import Shelf
 from .sources import fingerprint, host, kind, same_publisher, within
 from .verify import around, quote_in_text, tidy_findings, without_citations
-from .web import (
-    DOI,
-    LINK,
-    FetchError,
-    archived_copy,
-    fetch_page,
-    open_copy,
-    published,
-    search_papers,
-    search_web,
-)
+from .web import LINK, FetchError, archived_copy, fetch_page, published, search_web
 
 log = logging.getLogger(__name__)
 FULL_PAGES = 5  # as many pages as `extract` has room for
 MOST_TRIED, PATIENCE = 10, 15  # pages that `open_pages` tries at once, and seconds for each
-MOST_RESULTS = 6  # of one search
+MOST_RESULTS = 6  # of one search that a model reads
+KEPT_DAYS, KEPT_HOURS = 30, 24  # how long a page and the results of a search are used again
 MOST_NAMED = 3  # pages whose addresses are in the question
 
 
@@ -57,9 +51,12 @@ class Deps:
     research_llm: LLM | None = None  # None means the researchers share `llm`
     documents: bool = True  # whether these models may see the user's own documents
     hurry: bool = False  # the user wants the report now, from what is there (runs.hurry)
+    shelf: Shelf | None = None  # pages that were read before
+    fresh: bool = False  # nothing from the shelf, because the user wants to know what has changed
     search = staticmethod(search_web)
     fetch = staticmethod(fetch_page)
     papers = staticmethod(search_papers)
+    look_up = staticmethod(look_up)
     open_copy = staticmethod(open_copy)
     archived_copy = staticmethod(archived_copy)
 
@@ -74,8 +71,8 @@ class Deps:
 
     @property
     def page_bytes(self) -> int:
-        """How much of a page a researcher sees."""
-        return 3_000 if self.researcher.small else 15_000
+        """How much of a page is read. If the model only judges sentences, plain code reads it."""
+        return 3_000 if self.researcher.small and not self.researcher.judges else 15_000
 
     @property
     def check_batch(self) -> int:
@@ -169,9 +166,8 @@ def title_of(page: str) -> str:
 
 
 async def search_sites(query: str, look: dict, deps: Deps) -> list[dict]:
-    """Search the web, on the sites that the user wants if they named some, and never on others that
-    they don't want."""
-    only, never = tuple(look.get("only", ())), tuple(look.get("never", ()))
+    """Search the web, on the sites that the user wants if they named some."""
+    only = tuple(look.get("only", ()))
     queries = [f"{query} site:{name}" for name in only] or [query]
     key = deps.settings.tavily_api_key
     replies = await asyncio.gather(*(deps.search(q, key) for q in queries), return_exceptions=True)
@@ -179,9 +175,7 @@ async def search_sites(query: str, look: dict, deps: Deps) -> list[dict]:
     if not found:
         raise replies[0]
     mixed = [r for row in zip_longest(*found) for r in row if r]  # one from each site in turn
-    if only:
-        mixed = [r for r in mixed if within(host(r["url"]), only)][:MOST_RESULTS]
-    return [r for r in mixed if not within(host(r["url"]), never)]
+    return [r for r in mixed if within(host(r["url"]), only)] if only else mixed
 
 
 def progress(task: dict, stage: str, detail: str = "") -> None:
@@ -229,10 +223,16 @@ def mentions(text: str, state: ResearcherState) -> int:
     return len(set(terms(asked)) & set(terms(text)))
 
 
-async def read_in_full(url: str, state: ResearcherState, deps: Deps) -> Evidence:
+async def read_in_full(
+    url: str, state: ResearcherState, deps: Deps, paper: Paper | None = None
+) -> Evidence:
     """What the page itself says, to replace what a search said about it. For a paper, that is a
-    free copy of it if there is one, and for a page that is closed, what an archive kept."""
-    known, copy = state["evidence"][url], ""
+    free copy of it if there is one. Of a page that is closed, it is what an archive kept, or at
+    least its abstract. `paper` is what the indexes know about it, if that was looked up already."""
+    known, days = state["evidence"][url], 1 if about_now(state["overall_question"]) else KEPT_DAYS
+    if deps.shelf and not deps.fresh:
+        if kept := await asyncio.to_thread(deps.shelf.page, url, days):
+            return await from_shelf(url, kept, state, deps)
 
     def fitting(page: str) -> str:
         text = relevant_parts(page, state["task"]["question"], deps.page_bytes)
@@ -243,26 +243,98 @@ async def read_in_full(url: str, state: ResearcherState, deps: Deps) -> Evidence
             )
         return text
 
-    paper = DOI.match(url)
-    if paper and (found := await deps.open_copy(paper[1])):
-        page, copy = found
-        text = fitting(page)
-    else:
+    async def whole() -> tuple[str, str, str]:
+        """The page, what of it fits the question, and where it was read if not at its address."""
+        if paper and DOI.match(url) and (found := await deps.open_copy(paper)):
+            return found[0], fitting(found[0]), found[1]
         try:
             page = await deps.fetch(url)
-            text = fitting(page)
+            return page, fitting(page), ""
         except FetchError:
-            found = await deps.archived_copy(url)
-            if not found:
+            found = paper and not DOI.match(url) and await deps.open_copy(paper)
+            if not found and not (found := await deps.archived_copy(url)):
                 raise
-            page, copy = found
-            text = fitting(page)
-    return known | {
-        "copy": copy,
-        "text": text,
-        "preview": False,
-        "date": published(page) or known.get("date", ""),
-        "print": await asyncio.to_thread(fingerprint, page),
+            return found[0], fitting(found[0]), found[1]
+
+    if not paper and kind(url) == "paper":
+        paper = await deps.look_up(url)
+    known = known | about_paper(paper)
+    try:
+        page, text, copy = await whole()
+    except FetchError:
+        if not paper or not paper.abstract:
+            raise
+        return known | {"shut": True}  # with the abstract
+    known |= {"copy": copy, "text": text, "preview": False}
+    known["date"] = published(page) or known.get("date", "")
+    if deps.shelf:
+        about = {key: known.get(key, "") for key in ("date", "copy", "study", "worth", "authors")}
+        await asyncio.to_thread(deps.shelf.put, url, known["title"], page, **about)
+    return known | {"print": await asyncio.to_thread(fingerprint, page)}
+
+
+def about_paper(paper: Paper | None) -> dict:
+    """What the indexes add to the evidence. An abstract says more than a line in a search result,
+    but it is not the paper."""
+    if not paper:
+        return {}
+    about = {"study": paper.study, "worth": paper.worth}
+    return about | ({"text": paper.abstract} if paper.abstract else {})
+
+
+async def from_shelf(url: str, kept: dict, state: ResearcherState, deps: Deps) -> Evidence:
+    """A page as somebody read it for earlier research."""
+    text = relevant_parts(kept["text"], state["task"]["question"], deps.page_bytes)
+    known = state.get("evidence", {}).get(url, {})
+    about = {key: value for key, value in kept.items() if key not in ("text", "read_at")}
+    return (
+        known
+        | about
+        | {
+            "text": text,
+            "preview": False,
+            "read_at": kept["read_at"][:10],
+            "print": await asyncio.to_thread(fingerprint, kept["text"]),
+        }
+    )
+
+
+async def find(place: str, words: str, state: ResearcherState, deps: Deps) -> list[dict]:
+    """The results of a search. `place` is the name of the tool for it."""
+    task, look = state["task"], state.get("look", {})
+    if place == "search_documents":
+        only_public = not deps.documents
+        results = await asyncio.to_thread(deps.library.search, words, only_public=only_public)
+        if results or not look.get("web", True):
+            progress(task, "searching", f"Your documents: {words}")
+    else:
+        progress(task, "searching", words if place == "web_search" else f"Papers: {words}")
+        where = " ".join([place, *(look.get("only", ()) if place == "web_search" else ())])
+        hours, results = 1 if about_now(words) else KEPT_HOURS, None
+        if deps.shelf and not deps.fresh:
+            results = await asyncio.to_thread(deps.shelf.results, where, words, hours)
+        if results is None:
+            ask = search_sites(words, look, deps) if place == "web_search" else deps.papers(words)
+            results = await ask
+            if deps.shelf and results:
+                await asyncio.to_thread(deps.shelf.keep, where, words, results)
+    never, avoid = tuple(look.get("never", ())), state.get("avoid", [])
+    return [r for r in results if r["url"] not in avoid and not within(host(r["url"]), never)]
+
+
+def evidence_from(result: dict, place: str) -> Evidence:
+    """What a search says about a source, until somebody has read it."""
+    return {
+        "title": result["title"],
+        "text": result["text"],
+        "preview": place in PREVIEWS,
+        "date": result.get("date", ""),
+        "link": result.get("link", ""),
+        "authors": result.get("authors", ""),
+        "study": result.get("study", ""),
+        "worth": result.get("worth", 0),
+        "said": result["text"] if place == "web_search" else "",
+        "print": fingerprint(result["text"]),
     }
 
 
@@ -290,37 +362,16 @@ async def run_tool(call: dict, state: ResearcherState, deps: Deps) -> tuple[str,
         query = str(args.get("query", "")).strip()
         if not query:
             raise FetchError("The query was empty")
-        if name == "web_search":
-            progress(task, "searching", query)
-            results = await search_sites(query, look, deps)
-        elif name == "search_academic_papers":
-            progress(task, "searching", f"Papers: {query}")
-            results = await deps.papers(query)
-        else:
-            only_public = not deps.documents
-            results = await asyncio.to_thread(deps.library.search, query, only_public=only_public)
-            if results or not look.get("web", True):
-                progress(task, "searching", f"Your documents: {query}")
+        results = await find(name, query, state, deps)
     except FetchError as e:
         return f"Error: {e}.", {}
-    results = [r for r in results if r["url"] not in state.get("avoid", [])]
     if not results:
         return "No results.", {}
-    blocks = [prompts.source_block(r["url"], r["title"], r["url"], r["text"]) for r in results]
+    # The model reads the first ones. `open_pages` may look at the others, too.
+    shown = results[:MOST_RESULTS]
+    blocks = [prompts.source_block(r["url"], r["title"], r["url"], r["text"]) for r in shown]
     # A snippet must not replace a page that was already read in full.
-    fresh = {
-        r["url"]: {
-            "title": r["title"],
-            "text": r["text"],
-            "preview": name in PREVIEWS,
-            "date": r.get("date", ""),
-            "link": r.get("link", ""),
-            "authors": r.get("authors", ""),
-            "print": fingerprint(r["text"]),
-        }
-        for r in results
-        if r["url"] not in known
-    }
+    fresh = {r["url"]: evidence_from(r, name) for r in results if r["url"] not in known}
     return "\n\n".join(blocks), fresh
 
 
@@ -441,41 +492,58 @@ async def extract(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
         + "\n\n".join(blocks),
         {"question": task["question"], "evidence": evidence},
     )
-    findings = []
-    for n, f in enumerate(tidy_findings(result["findings"], deps.settings.max_findings), 1):
-        source = evidence.get(f["source"])
-        text = source["text"] if source else ""
-        before, after = await asyncio.to_thread(around, f["quote"], text)
-        findings.append(
-            {
-                "id": f"{task['id']}-{n}",
-                "question_id": task["id"],
-                "claim": without_citations(f["claim"]),  # the page's own footnote marks
-                "quote": f["quote"],
-                "confidence": f["confidence"],
-                "url": source["url"] if source else "",
-                "title": source["title"] if source else "Unknown source",
-                "preview": bool(source) and is_preview(source),
-                "kind": kind(source["url"] if source else ""),
-                "date": source.get("date", "") if source else "",
-                "link": source.get("link", "") if source else "",
-                "copy": source.get("copy", "") if source else "",
-                "authors": source.get("authors", "") if source else "",
-                "before": before,
-                "after": after,
-                "verified": await asyncio.to_thread(quote_in_text, f["quote"], text),
-            }
-        )
-    return {"findings": findings}
+    found = tidy_findings(result["findings"], deps.settings.max_findings)
+    return {
+        "findings": [
+            await as_finding(task, n, f, evidence.get(f["source"])) for n, f in enumerate(found, 1)
+        ]
+    }
+
+
+async def as_finding(task: dict, n: int, found: dict, source: dict | None) -> dict:
+    """A finding with all that the team and the page need to know about it. `found` has the claim,
+    the quote and the confidence, and `source` the evidence with its address."""
+    source = source or {"url": "", "title": "Unknown source", "text": ""}
+    before, after = await asyncio.to_thread(around, found["quote"], source["text"])
+    claim = without_citations(found["claim"])  # the page's own footnote marks
+    return {
+        "id": f"{task['id']}-{n}",
+        "question_id": task["id"],
+        "claim": found["quote"] if found["claim"] == found["quote"] else claim,
+        "quote": found["quote"],
+        "confidence": found["confidence"],
+        "url": source["url"],
+        "title": source["title"],
+        "preview": is_preview(source),
+        "kind": kind(source["url"]),
+        "date": source.get("date", ""),
+        "link": source.get("link", ""),
+        "copy": source.get("copy", ""),
+        "authors": source.get("authors", ""),
+        "study": source.get("study", ""),
+        "read_at": source.get("read_at", ""),
+        "before": before,
+        "after": after,
+        "verified": await asyncio.to_thread(quote_in_text, found["quote"], source["text"]),
+    }
 
 
 def build_researcher():
+    from .legwork import after_judge, judge, seek  # which needs what stands above
+
+    def first(state: ResearcherState, runtime: Runtime[Deps]) -> str:
+        return "seek" if runtime.context.researcher.judges else "agent"
+
     graph = StateGraph(ResearcherState, context_schema=Deps)
     graph.add_node("agent", agent, retry_policy=RETRY)
     graph.add_node("tools", tools)
     graph.add_node("open_pages", open_pages)
     graph.add_node("extract", extract, retry_policy=RETRY)
-    graph.add_edge(START, "agent")
+    graph.add_node("seek", seek, retry_policy=RETRY)
+    graph.add_node("judge", judge, retry_policy=RETRY)
+    graph.add_conditional_edges(START, first, ["agent", "seek"])
+    graph.add_edge("seek", "judge")
+    graph.add_conditional_edges("judge", after_judge, ["seek", END])
     graph.add_conditional_edges("agent", after_agent, ["tools", "open_pages", "extract"])
     graph.add_conditional_edges("tools", after_tools, ["agent", "open_pages"])
     graph.add_edge("open_pages", "extract")
