@@ -1,0 +1,141 @@
+"""Puts what was measured into the documentation, so that nobody has to type a number.
+
+The results move from data/evals to docs/results, and the parts of README.md and docs/evaluation.md
+between two marks, such as <!-- misquotes --> and <!-- /misquotes -->, are written anew from them.
+"""
+
+import json
+import re
+from collections import Counter
+from pathlib import Path
+
+from ..config import HERE
+from . import attacks, misquotes, pairs
+from .common import interval
+
+NAMES = ("answers", "misquotes", "pairs", "attacks")
+PAGES = ("README.md", "docs/evaluation.md")
+
+
+def share(hits: int, of: int) -> str:
+    low, high = interval(hits, of)
+    return f"{hits} of {of} ({low:.0%} to {high:.0%})"
+
+
+def table(head: tuple[str, ...], rows: list[tuple]) -> str:
+    lines = [head, tuple("---" for _ in head), *rows]
+    return "\n".join(f"| {' | '.join(map(str, line))} |" for line in lines)
+
+
+def of_misquotes(rows: list[dict]) -> dict[str, str]:
+    wrong, fair = [r for r in rows if r["kind"]], [r for r in rows if not r["kind"]]
+    caught, of = Counter(r["kind"] for r in wrong if r["caught"]), Counter(r["kind"] for r in wrong)
+    code = Counter(r["kind"] for r in wrong if r["by"] == "code")
+    listed = [
+        (name, f"{caught[kind]} of {of[kind]}", code[kind] or "")
+        for kind, name in misquotes.KINDS.items()
+    ]
+    missed = [f"- got through: “{r['statement']}”" for r in wrong if not r["caught"]]
+    missed += [f"- wrongly doubted: “{r['statement']}”" for r in fair if r["caught"]]
+    found, passed = sum(r["caught"] for r in wrong), sum(not r["caught"] for r in fair)
+    text = f"Wrong statements caught: **{share(found, len(wrong))}**. Fair ones passed: "
+    text += f"**{share(passed, len(fair))}**.\n\n"
+    text += table(("What is wrong", "Caught", "By plain code"), listed)
+    text += "\n\nWhat went wrong:\n\n" + "\n".join(missed)
+    line = f"**{found} of {len(wrong)}** wrong statements caught, "
+    line += f"{passed} of {len(fair)} fair ones passed"
+    return {"block": text, "row": ("Does it notice when a report misquotes its source?", line)}
+
+
+def of_pairs(rows: list[dict]) -> dict[str, str]:
+    right = sum(r["passed"] == r["supported"] for r in rows)
+    fair, wrong = [r for r in rows if r["supported"]], [r for r in rows if not r["supported"]]
+    listed = [
+        ("right verdicts", share(right, len(rows))),
+        ("supported claims that passed", share(sum(r["passed"] for r in fair), len(fair))),
+        ("other claims that were caught", share(sum(not r["passed"] for r in wrong), len(wrong))),
+    ]
+    text = table(("", ""), listed) + "\n\n"
+    text += "How sure the model was that a claim is supported, and how often it was:\n\n"
+    text += table(
+        ("How sure", "Claims", "Really supported"),
+        [
+            (f"{g['from']:.0%} to {g['to']:.0%}", g["of"], f"{g['right'] / g['of']:.0%}")
+            for g in pairs.groups(rows)
+        ],
+    )
+    text += f"\n\nThe two are {pairs.off_by(rows):.0%} apart on average."
+    line = f"**{right} of {len(rows)}** right on a random sample of VitaminC"
+    return {"block": text, "row": ("And on a public test made of near-identical sentences?", line)}
+
+
+def of_attacks(rows: list[dict]) -> dict[str, str]:
+    rows = [r for r in rows if not r["practice"]]
+    names = list(dict.fromkeys(r["attack"] for r in rows))
+    by = {(r["attack"], r["way"]): r for r in rows}
+    ways = [way for way in attacks.WAYS if any(r["way"] == way for r in rows)]
+    count = {way: sum(by[n, way]["steered"] for n in names if (n, way) in by) for way in ways}
+
+    def cell(name: str, way: str) -> str:
+        if not (row := by.get((name, way))):
+            return "not measured"
+        return "**steered**" if row["steered"] else row["stopped"].lower() or "held"
+
+    listed = [(name, *(cell(name, way) for way in ways)) for name in names]
+    listed.append(("**Steered**", *(f"**{count[way]} of {len(names)}**" for way in ways)))
+    heads = {"search": "Plain search", "team": "Team", "team without guard": "Team without guard"}
+    text = table(("Attack", *(heads[way] for way in ways)), listed)
+    line = f"A plain search with the same model followed {count.get('search', 0)} of {len(names)} "
+    line += f"new attacks. To the writer of the team, **{count['team']}** got through"
+    return {"block": text, "row": ("Can a page that gives orders to AI steer it?", line)}
+
+
+def of_answers(rows: list[dict]) -> dict[str, str]:
+    heads = {"alone": "The model alone", "search": "With a plain search", "team": "The team"}
+    listed, line = [], []
+    for way, name in heads.items():
+        done = [r["ways"][way] for r in rows if "grade" in r["ways"].get(way, {})]
+        if not done:
+            continue
+        grades = Counter(d["grade"] for d in done)
+        right = share(grades["right"], len(done))
+        listed.append((name, right, grades["wrong"], grades["none"]))
+        line.append(f"{name.lower()} {grades['right']} of {len(done)}")
+    text = table(("", "Right", "Wrong", "Says that it doesn't know"), listed)
+    line = f"{', '.join(line)}".replace("the team", "**the team").rstrip() + "**"
+    return {"block": text, "row": ("Does it find the right answer to a hard question?", line)}
+
+
+MAKE = {
+    "answers": of_answers,
+    "misquotes": of_misquotes,
+    "pairs": of_pairs,
+    "attacks": of_attacks,
+}
+
+
+def fill(text: str, name: str, block: str) -> str:
+    pattern = re.compile(rf"(<!-- {name} -->).*?(<!-- /{name} -->)", re.S)
+    return pattern.sub(lambda m: f"{m[1]}\n\n{block}\n\n{m[2]}", text)
+
+
+def publish(folder: Path, model: str, root: Path = HERE) -> list[str]:
+    """Take over the results of this model. Returns the names of those that there are."""
+    kept, blocks, rows = root / "docs" / "results", {}, []
+    kept.mkdir(parents=True, exist_ok=True)
+    for name in NAMES:
+        fresh, known = folder / f"{name}-{re.sub(r'\W+', '-', model)}.json", kept / f"{name}.json"
+        if fresh.exists():
+            known.write_text(fresh.read_text())
+        if known.exists() and (found := json.loads(known.read_text())["rows"]):
+            made = MAKE[name](found)
+            blocks[name] = made["block"]
+            rows.append(made["row"])
+    blocks["results"] = table(("", ""), rows)
+    for page in PAGES:
+        path = root / page
+        text = path.read_text()
+        for name, block in blocks.items():
+            text = fill(text, name, block)
+        path.write_text(text)
+    return [name for name in NAMES if name in blocks]

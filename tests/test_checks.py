@@ -403,6 +403,28 @@ def test_a_list_of_findings_has_a_limit_but_a_longer_one_is_still_valid():
     assert len(Extraction(findings=[one] * 9).findings) == 9
 
 
+@pytest.mark.parametrize(
+    ("statement", "fine"),
+    [
+        ("It has more than 190 reviews.", True),
+        ("It has over 200 reviews.", False),
+        ("It has fewer than 250 reviews.", True),
+        ("It opened before 1988.", True),
+        ("It opened after 1988.", False),
+        ("It cost less than $4.5 million.", False),
+        ("About 200 people wrote reviews.", True),
+        ("Nearly 300 people wrote reviews.", False),
+        ("It has 200 reviews.", False),
+        ("It may last up to 1,980 days.", False),
+    ],
+)
+def test_a_figure_may_bound_or_round_one_that_the_quote_gives(statement, fine):
+    """Whether that is the right one is then up to the model."""
+    source = {"n": 1, "evidence": [{"quote": "It opened in 1962 and has 198 reviews."}]}
+    objection = unsupported_numbers({"text": statement, "cited": [1]}, [source])
+    assert (objection is None) == fine
+
+
 def test_a_range_of_citations_names_each_of_them():
     assert ranges_spelled_out("It works [1-3]. So [2] and [4 – 5].") == (
         "It works [1, 2, 3]. So [2] and [4, 5]."

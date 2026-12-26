@@ -1,0 +1,48 @@
+<!doctype html>
+<!-- The picture on top of the README, drawn with the app's own colours and letters. Open it in a browser on a Mac,
+     with ?dark for the other one, and save the box as a picture. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Research team</title>
+<link rel="stylesheet" href="../../research_team/static/style.css">
+<style>
+  html, body { background: transparent; min-height: 0; }
+  #title { position: relative; width: 960px; height: 392px; padding: 4px; }
+  .brand { font-size: 2.75rem; }
+  .brand svg { width: 5.5rem; height: 3.5rem; }
+  .brand path { stroke-width: 2.4; }
+  .says { margin: 1.1rem 0 0; font: 700 1.625rem/1.3 var(--title); letter-spacing: -.01em; color: var(--ink); }
+  .card { position: absolute; padding: 1.35rem 1.5rem; border: 1px solid var(--line); border-radius: 14px; background: var(--sheet); color: var(--ink); }
+  .report { left: 4px; top: 196px; width: 400px; height: 176px; }
+  .source { right: 4px; top: 156px; width: 412px; height: 216px; }
+  .card p { margin: 0; }
+  .text { font: 1.3125rem/1.55 var(--text); }
+  .cite { display: inline-grid; place-items: center; min-width: 1.45rem; height: 1.45rem; margin-left: .2rem; border-radius: 5px; background: var(--action); color: var(--on-ink); font: 700 .9375rem/1 var(--ui); vertical-align: .22em; }
+  .name { font: 700 1.0625rem/1.35 var(--title); color: var(--action); }
+  .about { margin: .15rem 0 .85rem !important; color: var(--soft); font: 1rem/1.4 var(--ui); }
+  .around { color: var(--pencil); }
+  .ok { display: flex; align-items: center; gap: .45rem; margin-top: .8rem !important; color: var(--check); font: 500 1rem/1.4 var(--ui); }
+  .ok svg { width: 1.15rem; height: 1.15rem; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  #line { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; stroke: var(--action); stroke-width: 3; }
+</style>
+<div id="title">
+  <div class="brand"><svg viewBox="0 0 36 28"><path class="by-plan" d="M0 4C20 4 16 14 36 14"/><path class="by-review" d="M0 24C20 24 16 14 36 14"/><path class="by-round" d="M0 14H36"/></svg><mark>Research team</mark></div>
+  <p class="says">Every statement opens the very words it came from.</p>
+  <div class="card report">
+    <p class="text">Working from home can make people more productive, but it depends on the context<span class="cite" id="from">2</span></p>
+    <p class="ok"><svg viewBox="0 0 20 20"><path d="M4 10.75L8 14.75L16 5.75"/></svg>Checked by code and by a model</p>
+  </div>
+  <div class="card source" id="to">
+    <p class="name">Does Working from Home Improve Employees’ Productivity …</p>
+    <p class="about">journals.sagepub.com, review of studies</p>
+    <p class="text"><mark>Findings suggest WFH can modestly enhance productivity, but outcomes are context dependent.</mark></p>
+  </div>
+  <svg id="line"><path/></svg>
+</div>
+<script>
+  if (location.search === "?dark") document.documentElement.dataset.theme = "dark"; else document.documentElement.dataset.theme = "light";
+  const box = document.getElementById("title").getBoundingClientRect(), a = document.getElementById("from").getBoundingClientRect(), b = document.querySelector(".source mark").getBoundingClientRect();
+  const x1 = a.right - box.left, y1 = a.top + a.height / 2 - box.top, x2 = b.left - box.left - 4, y2 = b.top + 18 - box.top, half = (x2 - x1) / 2;
+  document.querySelector("#line path").setAttribute("d", `M${x1} ${y1}C${x1 + half} ${y1} ${x2 - half} ${y2} ${x2} ${y2}`);
+</script>
+</html>

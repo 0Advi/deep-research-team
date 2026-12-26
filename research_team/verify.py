@@ -313,6 +313,42 @@ def numbers(text: str) -> set[str]:
     return {re.sub(r"\.0+$", "", n.replace(",", "")) for n in found}
 
 
+# Words in front of a figure that stands for others: "more than 190" is true of 198.
+MORE = r"(?:more|greater|higher|larger|longer|later) than|over|above|at least|after|exceed\w*"
+LESS = r"(?:less|fewer|lower|smaller|shorter|earlier) than|under|below|before"
+NEAR = r"about|around|nearly|almost|roughly|approximately|close to|some"
+FITS = {
+    MORE: lambda theirs, ours: theirs > ours,
+    LESS: lambda theirs, ours: theirs < ours,
+    NEAR: lambda theirs, ours: abs(theirs - ours) <= 0.1 * ours,
+}
+
+
+def as_number(figure: str) -> float:
+    """A figure like 1430, 62.5 or, in a date or a version, 3.13.2, of which the start counts."""
+    return float(re.match(r"\d+(?:\.\d+)?", figure)[0])
+
+
+def is_year(figure: float) -> bool:
+    return 1900 <= figure < 2100 and figure == int(figure)
+
+
+def compared(text: str, quotes: str) -> set[str]:
+    """The figures of a statement that only bound or round one that the quotes give. Whether it is
+    the right one is a matter of meaning, and so for the model."""
+    theirs, found = [as_number(n) for n in numbers(quotes)], set()
+    for m in re.finditer(r"\d+(?:[.,]\d+)*", text):
+        before = text[: m.start()].rstrip("$£€₹~ ")
+        [figure] = numbers(m[0])
+        ours = as_number(figure)
+        alike = [their for their in theirs if is_year(their) == is_year(ours)]
+        for phrase, fits in FITS.items():
+            if re.search(rf"\b(?:{phrase})$", before, re.I):
+                if any(fits(their, ours) for their in alike):
+                    found.add(figure)
+    return found
+
+
 def unsupported_numbers(statement: dict, sources: list[dict], allowed: str = "") -> str | None:
     """A reason if a figure in the statement is missing from every quote it cites."""
     cited = [s for s in sources if s["n"] in statement["cited"]]
@@ -322,10 +358,10 @@ def unsupported_numbers(statement: dict, sources: list[dict], allowed: str = "")
     quotes += "".join(f" {s.get('date', '').replace('-', ' ')}" for s in cited)  # "a study of 2025"
     known = {str(s["n"]) for s in sources}
     stated = NAMED.sub(lambda m: "" if numbers(m[0]) <= known else m[0], statement["text"])
-    missing = numbers(stated) - numbers(quotes) - numbers(allowed)
+    missing = numbers(stated) - numbers(quotes) - numbers(allowed) - compared(stated, quotes)
     if not missing:
         return None
-    *others, last = sorted(missing, key=lambda n: float(re.match(r"\d+(?:\.\d+)?", n)[0]))
+    *others, last = sorted(missing, key=as_number)
     if not others:
         return f"The cited quotes do not contain this figure: {last}"
     return f"The cited quotes do not contain these figures: {', '.join(others)} and {last}"

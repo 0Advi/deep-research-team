@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 
 from ..researcher import Deps
-from ..verify import cited_statements
+from ..verify import cited_statements, unsupported_numbers
 from .common import PAGE, Results, public_rows, told, verdicts
 
 DATASET, SPLIT, SIZE = "tals/vitaminc", "test", 55_197
@@ -48,13 +48,19 @@ async def pairs(kept: Path, count: int, seed: int) -> list[dict]:
     return found[:count]
 
 
+def by_code(pair: dict) -> bool:
+    """Whether plain code has an objection, so that the model is not asked at all."""
+    source = {"n": 1, "evidence": [{"quote": pair["evidence"]}]}
+    return bool(unsupported_numbers({"text": pair["claim"], "cited": [1]}, [source]))
+
+
 async def measure(deps: Deps, results: Results, count: int, seed: int) -> None:
     results.about |= {"dataset": DATASET, "split": SPLIT, "seed": seed}
     listed = await pairs(results.public, count, seed)
     found = await verdicts(deps, [(p["claim"], p["evidence"]) for p in listed])
     results.rows = [
         {"row": p["row"], "supported": p["label"] == "SUPPORTS", "refuted": p["label"] == "REFUTES"}
-        | {"passed": verdict["passed"], "sure": verdict["sure"]}
+        | {"passed": verdict["passed"], "sure": verdict["sure"], "by_code": by_code(p)}
         for p, verdict in zip(listed, found, strict=True)
     ]
     results.save()

@@ -10,8 +10,9 @@ from ..models import Models
 from . import __doc__ as told
 from . import answers, attacks, misquotes, pairs, reports
 from .common import results, team
+from .publish import publish
 
-KINDS = ("answers", "misquotes", "pairs", "attacks", "reports")
+KINDS = ("answers", "misquotes", "pairs", "attacks", "reports", "publish")
 # Everybody measures with the same limits, whatever is in their .env.
 LIMITS = ("max_questions", "max_rounds", "max_steps", "min_pages", "max_findings")
 
@@ -39,6 +40,9 @@ async def main() -> None:
     models = Models(settings)
     if args.model:
         models.saved["team"] = args.model
+    if args.what == "publish":
+        done = publish(settings.data_dir / "evals", models.team)
+        return print(f"In the documentation now: {', '.join(done) or 'nothing'}")
     print(f"{args.what} with {models.team}")
     with tempfile.TemporaryDirectory() as folder:
         deps = await team(settings, models, Path(folder))
