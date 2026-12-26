@@ -25,13 +25,13 @@
 .of-part:first-child { margin-top: 0; }
 .claim {
   position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .15rem .9rem; padding: .4rem .7rem .45rem .9rem; border-radius: 8px; background: var(--inset);
-  font: 1rem/1.45 var(--text); transition: translate var(--glide) var(--ease), opacity var(--glide), background-color var(--quick);
+  font: 1rem/1.45 var(--text); transition: translate var(--glide) var(--ease), color var(--glide), background-color var(--quick);
 }
 .claim > p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .many .claim:not(.short) > p { -webkit-line-clamp: 1; }
 .claim.short { background: var(--tint); }
 .claim.doubted > p { text-decoration: underline wavy 1px var(--red); text-underline-offset: .28em; }
-.claim.fallen { translate: .9rem 0; opacity: .55; background: none; }
+.claim.fallen { translate: .9rem 0; color: var(--pencil); background: none; }
 .claim.fallen > p { text-decoration: line-through; }
 .claim.kin { background: color-mix(in srgb, var(--action) 20%, var(--sheet)); }
 .rests { display: flex; gap: .2rem; }
