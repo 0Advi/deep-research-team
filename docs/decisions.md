@@ -39,6 +39,18 @@ notices sentences that hide an order.
 **The price.** It only works where the server tells these probabilities, so with Ollama. And one word gives no reason,
 so for doubted statements the model is asked what is wrong.
 
+## A sentence in parts
+
+**The question.** A small checker doubted sentences that were right. "22% of employers offered it [1], 62% of companies
+had lower costs [2], and 61% of employees earned more [2]" got 5 percent, although each figure stands in its source.
+
+**The choice.** The writer cites a source for each part, so each part is compared with its own source, and all of them
+have to pass. The same sentence now gets 86 percent. A part that hangs on the one before it, such as "because prices
+fell", keeps the sentence whole, since the "because" is a claim, too.
+
+**The price.** What the parts say together is no longer looked at. A sentence of true parts can still give a wrong
+impression.
+
 ## A quote in the place of a doubt
 
 **The question.** What happens to a statement that its source doesn't support? Asked to write the whole report anew, a
