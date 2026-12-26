@@ -1,7 +1,8 @@
-"""Sign-in: one owner, one password, sessions in an HttpOnly cookie.
+"""Sign-in: one owner, one password, sessions in an HttpOnly cookie, and keys for other programs.
 
-Everything needs a session except the page itself and the few calls that sign you in, so a new
-endpoint is protected unless someone lists it in PUBLIC.
+Everything needs a session or a key except the page itself and the few calls that sign you in, so a
+new endpoint is protected unless someone lists it in PUBLIC. A key can do research and read it. It
+can't make more keys, touch the models and their keys, or change settings (KEYS_MAY).
 """
 
 import asyncio
@@ -12,6 +13,7 @@ import sqlite3
 import time
 from collections import defaultdict, deque
 from contextlib import closing
+from datetime import UTC, datetime
 from pathlib import Path
 
 from starlette.requests import Request
@@ -22,8 +24,17 @@ SESSION_SECONDS = 30 * 24 * 3600
 MIN_PASSWORD = 12
 MAX_ATTEMPTS, WINDOW = 5, 60  # wrong passwords per address, per this many seconds
 LOCAL = ("localhost", "127.0.0.1")
-PUBLIC = {("GET", "/"), ("GET", "/api/session"), ("POST", "/api/session"), ("POST", "/api/setup")}
+PUBLIC = {
+    ("GET", "/"),
+    ("GET", "/api/session"),
+    ("POST", "/api/session"),
+    ("POST", "/api/setup"),
+    ("GET", "/.well-known/agent-card.json"),  # what other agents may know about this one (a2a.py)
+}
 MAX_PUBLIC_BODY = 4_000
+KEY_START = "rt_"  # so that anybody who finds a key knows what it is
+MOST_KEYS = 20
+KEYS_MAY = ("/a2a", "/api/runs", "/api/search", "/api/documents")
 
 
 def hash_password(password: str, salt: bytes) -> bytes:
@@ -41,7 +52,9 @@ class Auth:
             db.executescript(
                 """create table if not exists owner
                      (id integer primary key check (id = 1), salt blob, hash blob);
-                   create table if not exists sessions (token text primary key, expires real);"""
+                   create table if not exists sessions (token text primary key, expires real);
+                   create table if not exists keys
+                     (id integer primary key, name text, hash text unique, made text, used text);"""
             )
 
     def _db(self) -> sqlite3.Connection:
@@ -89,6 +102,37 @@ class Auth:
     def close_session(self, token: str | None) -> None:
         with closing(self._db()) as db, db:
             db.execute("delete from sessions where token = ?", (digest(token or ""),))
+
+    # ---------- Keys for other programs ----------
+
+    def add_key(self, name: str) -> str:
+        """A new key. It is only ever told now, because just its hash is kept."""
+        key, now = KEY_START + secrets.token_urlsafe(32), datetime.now(UTC).isoformat()
+        with closing(self._db()) as db, db:
+            if db.execute("select count(*) from keys").fetchone()[0] >= MOST_KEYS:
+                raise ValueError("There are many keys already. Take one back that is not used.")
+            row = (name, digest(key), now)
+            db.execute("insert into keys (name, hash, made, used) values (?, ?, ?, '')", row)
+        return key
+
+    def keys(self) -> list[dict]:
+        with closing(self._db()) as db:
+            rows = db.execute("select id, name, made, used from keys order by id")
+            return [dict(zip(("id", "name", "made", "used"), row, strict=True)) for row in rows]
+
+    def valid_key(self, header: str) -> bool:
+        """Whether an Authorization header has a key that counts. Notes the day it was used."""
+        kind, _, key = header.partition(" ")
+        if kind.lower() != "bearer" or not key.startswith(KEY_START):
+            return False
+        with closing(self._db()) as db, db:
+            today = datetime.now(UTC).date().isoformat()
+            where = (today, digest(key.strip()))
+            return db.execute("update keys set used = ? where hash = ?", where).rowcount > 0
+
+    def drop_key(self, id_: int) -> None:
+        with closing(self._db()) as db, db:
+            db.execute("delete from keys where id = ?", (id_,))
 
     def allow_attempt(self, address: str) -> bool:
         """Count an attempt before checking it, so parallel guesses can't slip past the limit."""
@@ -140,6 +184,10 @@ class RequireSession:
             if method == "POST" and not (size.isdecimal() and int(size) <= MAX_PUBLIC_BODY):
                 return 413, "The request is too large."
             return None
-        if not self.auth.valid_session(request.cookies.get(COOKIE)):
+        if self.auth.valid_session(request.cookies.get(COOKIE)):
+            return None
+        if not self.auth.valid_key(request.headers.get("authorization", "")):
             return 401, "Sign in to continue."
+        if not any(path == area or path.startswith(f"{area}/") for area in KEYS_MAY):
+            return 403, "A key for other programs can't do this. Sign in to do it yourself."
         return None

@@ -273,6 +273,18 @@
       a quote in its place. A page goes when no report needs it any more.</p>
     <button type="button" id="empty-shelf" class="quiet" data-icon="bin">Throw them away now</button>
   </fieldset>
+  <fieldset id="keys-box" hidden>
+    <legend>Access for other programs</legend>
+    <p class="quiet-text">With a key, your scripts and agents of other makers can ask the team and read its reports. A key can’t
+      change settings, models or other keys.</p>
+    <ul id="keys"></ul>
+    <form id="make-key" class="join">
+      <label for="key-name" class="sr">What the key is for</label>
+      <input id="key-name" type="text" required maxlength="60" autocomplete="off" placeholder="What it is for">
+      <button data-icon="add">Make a key</button>
+    </form>
+    <div id="new-key" role="status"></div>
+  </fieldset>
   <section id="app-box" hidden>
     <h3>As an app of its own</h3>
     <p id="app-note"></p>

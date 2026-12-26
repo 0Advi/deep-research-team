@@ -448,6 +448,17 @@ async def test_a_local_model_that_is_lost_in_thought_has_to_write(so_far):
     assert all(body["think"] for body in asked)
 
 
+async def test_thoughts_that_get_into_the_text_are_taken_back():
+    """As in a real answer of qwen3:4b, which went on thinking aloud and then ended its thoughts."""
+    said = ["The user asks about pumps. ", "I say so.\n</think>\n\nThey ", "save money [1]."]
+    llm, asked = fake_ollama([*({"content": text} for text in said), "stop"])
+    parts = [part async for part in llm.write("s", "u", {"follow_up": "Do they?"})]
+    after = parts[parts.index(None) + 1 :]
+    assert "".join(after) == "They save money [1]."
+    # For an answer it goes on behind another finished thought than for a report.
+    assert "answer it in a few plain sentences" in asked[0]["messages"][2]["thinking"]
+
+
 async def test_a_text_that_goes_round_in_circles_is_cut():
     start = "Pumps save money [1]. " + "It depends on the price of gas, and that differs. " * 3
     again = "They work in cold places, too, as many tests by several institutes have shown [2]. "

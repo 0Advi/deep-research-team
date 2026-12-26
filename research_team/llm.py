@@ -31,6 +31,10 @@ READY = (
     "I have all the findings I need. I will now write the report from them, in plain sentences, "
     "and cite the source number after each claim."
 )
+ANSWERING = (  # the same, for a question about a report. Behind the one above it thought aloud
+    "I have looked through the findings for this question. I will now answer it in a few plain "
+    "sentences, and cite the source number after each claim."
+)
 WEIGHED = "I have compared them."  # the same, before a yes or a no
 # Such a model thinks aloud in a form, too, and that makes the texts in it long. Where it has to
 # judge, it needs that: with a finished thought, 7 instead of 9 of 9 verdicts were right.
@@ -190,14 +194,15 @@ class ChatLLM:
         return reply
 
     async def write(self, system, user, data):
-        async with self.turn, aclosing(self._write(system, user)) as parts:
+        ready = ANSWERING if "follow_up" in data else READY
+        async with self.turn, aclosing(self._write(system, user, ready)) as parts:
             async for part in parts:
                 yield part
 
-    async def _write(self, system, user):
+    async def _write(self, system, user, ready):
         messages, thoughts = [SystemMessage(system), HumanMessage(user)], []
         if self.free_model is not self.model:
-            thoughts = [thought(READY)]
+            thoughts = [thought(ready)]
         for last_try in (False, True):
             full, spoken, said = None, Spoken(), ""
             async with aclosing(self.free_model.astream([*messages, *thoughts])) as stream:
@@ -206,6 +211,10 @@ class ChatLLM:
                     if text := spoken.add(chunk.text):
                         said += text
                         yield text
+                        if "</think>" in said:  # it was still thinking, and all of that was no text
+                            yield None
+                            said = said.rpartition("</think>")[2].lstrip()
+                            yield said
                         if self.small and (end := in_circles(said)):
                             yield None
                             yield said[:end]

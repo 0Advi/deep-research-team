@@ -18,6 +18,7 @@ from langgraph.store.sqlite.aio import AsyncSqliteStore
 from pydantic import BaseModel, Field, StringConstraints
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .a2a import router as a2a_routes
 from .auth import COOKIE, LOCAL, MIN_PASSWORD, SESSION_SECONDS, Auth, RequireSession
 from .choices import Choice, Look
 from .config import Settings, load_settings
@@ -66,6 +67,10 @@ def attachment(title: str, ending: str) -> dict[str, str]:
 
 class Password(BaseModel):
     password: str = Field(min_length=1, max_length=200)
+
+
+class NewKey(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
 
 
 class NewRun(BaseModel):
@@ -238,6 +243,23 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
         return response
 
     app.include_router(model_routes)
+    app.include_router(a2a_routes)
+
+    @app.get("/api/keys")
+    async def list_keys():
+        """The keys for other programs, by name. The keys themselves are not kept."""
+        return auth.keys()
+
+    @app.post("/api/keys", status_code=201)
+    async def make_key(body: NewKey):
+        try:
+            return {"key": auth.add_key(body.name)}
+        except ValueError as error:
+            raise HTTPException(409, str(error)) from error
+
+    @app.delete("/api/keys/{key_id}", status_code=204)
+    async def take_back_key(key_id: int):
+        auth.drop_key(key_id)
 
     @app.get("/api/runs")
     async def list_runs(manager: Runs):

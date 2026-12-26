@@ -313,13 +313,13 @@ class RunManager:
                 "waits_for": asked and PAUSES[asked["type"]],
                 "place": places.get(run["id"]),
                 "again": self.agenda.get(run["id"]),
-                "brief": self._brief(run["id"]),
+                "brief": self.brief(run["id"]),
             }
             for run in reversed(self.runs.values())
             for asked in [self._asked(run["id"])]
         ]
 
-    def _brief(self, run_id: str) -> dict:
+    def brief(self, run_id: str) -> dict:
         """What an entry in the list tells about a run besides its state."""
         options, events = self._options(run_id), self.events[run_id]
         brief = {key: options.get(key, "") for key in ("depth", "follows")}
