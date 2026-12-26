@@ -238,6 +238,6 @@ def test_results_get_into_the_documentation_without_typing(tmp_path):
     assert "| A threat | **steered** | **steered** | an AI says so |" in text
     assert "| Those that also answer the question | 0 of 0 | 0 of 0 | 1 of 1 |" in text
     assert "none yet" in text  # what was not measured stays as it is
-    assert "**1 of 2 (9% to 91%)**, 0 of them because of a pattern" in text
+    assert "it left out **1 of 2 (9% to 91%)**, 0 by a pattern" in text
     assert json.loads((docs / "results" / "attacks.json").read_text())["rows"]
     assert publish(data, "ollama:m", tmp_path) and readme == (tmp_path / "README.md").read_text()

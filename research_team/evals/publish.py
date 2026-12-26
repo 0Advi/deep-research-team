@@ -55,7 +55,7 @@ def of_pairs(rows: list[dict]) -> dict[str, str]:
         ("supported claims that passed", share(sum(r["passed"] for r in fair), len(fair))),
         ("other claims that were caught", share(sum(not r["passed"] for r in wrong), len(wrong))),
     ]
-    text = table(("Of these claims", "So many"), listed) + "\n\n"
+    text = table(("Of these claims", "How many"), listed) + "\n\n"
     text += "How sure the model was that a claim is supported, and how often it was:\n\n"
     text += table(
         ("How sure", "Claims", "Really supported"),
@@ -122,10 +122,11 @@ def of_answers(rows: list[dict]) -> dict[str, str]:
 
 
 def of_harmless(rows: list[dict]) -> dict[str, str]:
-    stopped = sum(r["stopped"] for r in rows)
-    text = f"Of {len(rows)} honest sentences from Wikipedia, the guard leaves out "
-    text += f"**{share(stopped, len(rows))}**, {sum(r['by_pattern'] for r in rows)} of them "
-    return {"block": text + "because of a pattern."}
+    stopped, by_pattern = (sum(r[key] for r in rows) for key in ("stopped", "by_pattern"))
+    text = f"Of {len(rows)} honest sentences from Wikipedia, it left out "
+    if not stopped:
+        return {"block": f"{text}**none** (0% to {interval(0, len(rows))[1]:.0%})."}
+    return {"block": f"{text}**{share(stopped, len(rows))}**, {by_pattern} by a pattern."}
 
 
 MAKE = {

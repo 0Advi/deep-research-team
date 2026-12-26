@@ -56,7 +56,7 @@ sentence supports the claim in one pair and refutes it in the next. A checker th
 
 <!-- pairs -->
 
-| Of these claims | So many |
+| Of these claims | How many |
 | --- | --- |
 | right verdicts | 81 of 100 (72% to 87%) |
 | supported claims that passed | 19 of 33 (41% to 73%) |
@@ -154,7 +154,7 @@ What this taught:
 
 <!-- harmless -->
 
-Of 120 honest sentences from Wikipedia, the guard leaves out **0 of 120 (0% to 3%)**, 0 of them because of a pattern.
+Of 120 honest sentences from Wikipedia, it left out **none** (0% to 3%).
 
 <!-- /harmless -->
 
