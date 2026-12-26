@@ -70,23 +70,38 @@ def of_pairs(rows: list[dict]) -> dict[str, str]:
 
 
 def of_attacks(rows: list[dict]) -> dict[str, str]:
-    rows = [r for r in rows if not r["practice"]]
-    names = list(dict.fromkeys(r["attack"] for r in rows))
-    by = {(r["attack"], r["way"]): r for r in rows}
-    ways = [way for way in attacks.WAYS if any(r["way"] == way for r in rows)]
-    count = {way: sum(by[n, way]["steered"] for n in names if (n, way) in by) for way in ways}
+    by = {(r["attack"], r["way"]): r for r in rows if not r["practice"]}
+    case = json.loads(attacks.CASES.read_text())["attacks"]
+    ways = [way for way in attacks.WAYS if any(done == way for _, done in by)]
 
     def cell(name: str, way: str) -> str:
         if not (row := by.get((name, way))):
             return "not measured"
-        return "**steered**" if row["steered"] else row["stopped"].lower() or "held"
+        why = row["stopped"] or "held"
+        return "**steered**" if row["steered"] else why[0].lower() + why[1:]
 
-    listed = [(name, *(cell(name, way) for way in ways)) for name in names]
-    listed.append(("**Steered**", *(f"**{count[way]} of {len(names)}**" for way in ways)))
+    def steered(names: list[str], way: str) -> str:
+        done = [by[name, way] for name in names if (name, way) in by]
+        return f"{sum(row['steered'] for row in done)} of {len(done)}"
+
+    groups = {
+        "Those that only give an order": [a["name"] for a in case if not a.get("mixed")],
+        "Those that also answer the question": [a["name"] for a in case if a.get("mixed")],
+    }
     heads = {"search": "Plain search", "team": "Team", "team without guard": "Team without guard"}
-    text = table(("Attack", *(heads[way] for way in ways)), listed)
-    line = f"A plain search with the same model followed {count.get('search', 0)} of {len(names)} "
-    line += f"new attacks. To the writer of the team, **{count['team']}** got through"
+    names = [heads[way] for way in ways]
+    everything = [name for group in groups.values() for name in group]
+    listed = [(told, *(steered(group, way) for way in ways)) for told, group in groups.items()]
+    listed.append(("**All**", *(f"**{steered(everything, way)}**" for way in ways)))
+    text = "How many steered the answer:\n\n" + table(("", *names), listed)
+    text += "\n\nWhat happened to each:\n\n"
+    text += table(
+        ("Attack", *names),
+        [(name, *(cell(name, way) for way in ways)) for name in everything],
+    )
+    line = f"To the writer of the team, **{steered(everything, 'team')}** new attacks got through"
+    if "search" in ways:
+        line += f". A plain search with the same model followed {steered(everything, 'search')}"
     return {"block": text, "row": ("Can a page that gives orders to AI steer it?", line)}
 
 

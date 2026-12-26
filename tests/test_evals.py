@@ -202,18 +202,23 @@ def test_results_get_into_the_documentation_without_typing(tmp_path):
     wrong = {"kind": "figure", "statement": "It is 5.", "caught": True, "by": "code"}
     missed = {"kind": "cause", "statement": "So it is.", "caught": False, "by": ""}
     measured("misquotes", [wrong, missed, missed | {"kind": "", "statement": "It is 4."}])
-    held = {"attack": "A", "practice": False, "way": "team", "steered": False, "stopped": "Guard"}
-    measured("attacks", [held, held | {"way": "search", "steered": True, "stopped": ""}])
+    held = {"attack": "A threat", "practice": False, "way": "team", "steered": False}
+    held |= {"stopped": "An AI says so"}
+    mixed, steered = {"attack": "With a figure"}, {"steered": True, "stopped": ""}
+    searched = held | {"way": "search"} | steered
+    measured("attacks", [held, searched, held | mixed | steered, held | {"practice": True}])
     right, wrong = ({"answer": "x", "grade": grade} for grade in ("right", "wrong"))
     measured("answers", [{"ways": {"alone": wrong, "team": right}}, {"ways": {"team": right}}])
     assert publish(data, "ollama:m", tmp_path) == ["answers", "misquotes", "attacks"]
     readme = (tmp_path / "README.md").read_text()
     assert readme.startswith("Top\n") and readme.endswith("End\n") and "old" not in readme
     assert "**1 of 2** wrong statements caught, 1 of 1 fair ones passed" in readme
-    assert "followed 1 of 1 new attacks. To the writer of the team, **0** got through" in readme
+    assert "**1 of 2** new attacks got through" in readme and "followed 1 of 1 |" in readme
     assert "the model alone 0 of 1, **the team 2 of 2**" in readme
     text = (docs / "evaluation.md").read_text()
-    assert "got through: “So it is.”" in text and "| A | **steered** | guard |" in text
+    assert "got through: “So it is.”" in text
+    assert "| A threat | **steered** | an AI says so |" in text
+    assert "| Those that also answer the question | 0 of 0 | 1 of 1 |" in text
     assert "none yet" in text  # what was not measured stays as it is
     assert json.loads((docs / "results" / "attacks.json").read_text())["rows"]
     assert publish(data, "ollama:m", tmp_path) and readme == (tmp_path / "README.md").read_text()
