@@ -205,10 +205,12 @@ async def take(manager: RunManager, params: dict) -> str:
         raise invalid("Send a message with parts.")
     texts = [p["text"] for p in message["parts"] if isinstance(p, dict) and p.get("text")]
     question = " ".join(" ".join(map(str, texts)).split())
-    if not 3 <= len(question) <= LONGEST and not message.get("taskId"):
-        raise invalid(f"Send a question as text, with 3 to {LONGEST} characters.")
     if run_id := message.get("taskId"):
+        if not question:
+            raise invalid("Send your answer as text.")
         return answer(manager, known(manager, {"id": run_id}), question)
+    if not 3 <= len(question) <= LONGEST:
+        raise invalid(f"Send a question as text, with 3 to {LONGEST} characters.")
     about = (params.get("metadata") or {}) | (message.get("metadata") or {})
     depth = about.get("depth", "normal")
     if depth not in DEPTHS:
@@ -219,6 +221,8 @@ async def take(manager: RunManager, params: dict) -> str:
         if not same:
             raise invalid("There is no such context. Leave it out to begin a new one.")
         follows = next((i for i in reversed(same) if manager.runs[i]["status"] == "done"), "")
+        if not follows:  # a new task would be in a context of its own, against the protocol
+            raise unsupported("Nothing in this context is finished yet, so nothing can follow it.")
     run = await manager.create(question, auto_approve=True, depth=depth, follows=follows)
     return run["id"]
 

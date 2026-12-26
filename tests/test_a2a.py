@@ -110,6 +110,8 @@ def test_a_plan_that_waits_can_be_changed_and_approved(agent):
     status = agent("GetTask", {"id": run})["status"]
     assert status["state"] == "TASK_STATE_INPUT_REQUIRED"
     assert "limitations" in status["message"]["parts"][0]["text"]
+    assert agent("SendMessage", message("What about Norway?", contextId=run))["code"] == -32004
+    assert agent("SendMessage", message(" ", taskId=run))["code"] == -32602
     changed = agent("SendMessage", message("Look at Norway", taskId=run))["task"]
     assert "Look at Norway" in changed["status"]["message"]["parts"][0]["text"]
     done = agent("SendMessage", message("Yes!", taskId=run))["task"]
