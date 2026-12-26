@@ -39,7 +39,7 @@ and then by a model. What doesn't hold is corrected, replaced by the quote itsel
 <!-- /results -->
 
 All of this with `qwen3:4b` on a MacBook Air with an M1 chip and 8 GB. The samples are small, and
-[how it was measured](docs/evaluation.md) tells what went wrong, too. A quick look takes between 83 and 125 seconds on
+[how it was measured](docs/evaluation.md) tells what went wrong, too. A quick look takes between 63 and 125 seconds on
 that laptop, and a report on three questions 5.5 minutes.
 
 ## What you can do with a report
@@ -99,7 +99,7 @@ graph LR
 LangGraph holds the team together: parallel branches, pauses for you, a checkpoint after every step. The rest follows
 from one rule: **plain code where it can, a model only where it must.** Code searches, reads, finds the sentences that
 could matter, and checks figures and quotes. The model plans, says yes or no to single sentences, and writes. That made
-a quick look on the same laptop four times faster, and a quote can't be made up, because nobody copies it by hand.
+a quick look on the same laptop three to seven times faster, and a quote can't be made up, because nobody copies it.
 
 | Read more about | |
 |---|---|

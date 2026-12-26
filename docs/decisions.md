@@ -21,7 +21,7 @@ that time the model was copying quotes and thinking about which tool to use.
 
 **The choice.** Plain code searches, reads, picks the sentences that could matter, and checks figures, quotes and
 citations. The model finds words to search with, says yes or no to single sentences, and writes. A quick look went from
-438 seconds to between 83 and 125 on the same laptop, and since then a quote can't be wrong, because nobody copies it.
+438 seconds to between 63 and 125 on the same laptop, and since then a quote can't be wrong, because nobody copies it.
 
 **The price.** Two researchers instead of one: large models keep their loop of tools (`researcher.py`), because they use
 it well.

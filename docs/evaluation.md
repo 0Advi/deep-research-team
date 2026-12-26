@@ -172,7 +172,7 @@ Measured on the same laptop in December 2026, at normal power:
 
 | | Before plain code did the legwork | Since then |
 |---|---|---|
-| A quick look at the same question | 438 s | 83 to 125 s |
+| A quick look | 438 s | 63 to 125 s in six runs |
 | A report | about 24 min for 2 questions | 5.5 min for 3 questions |
 
 On battery in low-power mode, the same model writes four times slower.
