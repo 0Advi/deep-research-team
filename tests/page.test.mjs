@@ -216,7 +216,7 @@ test("while the team works, the page says who does what, and what is known so fa
   assert.match(page(), /^1 Researcher 1 Searching the web for “x”/);
   assert.doesNotMatch(page(), /known so far/);
   // Sentences that look good so far are shown at once, and replaced by what the researcher keeps of them.
-  more(run, ["judged", { id: "1", sure: 0.2 }], ["judged", { id: "1", sure: 0.9, quote: "A saves.", url: "https://a.example", title: "A" }]);
+  more(run, ["judged", { id: "1", sure: 0.2, passed: false }], ["judged", { id: "1", sure: 0.9, quote: "A saves.", url: "https://a.example", title: "A" }]);
   assert.match(page(), /What is known so far The model finds that these sentences help\..*A saves\./);
   const [a, b] = ["https://a.example", "https://b.example"];
   more(run, findings("2", found("2-1", "A saves.", { url: a, title: "A" }), found("2-2", "B costs.", { url: b, title: "B" })),
@@ -316,10 +316,10 @@ test("statements are inked one by one while the fact checker goes through a draf
     ["draft", { text: "One [1]. Two [1]. Three [1]." }], ["fact_check", { count: 3 }]);
   const text = () => String(reportOf(run, {}).flat(9).filter(Boolean).join(""));
   assert.match(text(), /comparing 3 statements/);
-  more(run, ["checked", { n: 0, statement: "One.", sure: 0.93 }], ["checked", { n: 2, statement: "Three.", sure: 0.2 }]);
+  more(run, ["checked", { n: 0, statement: "One.", sure: 0.93, passed: true }], ["checked", { n: 2, statement: "Three.", sure: 0.2, passed: false }]);
   assert.match(text(), /at statement 3 of 3.*<i\.ok><\/i><i><\/i><i\.bad>.*<span\.ok>One.*<\/span> Two.*<span\.doubt>Three/);
   assert.equal(headline(run), "Checking 3 statements");
-  more(run, ["checked", { n: 1, statement: "Two.", sure: 0.5 }]);
+  more(run, ["checked", { n: 1, statement: "Two.", sure: 0.5, passed: true }]);
   assert.equal(headline(run), "Putting 1 statement right");
   more(run, ["repair", {}], ["report", { report: "One [1].", sources: [], doubts: [], corrected: [{ before: "Three.", after: "3.", reason: "x" }] }]);
   assert.equal(note(run, "check1"), "Checked 3 statements, put 1 right");

@@ -68,7 +68,10 @@ log = logging.getLogger(__name__)
 MEMORY = ("reports",)
 MAX_REWRITES = 1
 MOST_CORRECTED = 6  # statements that a small model puts right in one reply
-PASSES = 0.5  # how sure a small model has to be that the quotes say what a statement says
+# How sure a small model has to be that the quotes say what a statement says. It is too modest: of
+# 16 claims in a public test set that it was 20 to 60 percent sure of, 13 were right. So this is
+# enough, and still nearly everything that is wrong is caught (docs/evaluation.md).
+PASSES = 0.25
 SKIPPED = "Not researched, because you asked for the report before that"
 NO_EVIDENCE = (
     "## Short answer\n\nNo usable evidence was found for this question, so there is nothing "
@@ -562,7 +565,8 @@ async def fact_check(state: ResearchState, runtime: Runtime[Deps]) -> dict:
 
     def fared(i: int, sure: float) -> None:
         """Tell the page how a statement fared. It inks the draft one by one as they pass."""
-        emit("checked", n=i, statement=statements[i]["text"], sure=round(sure, 2))
+        passed = sure >= PASSES
+        emit("checked", n=i, statement=statements[i]["text"], sure=round(sure, 2), passed=passed)
 
     for i, statement in enumerate(statements):
         if reason := (

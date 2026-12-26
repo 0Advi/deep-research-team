@@ -51,7 +51,7 @@ export function filled(log) {
       const end = next("repair", "report", "rewrite", "status"), list = blocks(drafted(last)).flatMap(({ text, items, rows }) =>
         [text, ...(items ?? []).map((item) => item.text), ...(rows ?? []).flat()].filter(Boolean).flatMap(statements)).map(({ statement }) => statement);
       const bad = new Set([...(last.doubts ?? []).map(({ statement }) => statement), ...(last.corrected ?? []).map(({ before }) => before)]);
-      if (end) found.push(...between(t, end.t, list.slice(0, event.count).map((statement, n) => ({ type: "checked", n, statement, sure: bad.has(statement) ? 0.1 : 0.9 }))));
+      if (end) found.push(...between(t, end.t, list.slice(0, event.count).map((statement, n) => ({ type: "checked", n, statement, passed: !bad.has(statement) }))));
     }
   });
   return found.sort((a, b) => a.t - b.t);

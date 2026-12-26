@@ -185,8 +185,8 @@ export const reducers = {
     if (run.drafts.length) run.drafts.at(-1).count = count;
     run.verdicts = new Map();
   },
-  checked(run, { n, statement, sure }) {
-    run.verdicts.set(n, { statement, passed: sure >= 0.5 });
+  checked(run, { n, statement, passed }) {
+    run.verdicts.set(n, { statement, passed });
   },
   repair(run) {
     run.repaired = true;

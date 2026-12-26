@@ -537,6 +537,7 @@ function goTo(part) {
   if (!part) return scrollTo(0, 0);
   const [, n] = part.match(/^h(-?\d+)$/) ?? [], place = $(n ? headings(run)[n]?.id ?? "report" : part);
   if (!place) return;
+  if (view.note && !place.closest(".prose")) view.toggleNote(null); // it belongs to the text, and would lie over the rest
   toggleRail(false);
   for (let box = place.closest("details"); box; box = box.parentElement.closest("details")) box.open = true;
   place.scrollIntoView();

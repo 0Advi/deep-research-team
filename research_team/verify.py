@@ -308,9 +308,12 @@ def without_end(draft: str) -> str:
     return re.split(r"(?mi)^#+\s*open questions", draft)[0].rstrip()
 
 
+# A figure, and not the end of a name such as COVID-19, Omega-3 or CO2
+FIGURE = re.compile(r"(?<![\dA-Za-z])(?<![A-Za-z]-)\d+(?:[.,]\d+)*|(?<=\b(?:mid|pre)-)\d+", re.I)
+
+
 def numbers(text: str) -> set[str]:
-    found = re.findall(r"\d+(?:[.,]\d+)*", text)
-    return {re.sub(r"\.0+$", "", n.replace(",", "")) for n in found}
+    return {re.sub(r"\.0+$", "", n.replace(",", "")) for n in FIGURE.findall(text)}
 
 
 # Words in front of a figure that stands for others: "more than 190" is true of 198.
@@ -337,7 +340,7 @@ def compared(text: str, quotes: str) -> set[str]:
     """The figures of a statement that only bound or round one that the quotes give. Whether it is
     the right one is a matter of meaning, and so for the model."""
     theirs, found = [as_number(n) for n in numbers(quotes)], set()
-    for m in re.finditer(r"\d+(?:[.,]\d+)*", text):
+    for m in FIGURE.finditer(text):
         before = text[: m.start()].rstrip("$£€₹~ ")
         [figure] = numbers(m[0])
         ours = as_number(figure)

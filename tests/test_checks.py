@@ -425,6 +425,18 @@ def test_a_figure_may_bound_or_round_one_that_the_quote_gives(statement, fine):
     assert (objection is None) == fine
 
 
+def test_the_figure_in_a_name_is_no_figure():
+    source = {"n": 1, "evidence": [{"quote": "The virus reached 4321 people by mid-2020."}]}
+
+    def objection(text):
+        return unsupported_numbers({"text": text, "cited": [1]}, [source])
+
+    assert objection("COVID-19 reached 4,321 people by 2020.") is None
+    assert objection("Omega-3, B12 and CO2 were not looked at.") is None
+    assert "2021" in objection("It reached 4321 people by mid-2021.")
+    assert "19" in objection("It reached 19 people.")
+
+
 def test_a_range_of_citations_names_each_of_them():
     assert ranges_spelled_out("It works [1-3]. So [2] and [4 – 5].") == (
         "It works [1, 2, 3]. So [2] and [4, 5]."
