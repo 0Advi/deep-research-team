@@ -5,7 +5,7 @@
 #edition a:hover { text-decoration-thickness: 2px; }
 #examples { display: block !important; } /* here they are the questions that can be asked */
 /* Nothing can be added to a recording, and there is nobody to sign out. */
-.places, #kept, #sign-out, .foot .choices, .foot .select, .foot .begin > label, #pace { display: none !important; }
+.places, #before, #kept, #sign-out, .foot .choices, .foot .select, .foot .begin > label, #pace { display: none !important; }
 .foot { justify-content: end; }
 #ask .paper .foot { display: flex; }
 @media (min-width: 60em) { .front:has(#ask) { grid-template-columns: minmax(0, 1fr); } }
