@@ -25,6 +25,7 @@ from .graph import build_graph
 from .library import Library
 from .models import Models
 from .researcher import Deps
+from .runs import RESEARCHERS
 from .sources import independent
 from .verify import cited_statements
 
@@ -59,7 +60,7 @@ async def run_one(graph, deps: Deps, case: dict, number: int) -> dict:
             {
                 "configurable": {"thread_id": str(number)},
                 "callbacks": [usage],
-                "max_concurrency": deps.parallel,
+                "max_concurrency": RESEARCHERS,
                 "recursion_limit": 60,
             },
             context=deps,

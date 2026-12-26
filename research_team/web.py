@@ -6,12 +6,12 @@ re-resolved to something private between the check and the request.
 """
 
 import asyncio
-import html
 import ipaddress
 import re
 import socket
 import textwrap
-from urllib.parse import quote
+import time
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import trafilatura
@@ -21,11 +21,17 @@ from ddgs.exceptions import DDGSException
 
 from .library import pdf_pages, safe_xml
 
-MAX_BYTES, MAX_REDIRECTS, SEARCH_ATTEMPTS = 5_000_000, 5, 3
+MAX_BYTES, MAX_REDIRECTS = 5_000_000, 5
+# The free search engines turn programs away that ask too often. Yahoo answered when no other did,
+# so it goes first. Each entry is whom to ask, and how many seconds to wait before that.
+SEARCH_ATTEMPTS = (("yahoo", 0), ("auto", 0.5), ("yahoo", 3))
+APART = 1.2  # seconds between the starts of two searches
+MOST_RESULTS = 10
 USER_AGENT = "Mozilla/5.0 (compatible; research-reader/1.0)"
 LINK = re.compile(r"https?://[^\s<>\"']+")
-DOI = re.compile(r"https?://(?:dx\.)?doi\.org/(10\.\S+)")
-SHORTEST_PAPER = 4_000  # characters. Less than that is most likely only the abstract
+AD = re.compile(r"bing\.com/aclick|duckduckgo\.com/y\.js|googleadservices\.|google\.[a-z.]+/aclk")
+# In front of the text of a search result: "Jul 8, 2026 · " or "3 days ago · "
+DATED = re.compile(r"(?:([A-Z][a-z]{2} \d{1,2}, \d{4})|(\d+) (hour|day|week)s? ago) [·—-]+ ")
 PUBLISHED = re.compile(r"Published: (\d{4}-\d\d-\d\d)\n")
 
 # On Yahoo's page, some results contain all the results after them. `ddgs` takes every text inside
@@ -139,7 +145,7 @@ def article_text(body: bytes) -> str:
     return "\n".join(" ".join("".join(part.itertext()).split()) for part in parts)
 
 
-async def _ask(address: str, **params) -> dict:
+async def ask(address: str, **params) -> dict:
     """What a public service answers, or nothing."""
     headers = {"User-Agent": USER_AGENT}
     try:
@@ -152,35 +158,9 @@ async def _ask(address: str, **params) -> dict:
     return answer if isinstance(answer, dict) else {}
 
 
-async def open_copy(doi: str) -> tuple[str, str] | None:
-    """The full text of a paper and where it is, if somebody keeps a free copy of it."""
-    work = await _ask(
-        f"https://api.openalex.org/works/doi:{quote(doi)}", select="ids,best_oa_location,locations"
-    )
-    places: dict[str, str] = {}  # what to load -> what to show
-    if number := re.search(r"\d+$", (work.get("ids") or {}).get("pmcid") or ""):
-        archive = "https://www.ebi.ac.uk/europepmc/webservices/rest"
-        shown = f"https://europepmc.org/article/PMC/PMC{number[0]}"
-        places[f"{archive}/PMC{number[0]}/fullTextXML"] = shown
-    known = [work.get("best_oa_location"), *(work.get("locations") or [])]
-    free = [place for place in known if place and place.get("is_oa")]
-    for kind in ("pdf_url", "landing_page_url"):
-        for place in free:
-            if (link := place.get(kind)) and not DOI.match(link):
-                places.setdefault(link, link)
-    for link, shown in list(places.items())[:3]:
-        try:
-            text = await fetch_page(link)
-        except FetchError:
-            continue
-        if len(text) >= SHORTEST_PAPER:
-            return text, shown
-    return None
-
-
 async def archived_copy(link: str) -> tuple[str, str] | None:
     """What the Internet Archive has kept of a page, and where."""
-    answer = await _ask("https://archive.org/wayback/available", url=link)
+    answer = await ask("https://archive.org/wayback/available", url=link)
     found = (answer.get("archived_snapshots") or {}).get("closest") or {}
     if found.get("status") != "200":
         return None
@@ -193,74 +173,61 @@ async def archived_copy(link: str) -> tuple[str, str] | None:
         return None
 
 
-def paper(item: dict) -> dict:
-    """One Crossref record as a search result. Abstracts arrive as XML."""
-    abstract = html.unescape(re.sub(r"<[^>]+>", " ", item["abstract"]))
-    year = (item.get("issued", {}).get("date-parts") or [[None]])[0][0]
-    details = ", ".join(str(d) for d in [*item.get("container-title", [])[:1], year] if d)
-    title = textwrap.shorten(html.unescape(item["title"][0]), 110)
-    return {
-        "url": f"https://doi.org/{item['DOI']}",
-        "title": f"{title} ({details})" if details else title,
-        "text": re.sub(r"\s+", " ", abstract).strip()[:2500],
-        "date": str(year or ""),
-        "authors": authors(item.get("author", [])),
-    }
+_free_from = 0.0  # when the next search may start
 
 
-def authors(people: list[dict]) -> str:
-    """Names as reference managers want them: "Meyer, Anna and Kim, Bo"."""
-    names = [", ".join(filter(None, (p.get("family"), p.get("given")))) for p in people]
-    return " and ".join(name for name in names if name)
+async def _in_turn() -> None:
+    """Wait until enough time has gone by since the last search began."""
+    global _free_from
+    start = max(time.monotonic(), _free_from)
+    _free_from = start + APART
+    await asyncio.sleep(start - time.monotonic())
 
 
-async def search_papers(query: str, limit: int = 5) -> list[dict]:
-    """Return [{url, title, text, date}] of journal articles, with abstracts, from Crossref."""
-    params = {
-        "query.bibliographic": query,
-        "rows": limit,
-        "filter": "has-abstract:true,type:journal-article",
-        "select": "DOI,title,abstract,issued,container-title,author",
-    }
-    try:
-        async with httpx.AsyncClient(timeout=30) as client:
-            response = await client.get("https://api.crossref.org/works", params=params)
-            response.raise_for_status()
-            items = response.json()["message"]["items"]
-    except (httpx.HTTPError, ValueError, KeyError) as e:
-        raise FetchError(f"The search for papers failed ({type(e).__name__})") from e
-    return [paper(i) for i in items if i.get("title") and i.get("abstract")]
-
-
-async def search_web(query: str, tavily_key: str | None = None, limit: int = 6) -> list[dict]:
-    """Return [{url, title, text}] for a query, using Tavily if a key is set."""
+async def search_web(query: str, tavily_key: str | None = None) -> list[dict]:
+    """Return [{url, title, text, date}] for a query, using Tavily if a key is set."""
     if tavily_key:
         try:
             async with httpx.AsyncClient(timeout=30) as client:
                 response = await client.post(
                     "https://api.tavily.com/search",
                     headers={"Authorization": f"Bearer {tavily_key}"},
-                    json={"query": query, "max_results": limit},
+                    json={"query": query, "max_results": MOST_RESULTS},
                 )
                 response.raise_for_status()
         except httpx.HTTPError as e:
             raise FetchError(f"Tavily search failed ({type(e).__name__})") from e
         return [
-            {"url": r["url"], "title": r["title"], "text": r["content"]}
+            {"url": r["url"], "title": r["title"], "text": r["content"], "date": ""}
             for r in response.json()["results"]
         ]
-    # The free engines often answer "no results" to a query that works a moment later.
-    for attempt in range(SEARCH_ATTEMPTS):
+    problem: Exception | None = None
+    for engine, wait in SEARCH_ATTEMPTS:
+        await asyncio.sleep(wait)
+        await _in_turn()
+        ask_ = DDGS(timeout=10).text
         try:
             async with asyncio.timeout(30):
-                rows = await asyncio.to_thread(DDGS(timeout=10).text, query, max_results=limit)
-            break
+                rows = await asyncio.to_thread(
+                    ask_, query, max_results=MOST_RESULTS, backend=engine
+                )
         except (DDGSException, TimeoutError) as e:
-            if attempt == SEARCH_ATTEMPTS - 1:
-                raise FetchError("The search returned nothing. Try different words") from e
-            await asyncio.sleep(attempt + 1)
-    return [
-        {"url": r["href"], "title": textwrap.shorten(r["title"], 110), "text": r["body"]}
-        for r in rows
-        if r["href"]
-    ]
+            problem = e
+            continue
+        return [found_on_web(r) for r in rows if r["href"] and not AD.search(r["href"])]
+    raise FetchError("The search returned nothing. Try different words") from problem
+
+
+def found_on_web(row: dict) -> dict:
+    """A search result. Some engines put its date in front of the text, and there it would get into
+    quotes."""
+    text, date = row["body"], ""
+    if dated := DATED.match(text):
+        text = text[dated.end() :]
+        if dated[1]:
+            date = datetime.strptime(dated[1], "%b %d, %Y").date().isoformat()
+        else:
+            ago = timedelta(**{f"{dated[3]}s": int(dated[2])})
+            date = (datetime.now(UTC) - ago).date().isoformat()
+    title = textwrap.shorten(row["title"], 110)
+    return {"url": row["href"], "title": title, "text": text, "date": date}

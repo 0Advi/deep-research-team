@@ -54,7 +54,7 @@ def deps(tmp_path):
         return None
 
     deps.search, deps.fetch = search, fetch
-    deps.open_copy = deps.archived_copy = no_copy
+    deps.open_copy = deps.archived_copy = deps.look_up = no_copy
     return deps
 
 

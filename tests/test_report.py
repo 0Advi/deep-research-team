@@ -4,6 +4,7 @@ import asyncio
 
 from test_api import follow, until
 
+from research_team import runs
 from research_team.choices import LEFT_OUT
 from research_team.report import bibtex, report_page, report_sources
 from research_team.web import FetchError
@@ -97,9 +98,9 @@ def test_all_kinds_of_files_can_be_downloaded(open_client):
         assert client.get(f"{url}.exe").status_code == 422
 
 
-def test_the_report_can_be_written_before_everyone_is_back(open_client, deps):
+def test_the_report_can_be_written_before_everyone_is_back(open_client, deps, monkeypatch):
     act, gates = deps.llm.act, [asyncio.Event(), asyncio.Event()]
-    deps.llm.parallel = 1  # one researcher after another, as on a small computer
+    monkeypatch.setattr(runs, "RESEARCHERS", 1)  # one after another, so that the last one waits
     asked = []
 
     async def wait(messages, tools, data):

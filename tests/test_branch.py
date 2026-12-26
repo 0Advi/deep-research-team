@@ -62,7 +62,7 @@ def test_only_new_questions_are_researched(open_client, asked):
         run, events = branch(
             client, url, plan=[second, first.upper(), NEW], choices={dropped: "drop"}
         )
-        assert set(asked) - {"FactCheck"} == {NEW, "Extraction", "Review"}
+        assert set(asked) - {"FactCheck"} == {NEW, "Extraction", "Review", "Stances"}
         old_id = url.split("/")[-1]
         assert run["branch_of"] == old_id and run["question"] == RUN["question"]
         first_event = events[0]

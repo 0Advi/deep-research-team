@@ -1,4 +1,6 @@
+import asyncio
 import json
+import math
 import socket
 
 import httpx
@@ -9,16 +11,22 @@ from ollama import AsyncClient
 from research_team import web
 from research_team.errors import ModelCutOffError, explain, is_transient
 from research_team.library import Library, relevant_parts
-from research_team.llm import ChatLLM, Model
-from research_team.schemas import Extraction, FactCheck, Review, Ruling
+from research_team.llm import ChatLLM, Model, bounded, chances
+from research_team.papers import from_crossref
+from research_team.schemas import Corrections, Extraction, FactCheck, Outlook, Ruling
 from research_team.verify import (
+    by_sentence,
     citation_problems,
+    cite_quotes,
     cited_statements,
     number_sources,
     quote_in_text,
+    replace_statement,
     strip_unknown_citations,
     tidy_findings,
     unsupported_numbers,
+    without_citations,
+    without_end,
 )
 
 TEXT = 'The study, run in 2023, found "savings of 24 percent" across 77 homes in Norway.'
@@ -127,24 +135,56 @@ async def test_mixed_dns_answers_are_refused(monkeypatch):
 
 
 async def test_flaky_search_is_retried(monkeypatch):
-    answers = [web.DDGSException("No results found."), None]
+    answers, engines = [web.DDGSException("No results found."), None], []
 
     class FakeSearch:
         def __init__(self, timeout):
             pass
 
-        def text(self, query, max_results):
+        def text(self, query, max_results, backend):
+            engines.append(backend)
             if error := answers.pop(0):
                 raise error
-            return [{"href": "https://example.com", "title": "Long " * 60, "body": "b"}]
+            return [
+                {"href": "https://www.bing.com/aclick?ld=1", "title": "Buy pumps", "body": "Ad"},
+                {"href": "https://example.com", "title": "Long " * 60, "body": "b"},
+            ]
 
     async def no_wait(_):
         pass
 
     monkeypatch.setattr(web, "DDGS", FakeSearch)
     monkeypatch.setattr(web.asyncio, "sleep", no_wait)
-    [result] = await web.search_web("q")
+    [result] = await web.search_web("q")  # without the advertisement
     assert answers == [] and len(result["title"]) <= 110
+    assert engines == ["yahoo", "auto"]  # first the one that answers most reliably
+
+
+async def test_searches_keep_their_distance(monkeypatch):
+    waits = []
+
+    async def wait(seconds):
+        waits.append(seconds)
+
+    monkeypatch.setattr(web, "_free_from", 0.0)
+    monkeypatch.setattr(web.asyncio, "sleep", wait)
+    for _ in range(3):
+        await web._in_turn()
+    assert waits == pytest.approx([0, web.APART, 2 * web.APART], abs=0.1)
+
+
+@pytest.mark.parametrize(
+    ("body", "text", "date"),
+    [
+        ("Jul 8, 2026 · Pumps save money.", "Pumps save money.", "2026-07-08"),
+        ("Pumps save money since Jul 8, 2026.", "Pumps save money since Jul 8, 2026.", ""),
+    ],
+)
+def test_the_date_in_front_of_a_search_result_is_no_part_of_it(body, text, date):
+    found = web.found_on_web({"href": "https://a.example", "title": "T", "body": body})
+    assert (found["text"], found["date"]) == (text, date)
+    recent = web.found_on_web({"href": "https://a.example", "title": "T", "body": "2 days ago · A"})
+    assert recent["text"] == "A" and recent["date"] >= "2026-12"
 
 
 def test_a_search_result_only_says_what_its_own_page_says():
@@ -174,31 +214,56 @@ class Thinkers:
     """A local model with and without thinking. `asked` tells which of the two had to answer."""
 
     def __init__(self, ends="stop", **answer):
-        self.llm, self.asked = ChatLLM(QWEN), []
+        self.llm, self.asked, self.messages = ChatLLM(QWEN), [], []
 
         class Model:
             def __init__(self, thinks):
                 self.thinks = thinks
 
-            def with_structured_output(self, schema, **_):
-                self.schema = schema
+            def with_structured_output(self, form, **_):
+                self.form = form
                 return self
 
-            async def ainvoke(model, _):
-                self.asked.append((model.schema.__name__, model.thinks))
-                raw = AIMessage(
-                    "", response_metadata={"done_reason": ends if model.thinks else "stop"}
-                )
-                return {"raw": raw, "parsed": model.schema.model_construct(**answer)}
+            async def ainvoke(model, messages):
+                self.asked.append((model.form["title"], model.thinks))
+                self.messages.append(messages)
+                why = {"done_reason": ends if model.thinks else "stop"}
+                raw = AIMessage(json.dumps(answer), response_metadata=why)
+                return {"raw": raw, "parsed": answer}
 
         self.llm.model, self.llm.free_model = Model(False), Model(True)
 
 
-async def test_a_local_model_thinks_before_it_rules_and_only_then():
-    local = Thinkers()
-    for schema in (Ruling, Review, FactCheck):
-        await local.llm.decide(schema, "", "", {})
-    assert local.asked == [("Ruling", True), ("Review", False), ("FactCheck", False)]
+@pytest.mark.parametrize(
+    ("schema", "answer", "thinks", "finished"),
+    [
+        (Ruling, {"verdict": "both", "reason": "Different homes."}, True, False),
+        (FactCheck, {"checks": []}, False, False),  # it judges while it writes down the reasons
+        (Corrections, {"corrections": []}, False, True),
+    ],
+)
+async def test_a_local_model_thinks_before_it_rules_and_only_then(schema, answer, thinks, finished):
+    local = Thinkers(**answer)
+    assert await local.llm.decide(schema, "s", "u", {}) == answer
+    assert local.asked == [(schema.__name__, thinks)]
+    [messages] = local.messages
+    assert isinstance(messages[-1], AIMessage) == finished
+    assert ("on one line" in messages[0].text) == finished
+
+
+async def test_a_text_that_is_cut_at_its_limit_ends_like_a_text():
+    long = "The evidence is good for homes in the north. " * 20
+    endless = ("What " + "of it " * 40)[:170]
+    local = Thinkers(assessment=long[:320], gaps=[{"question": endless, "why": "x"}])
+    said = await local.llm.decide(Outlook, "", "", {})
+    assert said["assessment"].endswith("in the north.") and len(said["assessment"]) < 320
+    assert said["gaps"][0]["question"].endswith("of…")
+    form = bounded(Outlook.model_json_schema())
+    assert form["properties"]["assessment"]["maxLength"] == 320
+    question = form["$defs"]["PlannedQuestion"]["properties"]["question"]
+    assert question["maxLength"] == 170
+    verdict = bounded(FactCheck.model_json_schema())["$defs"]["StatementCheck"]["properties"]
+    assert "maxLength" not in verdict["verdict"] and "maxLength" in verdict["reason"]
 
 
 async def test_a_ruling_that_gets_lost_in_thought_is_asked_for_again():
@@ -324,11 +389,24 @@ async def test_a_local_model_that_is_lost_in_thought_has_to_write(so_far):
     # None: forget what came before
     assert [t async for t in llm.write("s", "u", {})] == [*so_far, None, "The answer ", "[1]."]
     first, second = (body["messages"] for body in asked)
-    assert [m["role"] for m in first] == ["system", "user"] and second[:2] == first
-    [thoughts] = second[2:]
-    assert thoughts["role"] == "assistant" and not thoughts.get("content")
-    assert 0 < len(thoughts["thinking"]) < 10_000 and thoughts["thinking"].endswith("Hmm. ")
+    assert [m["role"] for m in first] == ["system", "user", "assistant"] and second[:2] == first[:2]
+    # At first it goes on behind a finished thought, so that it writes at once. If it thinks all the
+    # same, it goes on behind its own thoughts.
+    assert "I will now write" in first[2]["thinking"] and not first[2].get("content")
+    assert not second[2].get("content") and len(second) == 3
+    assert 0 < len(second[2]["thinking"]) < 10_000 and second[2]["thinking"].endswith("Hmm. ")
     assert all(body["think"] for body in asked)
+
+
+async def test_a_text_that_goes_round_in_circles_is_cut():
+    start = "Pumps save money [1]. " + "It depends on the price of gas, and that differs. " * 3
+    again = "They work in cold places, too, as many tests by several institutes have shown [2]. "
+    llm, _ = fake_ollama([{"content": start}, *[{"content": again}] * 40, "length"])
+    parts = [part async for part in llm.write("s", "u", {})]
+    assert None in parts and len(parts) < 15  # it was not listened to until the end
+    text = parts[-1]
+    assert text.startswith("Pumps save money [1].") and text.count("They work in cold places") == 1
+    assert text.rstrip().endswith("[2].")
 
 
 @pytest.mark.parametrize("replies", [[[THOUGHTS, "length"]] * 2, [[{"content": "a"}, "length"]]])
@@ -423,14 +501,17 @@ def test_paper_records_become_plain_text():
         "container-title": ["Energy"],
         "author": [{"family": "Meyer", "given": "Anna"}],
     }
-    assert web.paper(record) == {
+    assert from_crossref(record) == {
         "url": "https://doi.org/10.1/x",
         "title": "Heat & cold (Energy, 2025)",
         "text": "Savings were 24 percent.",
         "date": "2025",
         "authors": "Meyer, Anna",
+        "study": "research paper",
+        "worth": 1.0,
     }
-    assert web.paper(record | {"issued": {"date-parts": [[None]]}})["title"].endswith("(Energy)")
+    undated = from_crossref(record | {"issued": {"date-parts": [[None]]}})
+    assert undated["title"].endswith("(Energy)")
 
 
 def provider_error(name, status=None):
@@ -478,3 +559,95 @@ def test_errors_of_providers_are_understood(error, again, says):
 def test_a_claim_never_says_the_opposite_of_its_quote(claim, quote, kept):
     [found] = tidy_findings([{"claim": claim, "quote": quote, "source": "E1"}], 6)
     assert found["claim"] == (claim if kept else quote)
+
+
+@pytest.mark.parametrize(
+    ("top", "said", "odds"),
+    [
+        ([(" yes", 0.75), (" No", 0.25)], " yes", {"yes": 0.75, "no": 0.25}),
+        ([(" It", 0.6), ("yes", 0.1), (" yes", 0.2), (" no", 0.1)], "", {"yes": 0.75, "no": 0.25}),
+        ([(" It", 0.99), (" yes", 0.01)], " It", {}),  # it says something else
+        (None, " No", {"yes": 0, "no": 1}),  # an older Ollama tells no more than the word
+        (None, " It", {}),
+    ],
+)
+async def test_a_local_model_tells_how_sure_it_is(top, said, odds):
+    llm, asked = ChatLLM(QWEN), []
+
+    def answer(request):
+        asked.append(json.loads(request.content))
+        line = {"message": {"role": "assistant", "content": said}, "done": False}
+        if top:
+            best = [{"token": token, "logprob": math.log(p)} for token, p in top]
+            line["logprobs"] = [best[0] | {"top_logprobs": best}]
+        end = {"message": {"role": "assistant", "content": ""}, "done": True}
+        return httpx.Response(200, text=f"{json.dumps(line)}\n{json.dumps(end)}")
+
+    llm.judge._async_client = AsyncClient(transport=httpx.MockTransport(answer))
+    heard = []
+    [found] = await llm.odds("Is it so?", ["Heat pumps save money."], lambda *it: heard.append(it))
+    assert found == pytest.approx(odds) and heard == [(0, found)]
+    [body] = asked
+    assert body["options"]["num_predict"] == 1 and body["logprobs"] and body["think"]
+    last = body["messages"][-1]
+    assert (last["role"], last["content"]) == ("assistant", "Answer:") and last["thinking"]
+
+
+async def test_a_longer_word_is_known_by_its_first_piece():
+    reply = AIMessage(" un", response_metadata={"logprobs": []})
+    assert chances(reply, ("yes", "no", "unclear"))["unclear"] == 1
+
+
+async def test_a_local_model_is_asked_one_thing_at_a_time():
+    llm, at_work = ChatLLM(QWEN), []
+
+    class Model:
+        async def ainvoke(self, _):
+            at_work.append(1)
+            assert len(at_work) == 1
+            await asyncio.sleep(0.01)
+            at_work.pop()
+            return AIMessage(" yes")
+
+    llm.judge = Model()
+    await asyncio.gather(*(llm.odds("s", ["a", "b"]) for _ in range(3)))
+    assert not at_work
+
+
+DRAFT = """## Short answer
+
+Homes saved 24 percent [1]. Pumps are quiet. "Most" pay less. [2, 3]
+
+- **Gas:** no savings [2]
+1. Ask for the output at minus 15 degrees in the coldest weeks
+
+## Open questions
+
+- What do pumps cost in the coldest weeks?"""
+
+
+def test_a_single_statement_can_be_replaced():
+    assert by_sentence(DRAFT, lambda sentence: sentence) == DRAFT
+    new = replace_statement(DRAFT, "Homes saved 24 percent.", "Some homes saved 24 percent")
+    assert "\nSome homes saved 24 percent [1]. Pumps are quiet." in new
+    assert "- **Gas:**" not in replace_statement(DRAFT, "**Gas:** no savings", "")
+    assert replace_statement(DRAFT, "Pumps are quiet.", "x") == DRAFT  # it cites nothing
+
+
+def test_forgotten_citations_are_added_where_a_quote_was_repeated():
+    quote = "At minus 15 degrees the pumps gave less output in the coldest weeks of the year."
+    sources = [{"n": 4, "evidence": [{"quote": quote}]}, {"n": 5, "evidence": [{"quote": "Else."}]}]
+    cited = cite_quotes(DRAFT, sources)
+    assert "1. Ask for the output at minus 15 degrees in the coldest weeks [4]\n" in cited
+    assert cited.replace(" [4]", "") == DRAFT  # nothing else is touched, and no open question
+    assert without_end(DRAFT).endswith("coldest weeks") and without_end("No end.") == "No end."
+
+
+def test_the_year_of_a_source_and_the_word_source_are_no_mistakes():
+    source = {"n": 1, "date": "2025-03-04", "evidence": [{"quote": "Homes saved 24 percent."}]}
+    said = {"text": "A study of 2025 says that homes saved 24 percent.", "cited": [1]}
+    assert unsupported_numbers(said, [source]) is None
+    assert "2024" in unsupported_numbers(said | {"text": "In 2024 it was so."}, [source])
+    assert without_citations("Source [1] says so, and sources [2, 3] agree [2].") == (
+        "Source 1 says so, and sources 2, 3 agree."
+    )

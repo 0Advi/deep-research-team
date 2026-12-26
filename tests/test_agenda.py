@@ -169,7 +169,8 @@ def test_the_mac_stays_awake_only_while_somebody_works(monkeypatch):
 
 def test_settings_are_kept(open_client):
     with open_client() as client:
-        assert client.get("/api/settings").json() == {"awake": True, "can_stay_awake": False}
+        chosen = {"awake": True, "can_stay_awake": False, "shelf": None}
+        assert client.get("/api/settings").json() == chosen
         assert client.put("/api/settings", json={"awake": False}).status_code == 204
     with open_client() as client:
         assert client.get("/api/settings").json()["awake"] is False

@@ -25,7 +25,8 @@ from .models import Models
 from .prompts import source_block
 from .report import report_markdown
 from .researcher import Deps
-from .runs import total_tokens
+from .runs import LIVE_ONLY, RESEARCHERS, total_tokens
+from .shelf import Shelf
 
 STEPS = {
     "round": "Researching",
@@ -77,7 +78,7 @@ def create_server(settings: Settings, deps: Deps, models: Models | None = None) 
             {
                 "configurable": {"thread_id": run_id},
                 "callbacks": [usage],
-                "max_concurrency": team.parallel,
+                "max_concurrency": RESEARCHERS,
                 "recursion_limit": 60,
             },
             context=team,
@@ -87,7 +88,7 @@ def create_server(settings: Settings, deps: Deps, models: Models | None = None) 
         async with aclosing(stream):
             async for namespace, mode, data in stream:
                 if mode == "custom":
-                    if data["type"] != "draft":
+                    if data["type"] not in LIVE_ONLY:
                         events.append(data)
                     if data["type"] in STEPS:
                         step += 1
@@ -130,7 +131,8 @@ def main() -> None:
     settings = load_settings()
     models = Models(settings)
     library = Library(settings.data_dir / "library.db", build_embedder(models.meaning))
-    create_server(settings, Deps(settings, None, library), models).run("stdio")
+    shelf = Shelf(settings.data_dir / "shelf.db")
+    create_server(settings, Deps(settings, None, library, shelf=shelf), models).run("stdio")
 
 
 if __name__ == "__main__":

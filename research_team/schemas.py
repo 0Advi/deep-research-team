@@ -48,6 +48,14 @@ class Extraction(BaseModel):
     findings: list[ExtractedFinding] = Field(json_schema_extra={"maxItems": 8})
 
 
+def searches(places: list[str]) -> type[BaseModel]:
+    """The form on which a small model says what to look for, and in which of these `places`."""
+    words = Field(description="What to type into the search field, 3 to 8 words")
+    one = create_model("Search", where=(Literal[tuple(places)], ...), words=(str, words))
+    several = Field(json_schema_extra={"minItems": 1, "maxItems": 4})
+    return create_model("Searches", searches=(list[one], several))
+
+
 def one_for_each(schema: type[BaseModel], field: str, items: list) -> type[BaseModel]:
     """The schema, with room for exactly one entry per item in one of its lists. Told to judge every
     finding, a small model may stop after the first three, and nobody would notice the others. As
@@ -75,6 +83,26 @@ class Review(BaseModel):
     gaps: list[PlannedQuestion] = Field(description="Follow-up questions; empty if none matter")
 
 
+class Outlook(BaseModel):
+    """What a small model says about the evidence as a whole. The code has judged each piece."""
+
+    assessment: Comment = Field(
+        description="How well the evidence answers the question, in 1-2 sentences for a reader"
+    )
+    gaps: list[PlannedQuestion] = Field(
+        description="Follow-up questions; empty if none matter", json_schema_extra={"maxItems": 3}
+    )
+
+
+class Stance(BaseModel):
+    finding_id: str
+    answer: Literal["yes", "no", "unclear"]
+
+
+class Stances(BaseModel):
+    findings: list[Stance]
+
+
 class StatementCheck(BaseModel):
     statement: int = Field(description="Number of the statement")
     reason: Comment = Field(description="What the quotes do or do not say, in one short sentence")
@@ -83,6 +111,21 @@ class StatementCheck(BaseModel):
 
 class FactCheck(BaseModel):
     checks: list[StatementCheck]
+
+
+class Correction(BaseModel):
+    statement: int = Field(description="Number of the statement")
+    wrong: Comment = Field(
+        description="What it says that its quotes do not say, or say differently, in a few words"
+    )
+    corrected: str = Field(
+        description="The statement in one sentence that says only what its quotes say, or nothing "
+        "if they say nothing about it"
+    )
+
+
+class Corrections(BaseModel):
+    corrections: list[Correction]
 
 
 class Contradiction(BaseModel):
@@ -133,6 +176,8 @@ class Finding(TypedDict):
     link: str  # where a page is on the web, if the user added it to the documents
     copy: str  # where the text was read, if not at the source itself
     authors: str
+    study: str  # of a paper: what kind of study it is, and how often it is cited (papers.py)
+    read_at: str  # the day, if it was read for earlier research
 
 
 class Evidence(TypedDict):
@@ -143,6 +188,11 @@ class Evidence(TypedDict):
     link: str
     copy: str
     authors: str
+    study: str
+    worth: float  # how much a paper counts, or 0 if nobody knows (papers.py)
+    said: str  # what a search engine quoted from the page
+    read_at: str
+    shut: bool  # somebody tried to open it, and could not
     print: bytes  # fingerprint of the whole text; `text` may be only a part of it
 
 
@@ -200,6 +250,7 @@ class ResearchState(TypedDict, total=False):
     assessment: str
     gaps: list[Question]
     asks: list[Question]  # gaps that `compare` sends out along with its own questions
+    stances: dict[str, str]  # finding id -> the answer it speaks for: "yes", "no" or "unclear"
     disagreements: list[Disagreement]
     compared: list[str]  # ids of the findings that `compare` has seen
     sources: list[dict]
@@ -207,6 +258,8 @@ class ResearchState(TypedDict, total=False):
     problems: list[str]
     doubts: list[Doubt]
     fact_checked: bool
+    passed: list[str]  # statements that the fact checker had no doubts about, with their citations
+    corrected: list[dict]  # statements that were put right one by one: before, after and why
     revisions: int
     report: str
     warnings: list[str]
@@ -215,6 +268,7 @@ class ResearchState(TypedDict, total=False):
 class ResearcherState(TypedDict, total=False):
     """Private state of one researcher. Its chat history never reaches the main graph."""
 
+    run_id: str
     overall_question: str
     task: Question
     avoid: list[str]  # see ResearchState
@@ -223,4 +277,6 @@ class ResearcherState(TypedDict, total=False):
     messages: Annotated[list, add_messages]
     evidence: Annotated[dict[str, Evidence], operator.or_]
     steps: int
+    tried: list[str]  # what was searched for, if plain code does the legwork (legwork.py)
+    judged: dict[str, tuple[str, float]]  # sentence -> its page, and how sure the model is of it
     findings: list[Finding]

@@ -18,26 +18,24 @@ import aiosqlite
 from langchain_core.callbacks import UsageMetadataCallbackHandler, get_usage_metadata_callback
 from langgraph.types import Command
 
-from . import prompts
-from .agenda import Awake, changes
+from . import finder, prompts
+from .agenda import Awake, changes, short_answer
+from .answers import more_evidence, unproven
 from .branch import carry_over, first_step, history
 from .choices import Choice, apply_choices, usable
 from .errors import ModelOutputError, ModelSetupError, TokenLimitError, explain
 from .graph import MEMORY
 from .models import Models
 from .researcher import Deps
-from .verify import (
-    cited_statements,
-    quote_in_text,
-    strip_unknown_citations,
-    unsupported_numbers,
-)
+from .verify import cited_numbers, quote_in_text, strip_unknown_citations
 from .web import FetchError
 
 log = logging.getLogger(__name__)
 MOST_AT_ONCE = 3  # runs with models of providers. A model on this computer does one at a time
+# Researchers who search and read at the same time. How many may ask the model is up to llm.py.
+RESEARCHERS = 4
 AGENDA_CHECK = 60  # seconds between two looks at whether a question is due again
-LIVE_ONLY = {"draft"}  # one event per few words: streamed, not stored
+LIVE_ONLY = {"draft", "judged", "checked"}  # many small ones: streamed, not stored
 END_STATES = {"done", "failed", "stopped"}
 KEPT_HOME = (
     "Your documents are not shared with providers of models. Choose a model on this computer, or "
@@ -207,14 +205,17 @@ class RunManager:
         seed, added, fewer = carry_over(saved.values, plan, choices)
         looked_at = not {"research", "collect", "review"} & set(saved.next)
         reviewed = looked_at and not fewer and not saved.values.get("quick")
-        step = first_step(seed, added, reviewed, **options)
         run = self._new_run(old["question"], model, branch_of=run_id)
+        seed["run_id"] = run["id"]
+        step = first_step(seed, added, reviewed, **options)
         # The state goes first, so that a crash can't leave a run that would start from nothing.
         await self.graph.aupdate_state(
             self._config(run["id"]),
-            Command(goto=step, update=seed | options | {"run_id": run["id"]}),
+            Command(goto=step, update=seed | options),
             as_node="review",
         )
+        if self.deps.shelf:
+            await asyncio.to_thread(self.deps.shelf.share, run_id, run["id"])
         chosen = options | {"researchers": self._own_researchers(model)}
         chosen |= {"look": saved.values.get("look") or {}}
         await self._add(run, history(run_id, seed, added, notes, reviewed) + noted(chosen))
@@ -245,8 +246,9 @@ class RunManager:
         await self.db.commit()
         self.runs[run["id"]], self.events[run["id"]] = run, events
 
-    async def ask(self, run_id: str, question: str) -> dict:
-        """Answer a question about a finished report from the evidence it already has."""
+    async def ask(self, run_id: str, question: str, about: str = "") -> dict:
+        """Answer a question about a finished report, from its quotes and from the pages that the
+        team has read for it. `about` is the passage of the report that it is about, if any."""
         if self.runs[run_id]["status"] != "done":
             raise Conflict("You can ask about a report once it is finished.")
         state = (await self.graph.aget_state(self._config(run_id))).values
@@ -255,32 +257,34 @@ class RunManager:
             raise Conflict("This report has no evidence to answer from.")
         rejected = state.get("rejected", {})
         findings = usable(state["findings"], rejected)
-        user = (
-            f"Follow-up question: {question}\n\nOriginal question: {state['question']}\n\n"
-            f"Report:\n{state['report']}\n\n"
-            f"Findings (the source id is the number to cite):\n"
-            f"{prompts.findings_block(findings, sources, rejected)}"
-        )
-        data = {"follow_up": question, "findings": findings, "sources": sources}
         deps = await self.models.equip(self.deps)
         if not deps.documents and any(map(is_private, sources)):
             raise ModelSetupError(KEPT_HOME)
         started = time.monotonic()
         text = ""
         with get_usage_metadata_callback() as usage:
+            pages = await asyncio.to_thread(deps.shelf.of_run, run_id) if deps.shelf else {}
+            asked = f"{question} {about}".strip()
+            sources, more = await more_evidence(deps.llm, asked, state["question"], sources, pages)
+            passage = f"It is about this passage of the report:\n{about}\n\n" if about else ""
+            user = (
+                f"Follow-up question: {question}\n\n{passage}"
+                f"Original question: {state['question']}\n\nReport:\n{state['report']}\n\n"
+                f"Findings (the source id is the number to cite):\n"
+                f"{prompts.findings_block([*more, *findings], sources, rejected)}"
+            )
+            data = {"follow_up": question, "findings": [*more, *findings], "sources": sources}
             async for part in deps.llm.write(prompts.system(prompts.ANSWER), user, data):
                 text = "" if part is None else text + part
-        text = strip_unknown_citations(text, len(sources)).strip()
-        if not text:
-            raise ModelOutputError("The model returned an empty answer.")
-        doubts = [
-            {"statement": s["text"], "reason": reason}
-            for s in cited_statements(text)
-            if (reason := unsupported_numbers(s, sources, question))
-        ]
+            text = strip_unknown_citations(text, len(sources)).strip()
+            if not text:
+                raise ModelOutputError("The model returned an empty answer.")
+            doubts = await unproven(deps.llm, text, sources, question)
         if run_id not in self.runs:
             raise Conflict("This run was deleted.")
+        cited = cited_numbers(text)
         answer = {"type": "answer", "question": question, "text": text, "doubts": doubts}
+        answer |= {"about": about, "sources": [s for s in sources if s["n"] in cited]}
         await self._publish(run_id, answer)
         await self._publish_usage(run_id, usage, started)
         return answer
@@ -295,10 +299,45 @@ class RunManager:
                 "waits_for": asked and PAUSES[asked["type"]],
                 "place": places.get(run["id"]),
                 "again": self.agenda.get(run["id"]),
+                "brief": self._brief(run["id"]),
             }
             for run in reversed(self.runs.values())
             for asked in [self._asked(run["id"])]
         ]
+
+    def _brief(self, run_id: str) -> dict:
+        """What an entry in the list tells about a run besides its state."""
+        options, events = self._options(run_id), self.events[run_id]
+        brief = {key: options.get(key, "") for key in ("depth", "follows")}
+        brief["looks_again"] = options.get("again", "")
+        if report := next((e for e in reversed(events) if e["type"] == "report"), None):
+            brief |= {
+                "short": short_answer(report["report"])[:400],
+                "sources": len(report["sources"]),
+                "doubts": len(report.get("doubts", [])),
+            }
+        return brief
+
+    async def page(self, run_id: str, n: int) -> dict | None:
+        """The page behind the source with this number, if it was kept, or the passage of a file."""
+        sources = {
+            source["n"]: source
+            for event in self.events[run_id]
+            if event["type"] in ("answer", "report")
+            for source in event.get("sources", [])
+        }
+        if not (source := sources.get(n)):
+            return None
+        if source["url"].startswith("doc://"):
+            text = await asyncio.to_thread(self.deps.library.passage, source["url"])
+            return text and {"text": text, "read_at": ""}
+        pages = await asyncio.to_thread(self.deps.shelf.of_run, run_id) if self.deps.shelf else {}
+        page = pages.get(source["url"])
+        return page and {"text": page["text"], "read_at": page["read_at"]}
+
+    def find(self, text: str) -> list[dict]:
+        """Where these words stand in reports, quotes and answers."""
+        return finder.search(((r, self.events[i]) for i, r in reversed(self.runs.items())), text)
 
     def _asked(self, run_id: str) -> dict | None:
         """The event in which a waiting run asked the user for a decision."""
@@ -502,6 +541,8 @@ class RunManager:
         await self.db.execute("delete from runs where id = ?", (run_id,))
         await self.db.execute("delete from agenda where run_id = ?", (run_id,))
         await self.db.commit()
+        if self.deps.shelf:
+            await asyncio.to_thread(self.deps.shelf.forget, run_id)
         for table in (self.runs, self.events, self.drafts, self.listeners, self.agenda):
             table.pop(run_id, None)
 
@@ -543,6 +584,7 @@ class RunManager:
                 researchers = ""
         deps = await self.models.equip(self.deps, team, researchers)
         deps.settings = deps.settings.at_depth(self._depth(run_id))
+        deps.fresh = bool(self._options(run_id).get("again"))
         return deps
 
     def _depth(self, run_id: str) -> str:
@@ -556,6 +598,10 @@ class RunManager:
         for run_id, run in self.runs.items():
             if run["status"] != "done" or run.get("branch_of"):
                 continue  # a new version is quicker, because it uses earlier research again
+            # Before the team learned to work much faster, no draft came with a "balance".
+            drafts = [e for e in self.events[run_id] if e["type"] == "draft_start"]
+            if not any("balance" in draft for draft in drafts):
+                continue
             seconds, last = 0, ""
             for event in self.events[run_id]:
                 if event["type"] == "usage" and last != "answer":
@@ -615,7 +661,7 @@ class RunManager:
                 found = (await self.graph.aget_state(self._config(run_id))).values.get("findings")
                 if any(map(is_private, found or [])):
                     raise ModelSetupError(KEPT_HOME)
-            config = {"callbacks": [usage], "max_concurrency": deps.parallel}
+            config = {"callbacks": [usage], "max_concurrency": RESEARCHERS}
             stream = self.graph.astream(
                 graph_input,
                 self._config(run_id) | config,

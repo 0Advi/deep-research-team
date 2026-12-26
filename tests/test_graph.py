@@ -311,7 +311,7 @@ async def test_researchers_can_use_their_own_model(deps):
     deps.llm, deps.research_llm = Spy("main"), Spy("research")
     await Session(deps).run(start())
     assert set(used["research"]) == {"act", "Extraction"}
-    assert set(used["main"]) == {"Plan", "Review", "FactCheck"}
+    assert set(used["main"]) == {"Plan", "Review", "Stances", "FactCheck"}
 
 
 async def test_search_previews_are_labelled(deps):

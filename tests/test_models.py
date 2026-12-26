@@ -157,7 +157,8 @@ async def test_a_run_works_with_its_own_models(deps, server):
     both = await team.equip(deps, "ollama:qwen3:4b", "ollama:llama3.2:3b")
     assert both.llm.free_model.reasoning is True  # it can think
     assert both.researcher.free_model.reasoning is None  # it can't, and would refuse to be asked
-    assert (both.page_bytes, both.check_batch, both.parallel) == (3_000, 3, 1)
+    assert (both.page_bytes, both.check_batch, both.parallel) == (15_000, 3, 1)
+    assert both.researcher.judges and not deps.researcher.judges
     assert (deps.page_bytes, deps.check_batch, deps.parallel) == (15_000, 8, 4)
     assert both.search is deps.search  # the tools stay the same
     cloud = await team.llm("ollama:qwen3:4b")
