@@ -11,7 +11,9 @@ from research_team.evals import answers, attacks, common, harmless, misquotes, p
 from research_team.evals.answers import grade, matches
 from research_team.evals.common import Results, interval
 from research_team.evals.publish import publish
+from research_team.graph import supported
 from research_team.guard import readable, without_orders
+from research_team.verify import cited_statements
 
 
 def test_the_range_of_a_share_is_wide_for_few_tries():
@@ -73,6 +75,20 @@ async def test_the_fact_checker_is_measured_as_it_works_in_a_report(deps):
     assert passed == {"passed": True, "sure": 0.8, "doubt": ""}
     assert not wrong["passed"] and "42" in wrong["doubt"]
     assert same["passed"]  # the same words may stand on another quote
+
+
+async def test_each_part_of_a_sentence_is_compared_with_its_own_source():
+    [statement] = cited_statements("Sales rose by 3 percent [1], and prices fell by 2 percent [2].")
+    evidence = {
+        n: {"n": n, "title": "A", "url": f"https://{n}.example", "evidence": [{"quote": f"Q{n}"}]}
+        for n in (1, 2)
+    }
+    llm, told = Judge({"rose": 0.9, "fell": 0.4}), []
+    assert await supported(llm, [statement], evidence, lambda *fared: told.append(fared)) == [True]
+    assert llm.asked == ["Sales rose by 3 percent", "prices fell by 2 percent"]
+    assert told == [(0, 0.4)]  # once, and by the weaker one
+    llm.sure = {"rose": 0.9}
+    assert await supported(llm, [statement], evidence) == [False]
 
 
 async def test_misquotes_are_told_apart_by_kind(deps, tmp_path):

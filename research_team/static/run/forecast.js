@@ -2,6 +2,7 @@
  *  be ready. There is no countdown and no percentage, because nobody knows more than those few reports tell. */
 
 import { el } from "../dom.js";
+import { RECORDED } from "../edition.js";
 import { duration, range, time } from "../format.js";
 import * as models from "../models.js";
 import { worked } from "./state.js";
@@ -19,10 +20,11 @@ export function before(run, past = pastOf(run)) {
     : `Your last ${NUMBERS[past.length]} reports took ${range(Math.min(...past), Math.max(...past))}.`;
 }
 
-/** When a run is likely to be ready: { began, seconds, past, before, ready }, or nothing if it can't be compared. */
+/** When a run is likely to be ready: { began, seconds, past, before, ready }, or nothing if it can't be compared. A new
+ *  version uses earlier research again, and what is played back runs by another clock. */
 export function forecast(run, now = Date.now()) {
   const seconds = worked(run, now);
-  if (run.status !== "running" || seconds === null || run.branch) return null; // a new version uses earlier research again
+  if (run.status !== "running" || seconds === null || run.branch || run.replayed || RECORDED) return null;
   const past = pastOf(run), began = now - seconds * 1000;
   const least = Math.min(...past), most = Math.max(...past), at = (s) => time(began + s * 1000);
   const ready = past.length < ENOUGH ? "" : seconds > most ? "This one takes longer than any of them."

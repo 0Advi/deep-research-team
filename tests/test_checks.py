@@ -21,6 +21,7 @@ from research_team.verify import (
     cited_statements,
     is_copy,
     number_sources,
+    parts_of,
     quote_in_text,
     quote_instead,
     ranges_spelled_out,
@@ -766,6 +767,26 @@ def test_a_sentence_that_sums_up_several_sources_gets_all_of_them():
     [statement] = cited_statements(cite_quotes(wrong, sources))
     assert statement["cited"] == [1] and "97" in unsupported_numbers(statement, sources)
     assert cite_quotes(trials, []) == trials
+
+
+def test_parts_of_a_sentence_that_cite_a_source_of_their_own():
+    said = "In 2024, 22% of firms offered it [1], 62% of them had lower costs [2], "
+    said += "and 61% paid their people as much [2, 3]."
+    assert [(p["text"], p["cited"]) for p in parts_of(said)] == [
+        ("In 2024, 22% of firms offered it", [1]),
+        ("62% of them had lower costs", [2]),
+        ("61% paid their people as much", [2, 3]),
+    ]
+    [statement] = cited_statements(said)
+    assert statement["cited"] == [1, 2, 3] and len(statement["parts"]) == 3
+    for whole in (
+        "A Cochrane review [1] and other reviews [4] find no difference between the two.",
+        "Sales rose by 3 percent in May [1], because prices fell in the whole country [2].",
+        "Sales rose by 3 percent in May [1][2].",
+        "Sales rose by 3 percent in May [1], and prices fell in June [2], or so they say.",
+    ):
+        assert parts_of(whole) == []
+    assert "parts" not in cited_statements("Sales rose by 3 percent in May [1].")[0]
 
 
 def test_initials_and_short_forms_end_no_sentence():

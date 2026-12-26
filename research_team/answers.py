@@ -4,7 +4,7 @@ quotes that the report needed."""
 import asyncio
 
 from . import prompts
-from .graph import PASSES
+from .graph import supported
 from .legwork import SURE
 from .llm import LLM
 from .passages import best_passages
@@ -60,9 +60,6 @@ async def unproven(llm: LLM, text: str, sources: list[dict], question: str) -> l
             rest.append(i)
     if rest and llm.judges:
         evidence = {source["n"]: source for source in sources}
-        asks = [prompts.support(statements[i], evidence) for i in rest]
-        odds = await llm.odds(prompts.system(prompts.SUPPORTED), asks)
-        for i, chance in zip(rest, odds, strict=True):
-            if chance.get("yes", 0) < PASSES:
-                doubts[i] = prompts.UNSURE
+        fine = await supported(llm, [statements[i] for i in rest], evidence)
+        doubts |= {i: prompts.UNSURE for i, well in zip(rest, fine, strict=True) if not well}
     return [{"statement": statements[i]["text"], "reason": doubts[i]} for i in sorted(doubts)]

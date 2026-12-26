@@ -15,6 +15,7 @@ whole report anew.
 
 import asyncio
 import logging
+from collections import Counter
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
@@ -29,7 +30,7 @@ from .choices import apply_choices, leaves_out, sources_to_avoid, usable
 from .disagreements import MOST, current, hidden_side, listed, new_disagreements, ruling
 from .errors import RETRY, ModelOutputError, ModelRefusedError, explain, stops_everything
 from .library import terms
-from .llm import Odds
+from .llm import LLM, Odds
 from .questions import about_now, out_of_date, yes_or_no
 from .researcher import Deps, build_researcher, is_preview
 from .schemas import (
@@ -535,15 +536,26 @@ async def write(state: ResearchState, runtime: Runtime[Deps]) -> dict:
 
 
 async def supported(
+    llm: LLM,
     statements: list[dict],
     evidence: dict[int, dict],
-    runtime: Runtime[Deps],
-    tell: Callable[[int, Odds], None] | None = None,
+    tell: Callable[[int, float], None] = lambda *_: None,
 ) -> list[bool]:
-    """Whether a small model has no doubt that the quotes say what each statement says."""
-    asks = [prompts.support(statement, evidence) for statement in statements]
-    odds = await runtime.context.llm.odds(prompts.system(prompts.SUPPORTED), asks, tell)
-    return [chances.get("yes", 0) >= PASSES for chances in odds]
+    """Whether a small model has no doubt that the quotes say what each statement says. If the parts
+    of a sentence cite sources of their own, each is compared with those, and all have to pass.
+    Taken together, they are too much for such a model, so it doubts what is right."""
+    parts = [(i, part) for i, s in enumerate(statements) for part in s.get("parts") or [s]]
+    sure, left = [1.0] * len(statements), Counter(i for i, _ in parts)
+
+    def heard(n: int, chances: Odds) -> None:
+        i = parts[n][0]
+        sure[i], left[i] = min(sure[i], chances.get("yes", 0)), left[i] - 1
+        if not left[i]:
+            tell(i, sure[i])
+
+    asks = [prompts.support(part, evidence) for _, part in parts]
+    await llm.odds(prompts.system(prompts.SUPPORTED), asks, heard)
+    return [chance >= PASSES for chance in sure]
 
 
 async def fact_check(state: ResearchState, runtime: Runtime[Deps]) -> dict:
@@ -611,10 +623,10 @@ async def fact_check(state: ResearchState, runtime: Runtime[Deps]) -> dict:
         fared(i, i not in doubts)
     if runtime.context.llm.judges:
         fine = await supported(
+            runtime.context.llm,
             [statements[i] for i in todo],
             evidence,
-            runtime,
-            lambda n, chances: fared(todo[n], chances.get("yes", 0)),
+            lambda n, sure: fared(todo[n], sure),
         )
         doubts |= {i: prompts.UNSURE for i, well in zip(todo, fine, strict=True) if not well}
         todo = []  # `repair` finds out what is wrong
@@ -689,12 +701,14 @@ async def repair(state: ResearchState, runtime: Runtime[Deps]) -> dict:
         whole = not item["wrong"].endswith("…")  # and break off before it says anything else
         if reasons[old["text"]] == prompts.UNSURE and len(told) > 1 and whole:
             reasons[old["text"]] = item["wrong"]
-        new = old | {"text": without_citations(" ".join(item["corrected"].split()))}
+        text = without_citations(" ".join(item["corrected"].split()))
+        new = {"text": text, "cited": old["cited"]}
         same = new["text"].rstrip(".") == old["text"].rstrip(".")
         if new["text"] and not same:
             if not unsupported_numbers(new, state["sources"], state["question"]):
                 better.setdefault(old["text"], new)
-    fine = await supported(list(better.values()), evidence, runtime) if better else []
+    llm = runtime.context.llm
+    fine = await supported(llm, list(better.values()), evidence) if better else []
     for (before, new), well in zip(better.items(), fine, strict=True):
         if well:
             put_right(before, new["text"])

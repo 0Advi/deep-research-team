@@ -31,6 +31,15 @@ SHORT_FORM = re.compile(
     r"prof|st|inc|ltd|co|corp|dept|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec|no)\.$",
     re.I,
 )
+# What may stand between two parts of a sentence that each say something of their own
+JOINS = re.compile(r"[\s,;:.–—-]*(?:(?:and|but|while|whereas|with)\s+)?", re.I)
+# A part that begins like this says how it hangs together with the one before. That is a claim, too.
+DEPENDS = re.compile(
+    r"(?:because|since|so|therefore|thus|hence|which|who|that|due|as|leading|causing|making|"
+    r"meaning|if|unless|when|than|to|of|or|nor|not|except|only)\b",
+    re.I,
+)
+SHORTEST_PART = 5  # words
 COMMON = set(
     "the and for that this these those with their they them was were are had has have been from "
     "but who which its our your his her than then there here over into also such very".split()
@@ -276,17 +285,32 @@ def by_sentence(draft: str, change: Callable[[str], str]) -> str:
     return "\n".join(lines)
 
 
+def parts_of(sentence: str) -> list[dict]:
+    """The parts of a sentence that each say something of their own and cite a source for it, as in
+    "Sales rose by 3 percent in May [1], and prices fell [2]". Empty if it is one claim."""
+    parts, start = [], 0
+    for match in CITATION.finditer(sentence):
+        text = sentence[start : match.start()]
+        text = text[JOINS.match(text).end() :].strip()
+        if DEPENDS.match(text) or len(words(text)) < SHORTEST_PART:
+            return []
+        parts.append({"text": text, "cited": sorted(cited_numbers(match[0]))})
+        start = match.end()
+    return parts if len(parts) > 1 and not words(sentence[start:]) else []
+
+
 def cited_statements(draft: str) -> list[dict]:
     """Split a report into sentences and list items, and return those that cite something."""
-    statements = []
+    found = []
 
     def note(sentence: str) -> str:
         if cited := cited_numbers(sentence):
-            statements.append({"text": without_citations(sentence), "cited": sorted(cited)})
+            statement = {"text": without_citations(sentence), "cited": sorted(cited)}
+            found.append(statement | ({"parts": parts} if (parts := parts_of(sentence)) else {}))
         return sentence
 
     by_sentence(draft, note)
-    return statements
+    return found
 
 
 def replace_statement(draft: str, statement: str, new: str) -> str:

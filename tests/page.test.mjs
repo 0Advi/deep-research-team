@@ -247,6 +247,7 @@ test("how long it takes is told from the last reports, without a countdown", asy
   assert.equal(say(25 * minute), "Your last five reports took 21 to 31\u00a0min. Likely ready by T.");
   assert.equal(say(40 * minute), "Your last five reports took 21 to 31\u00a0min. This one takes longer than any of them.");
   assert.equal(forecast(after(["branch", { reused: [], added: [], rejected: {} }], ["status", { status: "running" }, 1])), null);
+  assert.equal(forecast({ ...run, replayed: true }, minute), null); // it runs by another clock
   assert.deepEqual([range(85, 95), range(50, 130), range(100, 4000)].map((text) => text.replaceAll("\u00a0", " ")), ["1 to 2 min", "50 s to 2 min", "2 min to 1 h 7 min"]);
 });
 

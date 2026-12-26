@@ -189,7 +189,7 @@ const tellList = (mine) => !replay && runs.setStatus(mine.id, mine.status, waits
 
 function watch() {
   const listed = { ...runs.find(run.id), status: "running" }, { log, answers, kept } = run;
-  const begin = () => Object.assign(run, blank(listed));
+  const begin = () => Object.assign(run, blank(listed), { replayed: true });
   disconnect();
   view.note = null;
   view.wide = false;
@@ -220,7 +220,7 @@ function endReplay() {
   replay.close();
   replay = null;
   view.replays = false;
-  Object.assign(run, after);
+  Object.assign(run, after, { replayed: false });
   $("sheet").inert = false;
   $("run").classList.remove("replays");
   $("replay").hidden = true;

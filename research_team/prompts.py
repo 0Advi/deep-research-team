@@ -118,8 +118,9 @@ WRITE = """Write a report that answers the user's question, using only the numbe
 
 Start with a heading "## Short answer" and two to four short sentences that answer the question \
 directly. Then use a few sections with "##" headings that suit the subject. Every sentence, also \
-in the short answer, makes one claim and cites its source number in square brackets, like [2], \
-because it will be compared with the quotes of that source. Do not write "Source [2] says": name \
+in the short answer, makes one claim with at most one figure and cites its source number in \
+square brackets, like [2], because it will be compared with the quotes of that source. Two \
+figures need two sentences. Do not write "Source [2] says": name \
 who says it, or what kind of study it was. Reviews of many studies and official figures weigh \
 more than a single study. Say where sources disagree and how sure the evidence lets you be. \
 Sources with the same text or publisher count as one, so do not present them as agreeing. If open \

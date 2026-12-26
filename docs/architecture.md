@@ -116,6 +116,8 @@ Plain code, not a model, does these checks (`verify.py`):
   wrong is removed or shown as a warning.
 - A small writer forgets some citations. A sentence without one gets the sources from which its figures
   and words come, so that it is checked like all others. Otherwise the wrong ones would be the safest.
+- If the parts of a sentence cite sources of their own, as in "A rose [1], and B fell [2]", each part is
+  compared with its own, and all have to pass. A small model doubts such a sentence if it gets the whole.
 - Findings that repeat a quote are dropped, and quotes from a search preview are labelled.
 - Each source is labelled with its kind, such as research paper, government or press release, and with its
   date if it gives one. Pages that carry the same text, like copies of one press release, count as one
