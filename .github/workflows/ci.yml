@@ -28,7 +28,7 @@ jobs:
       - run: uv run ruff check --output-format=github .
       - run: uv run ruff format --check .
       - name: Check the page's JavaScript parses
-        run: for f in $(find research_team/static -name "*.js"); do node --input-type=module --check < "$f"; done
+        run: for f in $(find research_team -name "*.js"); do node --input-type=module --check < "$f"; done
 
   test:
     name: Tests and coverage
