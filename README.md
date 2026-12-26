@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/title-dark.svg">
-    <img alt="Research team. Every statement opens the very words it came from." src="docs/pictures/title-light.svg" width="720">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/title-dark.webp">
+    <img alt="Research team. Every statement opens the very words it came from." src="docs/pictures/title-light.webp" width="720">
   </picture>
 </p>
 
@@ -47,11 +47,11 @@ that laptop, and a report on three questions 5.5 minutes.
 <td><b>See every step.</b> Who worked when, and the very words that went to the model and came back. The same recording goes to any OpenTelemetry collector.</td>
 </tr>
 <tr>
-<td><img alt="A page of the web, beside the report, with the quote marked in it." src="docs/pictures/reader.webp"></td>
+<td><img alt="A citation is open: beside the text stands the quote behind it, marked in yellow, with what comes before and after it." src="docs/pictures/note.webp"></td>
 <td><img alt="The research played back: the fact checker is at statement 4 of 15, and what has passed is inked." src="docs/pictures/replay.webp"></td>
 </tr>
 <tr>
-<td><b>Read the quote in its place.</b> The page opens beside the report, as the team has read it, with the quote marked.</td>
+<td><b>Open the quote.</b> Every number shows the very words behind a statement, in their place on the page. The arrows lead through all of them.</td>
 <td><b>Watch how it was made.</b> The whole research plays back in half a minute, on any computer and without a model.</td>
 </tr>
 </table>

@@ -61,7 +61,9 @@ thoughts. So for models of this size plain code does the legwork (`legwork.py`),
    first.
 3. The model answers one question about each sentence with one word, yes or no: does it answer the question? The
    app reads how sure it is. That takes half a second. If there is too little, the researcher looks again.
-4. The same way, it tells which sources say yes and which say no, and whether the quotes support a statement.
+4. Before a sentence from a web site is quoted, the model also says whether it speaks to people or to a machine
+   ([security.md](security.md)).
+5. The same way, it tells which sources say yes and which say no, and whether the quotes support a statement.
    Statements that copy their quote need no check. Doubted ones are put right one by one, or give way to the quote
    itself, because such a model spoils other parts when it writes a whole report anew.
 
@@ -106,7 +108,8 @@ Plain code, not a model, does these checks (`verify.py`):
 
 - Each finding needs a quote that really appears in the page the agent read. It may skip a few words, but
   never a "not", and it may not swap words. Others are thrown out, and shown struck through.
-- Every figure in a cited statement must appear in the quotes it cites, or in your question.
+- Every figure in a cited statement must appear in the quotes it cites, or in your question. "More than 190" is
+  fine if the quote has 198, and whether that is the right figure is then up to the model.
 - Each citation must point to a real source. A draft with problems goes back once. Anything still
   wrong is removed or shown as a warning.
 - Findings that repeat a quote are dropped, and quotes from a search preview are labelled.
@@ -177,10 +180,11 @@ Every pull request and every push to `main` runs these checks (`.github/workflow
 | Check | Fails when |
 |---|---|
 | Lint and format | `ruff` finds a problem, the lock file is out of date, or the JavaScript does not parse |
-| Tests and coverage | A test of the server or the page fails, or coverage drops below 80% |
+| Tests and coverage | A test of the server or the page fails, coverage drops below 80%, or the demonstration can't be built |
 | Dependency audit | A dependency has a known vulnerability |
 | Container starts | The image does not build, or the app in it does not answer |
 | Quality gate | Any check above did not pass |
 
 After the gate passes on `main`, the image is published to `ghcr.io/0advi/deep-research-team`. Nothing is
-deployed to a server. Dependabot proposes updates weekly.
+deployed to a server. The demonstration only goes to GitHub Pages if somebody starts `demo.yml` by hand. Dependabot
+proposes updates weekly.

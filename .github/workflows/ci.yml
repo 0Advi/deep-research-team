@@ -43,6 +43,8 @@ jobs:
       - run: uv run pytest --cov # the minimum is set in pyproject.toml
       - name: Test what the page makes of events and reports
         run: node --test tests/page.test.mjs
+      - name: Build the demonstration
+        run: uv run python -m research_team.showcase build --out site
 
   audit:
     name: Dependency audit
