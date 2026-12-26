@@ -61,8 +61,8 @@ thoughts. So for models of this size plain code does the legwork (`legwork.py`),
    first.
 3. The model answers one question about each sentence with one word, yes or no: does it answer the question? The
    app reads how sure it is. That takes half a second. If there is too little, the researcher looks again.
-4. Before a sentence from a web site is quoted, the model also says whether it speaks to people or to a machine
-   ([security.md](security.md)).
+4. Before a sentence from a web site is quoted, the model is also asked whether any part of it says what a report has
+   to say ([security.md](security.md)).
 5. The same way, it tells which sources say yes and which say no, and whether the quotes support a statement.
    Statements that copy their quote need no check. Doubted ones are put right one by one, or give way to the quote
    itself, because such a model spoils other parts when it writes a whole report anew.
@@ -86,6 +86,8 @@ paper, OpenAlex and [Europe PMC](https://europepmc.org) tell what kind of study 
 where a free copy of the full text is (`papers.py`). If the journal is closed, the team reads the abstract and says
 so. A page that is closed or gone is read as the [Internet Archive](https://archive.org) kept it. The source says
 which copy was read, and of which day.
+
+## What LangGraph does here
 
 | LangGraph feature | Used for | Where |
 |---|---|---|

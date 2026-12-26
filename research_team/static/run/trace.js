@@ -96,25 +96,23 @@ export function shares(spans) {
 
 function open(run, view, span) {
   run.step = run.step === span.id ? "" : span.id;
+  run.lost = "";
   view.draw();
-  if (span.kind !== "step" && !words.has(span.id)) {
-    api(`runs/${run.id}/trace/${span.id}`).catch(() => ({})).then((found) => {
-      words.set(span.id, found);
-      view.draw();
-    });
+  if (run.step && !words.has(span.id)) {
+    api(`runs/${run.id}/trace/${span.id}`).then((found) => words.set(span.id, found), () => { run.lost = span.id; }).then(view.draw);
   }
 }
 
 const SPEAKERS = { system: "What it was told to do", human: "What it was given", ai: "What it had said before", tool: "What a tool brought" };
 
 /** What was said in the step that is open. */
-function detail(span) {
+function detail(span, lost) {
   const said = words.get(span.id), text = (name, value, fold) => value && (fold
     ? el("details", { "data-key": `${span.id}-${name}` }, el("summary", {}, name), el("pre", { dir: "auto", tabindex: "0" }, value))
     : [el("h4", {}, name), el("pre", { dir: "auto", tabindex: "0" }, value)]);
   return el("div", { class: `step-detail by-${span.who}`, "data-key": `detail-${span.id}`, role: "region", "aria-label": "The step that you opened" },
     el("p", { class: "step-name" }, icon(span.kind === "model" ? "model" : span.kind === "search" ? "round" : "read"), el("strong", {}, told(span))),
-    !said ? el("p", { class: "quiet-text" }, "One moment")
+    !said ? el("p", lost ? { class: "error", role: "alert" } : { class: "quiet-text" }, lost ? "These words could not be loaded. Close this step and open it again." : "One moment")
       : span.kind === "model" ? [
         (said.asked ?? []).map(({ role, text: value, thought }) => [text(SPEAKERS[role] ?? role, value, role === "system"),
           thought && text("A thought that was put into its mouth", thought, true)]),
@@ -176,6 +174,6 @@ export function trace(run, view) {
       el("ol", {}, list.map(lane))),
     el("p", { class: "key" }, el("span", {}, el("i", { class: "call" }), "a call of the model"), all.some(({ kind, brief }) => kind === "model" && brief) && [el("span", {}, el("i", { class: "yes" }), "“yes” to a sentence"), el("span", {}, el("i", { class: "no" }), "“no”")],
       el("span", {}, el("i", { class: "web" }), "a search or a page"), all.some(({ error }) => error) && el("span", {}, el("i", { class: "failed" }), "did not work")),
-    chosen && detail(chosen),
+    chosen && detail(chosen, run.lost === chosen.id),
   ];
 }

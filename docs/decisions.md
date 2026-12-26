@@ -34,7 +34,7 @@ verdict.
 **The choice.** It may say one word, and the app reads how likely "yes" was. That takes half a second instead of many,
 tells how sure the model is, and separates right from wrong better: in a form, a model that would like to say something
 else has to take a word that is allowed. The same trick picks evidence, sorts sources into yes and no, checks facts, and
-notices texts that speak to a machine.
+notices sentences that hide an order.
 
 **The price.** It only works where the server tells these probabilities, so with Ollama. And one word gives no reason,
 so for doubted statements the model is asked what is wrong.
