@@ -69,8 +69,8 @@ MEMORY = ("reports",)
 MAX_REWRITES = 1
 MOST_CORRECTED = 6  # statements that a small model puts right in one reply
 # How sure a small model has to be that the quotes say what a statement says. It is too modest: of
-# 16 claims in a public test set that it was 20 to 60 percent sure of, 13 were right. So this is
-# enough, and still nearly everything that is wrong is caught (docs/evaluation.md).
+# ten claims in a public test set that it was 25 to 50 percent sure of, eight were right. So this
+# is enough, and still most of what is wrong is caught (docs/evaluation.md).
 PASSES = 0.25
 SKIPPED = "Not researched, because you asked for the report before that"
 NO_EVIDENCE = (
