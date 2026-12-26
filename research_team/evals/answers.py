@@ -24,7 +24,7 @@ from ..agenda import short_answer
 from ..errors import explain
 from ..graph import build_graph
 from ..library import relevant_parts
-from ..llm import LLM
+from ..llm import ANSWERING, LLM, thought
 from ..researcher import Deps
 from ..runs import RESEARCHERS
 from ..verify import CITATION, cited_statements
@@ -33,6 +33,9 @@ from .common import PAGE, Results, public_rows, told
 
 DATASET, SPLIT, SIZE = "google/simpleqa-verified", "eval", 1000
 PAGES, PAGE_BYTES, PATIENCE = 5, 2_500, 15  # of a plain search: pages, how much of each, seconds
+BRIEFLY = (
+    400  # tokens of an answer without thinking. Otherwise a small model may ramble on for ever
+)
 ALONE = (
     "Answer the question in one short sentence. If you do not know the answer, say that you do not "
     "know it."
@@ -67,9 +70,14 @@ async def questions(kept: Path, count: int, seed: int) -> list[dict]:
 
 
 async def say(llm: LLM, system: str, user: str, think: bool = True) -> str:
-    """What the model answers if somebody just asks it. If it likes to think first, it may."""
-    if think and (model := getattr(llm, "free_model", None)):
-        reply = await model.ainvoke([SystemMessage(system), HumanMessage(user)])
+    """What the model answers if somebody just asks it. If it likes to think first, it may, or else
+    it goes on behind a finished thought, as the writer of the team does (llm.py)."""
+    if model := getattr(llm, "free_model", None):
+        messages = [SystemMessage(system), HumanMessage(user)]
+        if llm.judges and not think:
+            messages.append(thought(ANSWERING))
+            model = model.model_copy(update={"num_predict": BRIEFLY})
+        reply = await model.ainvoke(messages)
         if text := reply.text.rpartition("</think>")[2].strip():
             return text  # and if it has used up its room for thoughts, it has to answer without
     text = ""

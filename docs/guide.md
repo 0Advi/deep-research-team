@@ -215,6 +215,10 @@ uv run python -m research_team.showcase record "Do heat pumps save money in cold
 uv run python -m research_team.showcase build
 ```
 
+```bash
+uv run python -m research_team.showcase serve
+```
+
 Quotes are part of a recording, each with its source. Whole pages are not, because they belong to others.
 
 ## In a container

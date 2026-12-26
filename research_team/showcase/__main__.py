@@ -3,6 +3,9 @@ import asyncio
 import sys
 from pathlib import Path
 
+import uvicorn
+from starlette.staticfiles import StaticFiles
+
 from ..config import load_settings
 from ..errors import explain
 from . import __doc__ as told
@@ -28,6 +31,9 @@ def arguments() -> argparse.Namespace:
     site = what.add_parser("build", help="write the site")
     site.add_argument("--out", type=Path, default=Path("site"))
     site.add_argument("--link", default=LINK, help="where the code is")
+    show = what.add_parser("serve", help="show the site on this computer")
+    show.add_argument("--out", type=Path, default=Path("site"))
+    show.add_argument("--port", type=int, default=8080)
     return parser.parse_args()
 
 
@@ -36,8 +42,12 @@ def main() -> None:
     try:
         if args.what == "build":
             count = build(args.out, args.link)
-            print(f"Wrote {args.out}/ with {count} recordings. To look at it, run:")
-            print(f"  python3 -m http.server 8080 --bind 127.0.0.1 --directory {args.out}")
+            print(f"Wrote {args.out}/ with {count} recordings. To look at it, run the same command")
+            print("with serve instead of build.")
+        elif args.what == "serve":
+            print(f"The site is at http://localhost:{args.port}. Press Ctrl+C to stop.")
+            files = StaticFiles(directory=args.out, html=True)
+            uvicorn.run(files, host="127.0.0.1", port=args.port, log_level="warning")
         else:
             chosen = {"depth": args.depth, "settle_disagreements": args.settle}
             settings = load_settings()

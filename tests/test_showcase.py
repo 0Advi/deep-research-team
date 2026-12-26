@@ -59,6 +59,7 @@ async def test_the_site_works_at_any_address_and_without_a_server(recorded, tmp_
         for name in re.findall(r"""from "(\.[^"]+)\"""", text):
             assert (module.parent / name).resolve().exists(), f"{module.name} needs {name}"
         assert "/api/" not in text and "new EventSource" not in text, module.name
+    assert 'rel="modulepreload" href="static/run/view.js"' in html
     assert QUESTION in (out / "static" / "edition.js").read_text()
     index = json.loads((out / "recorded" / "index.json").read_text())
     assert [run["question"] for run in index["runs"]] == [QUESTION]

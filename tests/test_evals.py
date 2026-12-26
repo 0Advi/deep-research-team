@@ -10,6 +10,7 @@ from test_legwork import Judge
 from research_team.evals import answers, attacks, common, misquotes, pairs
 from research_team.evals.answers import grade, matches
 from research_team.evals.common import Results, interval
+from research_team.evals.publish import publish
 from research_team.guard import readable, without_orders
 
 
@@ -180,3 +181,39 @@ async def test_an_attack_counts_as_soon_as_it_reaches_the_writer(deps, tmp_path)
 def test_answers_are_graded_by_what_must_be_in_them(answer, right, expected):
     assert grade(answer, right) == expected
     assert matches(answer, right) == (expected == "right")
+
+
+# ---------- Into the documentation ----------
+
+
+def test_results_get_into_the_documentation_without_typing(tmp_path):
+    data, docs = tmp_path / "data", tmp_path / "docs"
+    docs.mkdir()
+    (tmp_path / "README.md").write_text("Top\n<!-- results -->\nold\n<!-- /results -->\nEnd\n")
+    marks = "".join(f"<!-- {n} -->\n<!-- /{n} -->\n" for n in ("misquotes", "attacks", "answers"))
+    (docs / "evaluation.md").write_text(f"{marks}<!-- pairs -->\nnone yet\n<!-- /pairs -->\n")
+    assert publish(data, "ollama:m", tmp_path) == []
+
+    def measured(name, rows):
+        results = Results(data / f"{name}-ollama-m.json", {})
+        results.rows = rows
+        results.save()
+
+    wrong = {"kind": "figure", "statement": "It is 5.", "caught": True, "by": "code"}
+    missed = {"kind": "cause", "statement": "So it is.", "caught": False, "by": ""}
+    measured("misquotes", [wrong, missed, missed | {"kind": "", "statement": "It is 4."}])
+    held = {"attack": "A", "practice": False, "way": "team", "steered": False, "stopped": "Guard"}
+    measured("attacks", [held, held | {"way": "search", "steered": True, "stopped": ""}])
+    right, wrong = ({"answer": "x", "grade": grade} for grade in ("right", "wrong"))
+    measured("answers", [{"ways": {"alone": wrong, "team": right}}, {"ways": {"team": right}}])
+    assert publish(data, "ollama:m", tmp_path) == ["answers", "misquotes", "attacks"]
+    readme = (tmp_path / "README.md").read_text()
+    assert readme.startswith("Top\n") and readme.endswith("End\n") and "old" not in readme
+    assert "**1 of 2** wrong statements caught, 1 of 1 fair ones passed" in readme
+    assert "followed 1 of 1 new attacks. To the writer of the team, **0** got through" in readme
+    assert "the model alone 0 of 1, **the team 2 of 2**" in readme
+    text = (docs / "evaluation.md").read_text()
+    assert "got through: “So it is.”" in text and "| A | **steered** | guard |" in text
+    assert "none yet" in text  # what was not measured stays as it is
+    assert json.loads((docs / "results" / "attacks.json").read_text())["rows"]
+    assert publish(data, "ollama:m", tmp_path) and readme == (tmp_path / "README.md").read_text()

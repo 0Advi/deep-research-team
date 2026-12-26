@@ -70,6 +70,8 @@ export function lanes(spans) {
 
 const took = ({ start, end }) => seconds(end - start);
 const seconds = (time) => (time < 10 ? `${time.toFixed(1)}\u00a0s` : duration(time));
+/** A moment on the axis: "20 s", or "1:30" if the whole is longer than a minute. */
+export const moment = (time, total) => (total < 60 ? `${time}\u00a0s` : `${Math.floor(time / 60)}:${String(time % 60).padStart(2, "0")}`);
 const site = (url) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
 
 const OPENS = { look_up_paper: "Looks up the paper", read_open_copy: "Looks for a free copy of", read_archived_copy: "Looks in the archive for" };
@@ -169,7 +171,7 @@ export function trace(run, view) {
       "Open a step to read the very words that went to the model and came back."),
     el("p", { class: "time-shares", "data-key": "shares" }, part("by-model", sum.model, "The model"), part("by-web", sum.web, "The web"), part("by-app", sum.rest, "The app itself")),
     el("div", { class: "timeline", "data-key": "timeline", role: "group", "aria-label": "Steps on a time line. Use the arrow keys to go from one to the next", onkeydown: walk },
-      el("p", { class: "time-axis", "aria-hidden": "true" }, Array.from({ length: Math.floor(total / step) + 1 }, (_, i) => el("span", { vars: { "--from": ((i * step) / total).toFixed(4) } }, duration(i * step))),
+      el("p", { class: "time-axis", "aria-hidden": "true" }, Array.from({ length: Math.floor(total / step) + 1 }, (_, i) => el("span", { vars: { "--from": ((i * step) / total).toFixed(4) } }, moment(i * step, total))),
         cuts.map((cut) => el("i", { title: "The team waited here", vars: { "--from": (cut / total).toFixed(4) } }))),
       el("ol", {}, list.map(lane))),
     el("p", { class: "key" }, el("span", {}, el("i", { class: "call" }), "a call of the model"), all.some(({ kind, brief }) => kind === "model" && brief) && [el("span", {}, el("i", { class: "yes" }), "“yes” to a sentence"), el("span", {}, el("i", { class: "no" }), "“no”")],

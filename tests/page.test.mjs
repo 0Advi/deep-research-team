@@ -55,7 +55,7 @@ const { begins } = await load("run/ask");
 const { markUp } = await load("run/reader");
 const { unanswered } = await load("run/table");
 const { claims, copies, falls, holds, leaning, spread, verdict } = await load("run/map");
-const { clock, lanes, recorded, rowsOf, shares, told } = await load("run/trace");
+const { clock, lanes, moment, recorded, rowsOf, shares, told } = await load("run/trace");
 const { hits } = await load("palette");
 const { citedIn, prose, report: reportOf } = await load("run/report");
 const { icon } = await load("icons");
@@ -400,6 +400,7 @@ test("the time line leaves out the time in which the team waited", () => {
     "Opens a.example, 1.0\u00a0s. The site answered with error 403");
   assert.equal(told(span(0, 1, { kind: "page", name: "read_archived_copy", brief: "https://a.example/x" })), "Looks in the archive for a.example, 1.0\u00a0s");
   assert.equal(told(span(0, 1, { kind: "search", name: "web_search", brief: "heat pumps" })), "Searches the web for “heat pumps”, 1.0\u00a0s");
+  assert.deepEqual([moment(20, 45), moment(90, 142), moment(0, 142), moment(600, 900)], ["20\u00a0s", "1:30", "0:00", "10:00"]);
   assert.equal(recorded({ status: "done", steps: null }), false); // made by an older version
   assert.equal(recorded({ status: "done", steps: run }), true);
 });

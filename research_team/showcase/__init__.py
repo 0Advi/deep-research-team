@@ -2,6 +2,7 @@
 
     uv run python -m research_team.showcase record "Do heat pumps save money in cold climates?"
     uv run python -m research_team.showcase build
+    uv run python -m research_team.showcase serve
 
 `record` has the team do real research, and keeps everything that the page got to hear of it in
 showcase/recordings. `build` puts these recordings behind the real page and writes a folder, site/,
