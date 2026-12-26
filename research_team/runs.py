@@ -729,7 +729,10 @@ class RunManager:
         old = self.events.get(self._options(run_id).get("again", ""), [])
         if before := next((e for e in reversed(old) if e["type"] == "report"), None):
             since = {"since": self.runs[self._options(run_id)["again"]]["created"]}
-            await self._publish(run_id, {"type": "changes", **since, **changes(before, report)})
+            shelf = self.deps.shelf
+            pages = await asyncio.to_thread(shelf.of_run, run_id) if shelf else {}
+            told = await asyncio.to_thread(changes, before, report, pages)
+            await self._publish(run_id, {"type": "changes", **since, **told})
 
     async def _publish_usage(self, run_id: str, usage, started: float) -> None:
         totals = usage.usage_metadata.values()

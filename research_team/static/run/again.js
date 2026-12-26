@@ -42,15 +42,20 @@ export function again(run, view) {
 /** What is different from the report before, for the box below the short answer (glance.js). */
 export function changed(run) {
   if (!run.changes) return null;
-  const { since, answer, same, new: fresh, gone } = run.changes, then = lower(when(since)).replace(/^(?!today|yesterday)/, "on ");
+  const { since, answer, same, new: fresh, gone, reworded = [] } = run.changes, then = lower(when(since)).replace(/^(?!today|yesterday)/, "on ");
   const count = (items, word, noun) => items.length > 0 && `${noun ? plural(items.length, "source") : number(items.length)} ${items.length === 1 ? "is" : "are"} ${word}`;
-  const news = [count(fresh, "new", true), count(gone, "gone", !fresh.length)].filter(Boolean).join(" and ");
+  const pages = new Set(reworded.map(({ url }) => url)).size;
+  const all = [count(fresh, "new", true), count(gone, "gone", !fresh.length), pages && `${plural(pages, "page")} ${pages === 1 ? "says" : "say"} something else`].filter(Boolean);
+  const news = all.length > 2 ? `${all.slice(0, -1).join(", ")} and ${all.at(-1)}` : all.join(" and ");
   const list = (title, items) => items.length > 0 && [el("p", {}, title), el("ul", { class: "bullets" }, items.map((source) => el("li", {},
     source.n && [el("b", { class: "num" }, source.n), " "], sourceLink(source))))];
   return el("details", { "data-key": "changed" },
     el("summary", {}, icon("again"), el("span", {}, news ? [el("strong", {}, news), ` since the report of ${then.replace(/^on /, "")}. `]
       : `Rests on the same sources as ${then}. `, el("u", {}, news ? "See which" : "See the answer then"))),
     el("div", {},
+      reworded.length > 0 && [el("p", {}, "What pages say by now:"), el("ul", {}, reworded.map((item) => el("li", { dir: "auto" },
+        el("p", {}, el("s", {}, item.before)), el("p", {}, item.after || el("em", {}, "The page does not say this any more.")),
+        el("p", { class: "fine" }, sourceLink(item)))))],
       list("New:", fresh), list("Not used any more:", gone),
       news && same > 0 && el("p", { class: "fine" }, `${plural(same, "source")} stayed.`),
       answer && [el("p", {}, `The short answer ${then}:`), el("p", { class: "statement", dir: "auto" }, answer)]));

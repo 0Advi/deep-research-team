@@ -27,10 +27,10 @@ model, so reports are only copied sentences. For real reports, choose a model on
 
 **On this computer.** With [Ollama](https://ollama.com/download) installed, the page lists its models, says
 which others fit your memory, and downloads them. They are free, and nothing you ask leaves the computer. They
-are also slow and make more mistakes: on an M1 Mac with 8 GB of memory, `qwen3:4b` took between 24 and 62
-minutes per report, with 2 questions, 1 round and up to 3 steps, and 5 to 7 minutes for a quick look. The page
-says if a model needs a newer Ollama. Take that seriously: with an older one, some ignore the forms that the
-team fills in, without an error.
+also make more mistakes than large ones. On an M1 Mac with 8 GB of memory, `qwen3:4b` took between 83 and 125
+seconds for a quick look, and 5.5 minutes for a report on 3 questions with 1 round. The page says if a model
+needs a newer Ollama. Take that seriously: with an older one, some ignore the forms that the team fills in,
+without an error.
 
 **From a provider.** Paste a key for Claude, OpenAI, Google Gemini, OpenRouter, Groq or DeepSeek, or connect a
 server of your own that has an API like OpenAI's, such as LM Studio. Gemini, OpenRouter and Groq can be used
@@ -38,7 +38,8 @@ for free up to a limit. Your questions and the pages that the team reads go to t
 your documents don't, unless you tick the box for it.
 
 **Try it out** gives a model one small task with a known result: does it search, does it keep to the forms,
-and does it copy quotes word for word? The researchers can have a model of their own, because they do most of
+and does it copy quotes word for word, or, for a small one, can it tell which sentences answer a question? The
+researchers can have a model of their own, because they do most of
 the reading. Each question can also go to another model, and so can a stopped run or a new version.
 
 The lists come from `research_team/catalog.json`. To add a provider with an API like OpenAI's, add an entry
@@ -61,19 +62,40 @@ fallback model.
   across a restart. While the team works, a Mac doesn't fall asleep on its own.
 - **Write it now.** Once somebody has come back with evidence, you can have the report written from what is
   there. The rest becomes open questions.
+- **Many questions at once.** Paste a list with one question on each line, and each gets a report of its own.
+- **Asked before?** If you have a report on something similar, the page says so while you type. Asking that
+  report takes less than a new one.
+
+While the team works, the page shows what it knows so far and how long your last reports took. The draft is
+inked statement by statement, as the fact checker goes through it.
 
 ### Use a report
 
-Every number in the text opens the quote behind it, with what stands before and after it in the source. **Listen**
-reads the report aloud with a voice of your computer. **Save** makes a web page that shows the quotes anywhere,
-Markdown, a PDF, or the sources as BibTeX for Zotero and others. **Check the quotes again** opens the pages
-behind a report and tells whether the quotes are still there.
+Below the short answer, a box tells what the report rests on: which sources say yes and which say no, or how much
+it leans on each of them, what kind they are, how many statements passed the fact check, and what was put right.
 
-**Look again** researches the same question anew, now or every day, week or month, and tells which sources are
-new and which are gone. That works while the app is running, and what was missed is made up for.
+Every number in the text opens the quote behind it, with what stands before and after it in the source. The arrows
+lead from one to the next, and **Look at the other 3** goes through the doubtful statements only. **Read it in its
+place** shows the page as the team has read it, beside the report. **Open the page at this quote** has your browser
+go to the words on the real page.
 
-When a report is done, you can ask questions about it. **Answer from this evidence** uses only what was
-already found; **Start new research** plans a new run that knows about the first.
+**Find**, or ⌘K, searches your reports, their quotes, your questions and your documents, and Enter goes to the very
+passage. It also has everything that you can do on a page.
+
+**Listen** reads the report aloud with a voice of your computer. **Save** makes a web page that shows the quotes
+anywhere, Markdown, a PDF, or the sources as BibTeX for Zotero and others. The sources can be shown as a table that
+tells which of them answers which question. **Check the quotes again** opens the pages behind a report and tells
+whether the quotes are still there.
+
+**Look again** researches the same question anew, now or every day, week or month. It tells which sources are new,
+which are gone, and which pages give other figures by now. That works while the app is running, and what was missed
+is made up for.
+
+When a report is done, you can ask questions about it. **Answer from this evidence** looks through everything that
+the team has read for it. Mark some words in the text to ask about just those. **Start new research** plans a new
+run that knows about the first.
+
+Safari and Chrome can put the page into the Dock as an app of its own. Its icon shows how many things wait for you.
 
 ### Choose the evidence yourself
 
@@ -108,7 +130,7 @@ case with both sides, the ruling and its reason.
 
 This costs more, so it is off by default: one call to compare the findings of each round, up to three more
 researchers in the next one, and one call to judge each case. Once `MAX_ROUNDS` is used up, cases are judged
-without more research. A local model can take a few minutes to judge one case. If a step of it fails, the
+without more research. If a step of it fails, the
 report is written without it. You can also ask for it in a new version of a finished report. A ruling is a
 model's opinion, so read both quotes.
 
@@ -159,34 +181,63 @@ graph TD
   collect -- only the failed ones --> research
   collect --> review
   review -- gaps found --> research
-  review --> write
+  review --> weigh
   review -. if you asked for it .-> compare[compare: find contradictions]
   compare -- gaps and contradictions --> research
   compare --> settle[settle: judge each contradiction]
-  settle --> write
+  settle --> weigh
   settle -.-> choose
   review -. if you asked for it .-> choose{choose: you pick the evidence}
   choose -- your questions --> research
-  choose --> write
+  choose --> weigh
+  weigh[weigh: which source says yes, which no] --> write
   write --> facts[fact check]
   facts --> check[check citations]
   check -- problems, once --> write
+  check -- a small model --> repair[repair: only the doubted statements]
+  repair --> check
   check --> remember
 ```
 
 `research` is a subgraph: `agent <-> tools`, then `open_pages`, then `extract`. A new version of a run starts
-at `research`, `review`, `compare`, `choose` or `write`, with what it reuses already in its state
+at `research`, `review`, `compare`, `choose`, `weigh` or `write`, with what it reuses already in its state
 (`branch.py`).
 
-Small models often stop at the search results, and a search result is only a sentence or two of a page. So if
+### A small model on your computer
+
+Every word that such a model writes costs as much time as eleven that it reads, and most of what it writes are
+thoughts. So for models of this size plain code does the legwork (`legwork.py`), and the model only decides:
+
+1. The question goes to the search engine as it is, while the model fills in a form with better words. Searches and
+   pages run beside each other, and a slow site is not waited for once there is enough.
+2. Plain code finds the sentences that could matter (`passages.py`): by the words of the question, by what the
+   search engine quoted from a page, and by who says it. Reviews of many studies, trials and official figures come
+   first.
+3. The model answers one question about each sentence with one word, yes or no: does it answer the question? The
+   app reads how sure it is. That takes half a second. If there is too little, the researcher looks again.
+4. The same way, it tells which sources say yes and which say no, and whether the quotes support a statement.
+   Statements that copy their quote need no check. Doubted ones are put right one by one, or give way to the quote
+   itself, because such a model spoils other parts when it writes a whole report anew.
+
+Pages that were read stay on your computer (`shelf.py`), so new research on the same subject is quicker, an answer
+can use whole pages, and you can read a quote in its place. They go when no report needs them any more, and the
+settings can throw them away. **Look again** reads everything anew.
+
+### Larger models
+
+Some models stop at the search results, and a search result is only a sentence or two of a page. So if
 a researcher's model opened fewer than `MIN_PAGES` web pages, 3 by default, `open_pages` tries up to ten of the
 results itself. It keeps those that mention most of the question's words, at most one from each publisher,
 until the researcher has read five pages. A page that mentions only half as many of them as the best one, or
 fewer, counts as off topic. With `MIN_PAGES=0` it is up to the model.
 
-For a paper, a free copy of the full text is looked up in [OpenAlex](https://openalex.org) and
-[Europe PMC](https://europepmc.org). A page that is closed or gone is read as the
-[Internet Archive](https://archive.org) kept it. The source says which copy was read, and of which day.
+### Papers
+
+Journal articles are searched in [OpenAlex](https://openalex.org), and in Crossref if that doesn't answer. For each
+paper, OpenAlex and [Europe PMC](https://europepmc.org) tell what kind of study it is and how often it is cited, and
+where a free copy of the full text is (`papers.py`). If the journal is closed, the team reads the abstract and says
+so. A page that is closed or gone is read as the [Internet Archive](https://archive.org) kept it. The source says
+which copy was read, and of which day.
 
 | LangGraph feature | Used for | Where |
 |---|---|---|
@@ -194,7 +245,7 @@ For a paper, a free copy of the full text is looked up in [OpenAlex](https://ope
 | `Send` from any node | Sending out more researchers for gaps, contradictions and your questions | `graph.py`, `next_round` |
 | `interrupt` and `Command(resume=...)` | Approving the plan, choosing the evidence | `graph.py`, `approve` and `choose` |
 | `interrupt` after a join | Re-running only the researchers that failed | `graph.py`, `collect` |
-| Subgraph | The tool-using researcher | `researcher.py` |
+| Subgraph | The researcher, with tools or with plain code for a small model | `researcher.py`, `legwork.py` |
 | Reducers | Merging findings from parallel branches | `schemas.py` |
 | Checkpointer (SQLite) | Continuing after a stop, crash or restart | `runs.py`, `resume` |
 | `aupdate_state` with a `Command` | Starting a new version from another run's checkpoint | `runs.py`, `branch` |
@@ -221,15 +272,17 @@ Plain code, not a model, does these checks (`verify.py`):
   cites the other side.
 
 Then a fact-checking agent compares each cited statement with its quotes. Doubtful statements go back
-to the writer once, and any that remain are listed above the report under "Double-check".
+to the writer once, or are put right one by one, and the report shows what changed. Any that remain are underlined
+in red, with the reason beside them. If you ask about now and the newest source is old, a warning says so.
 
 This proves a quote exists, not that its source is right or that the claim interprets it well. The
 reviewer and the fact checker judge that, and they can be wrong. If the reviewer throws out everything,
 the report is written from it all the same, and a warning above it says that the evidence is weak.
 
-A source's kind is judged from its address, its date is what the page says about itself, and two articles
-that retell one study in their own words still count as two sources. So can a copy of which the agent only
-saw a short search preview.
+A source's kind is judged from its address, the kind of a study from the words of its title and abstract, and its
+date is what the page says about itself. Two articles that retell one study in their own words still count as two
+sources. So can a copy of which the agent only saw a short search preview. Which side a source takes is a small
+model's opinion on single quotes, so look at them.
 
 ### Security
 
@@ -296,6 +349,7 @@ deployed to a server. Dependabot proposes updates weekly.
   newspapers refuse programs. Of 24 search results for four test questions, 12 could be read directly and 5
   more in an archive. What the search says about the rest can still be quoted, with a label.
 - An archived copy may be old. Its day is shown with the source.
-- Paper search covers abstracts, and its ranking is rough. Half of ten test papers could be read in full.
+- Paper search covers abstracts, and its ranking is rough. Half of ten test papers could be read in full. OpenAlex
+  allows about 100 free searches a day from one network. After that, Crossref takes over, which finds less.
 - Nobody but the models' makers and a few testers has compared the models in the list. Try them out yourself.
 - Runs live in one server process. Running several would need Postgres and a job queue.

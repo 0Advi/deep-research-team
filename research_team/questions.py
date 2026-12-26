@@ -1,7 +1,7 @@
 """What kind of question it is, by its words."""
 
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 # One that sources can answer with yes or no. With "or" in it, it asks which of two.
 YES_OR_NO = re.compile(
@@ -19,6 +19,7 @@ ASKS_FOR_A_NUMBER = re.compile(
     r"\b(?:percent|percentage|share|costs?|prices?|rates?|cheaper|average|number of)\b",
     re.I,
 )
+OLD = 400  # days
 YEAR = re.compile(r"\b(?:19|20)\d\d(?:\s*[-–]\s*(?:19|20)?\d\d)?\b")
 
 
@@ -29,6 +30,17 @@ def yes_or_no(question: str) -> bool:
 def about_now(question: str) -> bool:
     """Whether an answer from last year may be wrong today."""
     return bool(ABOUT_NOW.search(question)) or str(datetime.now(UTC).year) in question
+
+
+def out_of_date(dates: list[str]) -> str:
+    """The year of the newest source, if that is too long ago for a question about now. A date is a
+    day, a year or nothing."""
+    now, newest = datetime.now(UTC), max(filter(None, dates), default="")
+    if len(newest) == 4:
+        old = int(newest) < now.year - 1
+    else:
+        old = newest and newest < (now - timedelta(days=OLD)).date().isoformat()
+    return newest[:4] if old else ""
 
 
 def asks_for_a_number(question: str) -> bool:

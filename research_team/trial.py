@@ -2,7 +2,8 @@
 
 One small task with a known result shows the three things that a report needs: that the model
 searches with the tools it is given, that its replies fit a form, and that it copies quotes word for
-word. A local model takes a few minutes for it, because it thinks before it searches.
+word. Of a small model on this computer, the team needs less (legwork.py): words to search with, on
+a form, and a yes or no to single sentences.
 """
 
 import time
@@ -15,7 +16,7 @@ from . import prompts
 from .errors import ModelOutputError
 from .llm import LLM
 from .researcher import TOOLS
-from .schemas import Extraction
+from .schemas import Extraction, searches
 from .verify import quote_in_text
 
 QUESTION = "How much money do heat pumps save in cold climates?"
@@ -38,8 +39,21 @@ PAGES = {
 }
 
 
+SENTENCES = {  # does it answer the question?
+    "Homes that had been heated with electric radiators before cut their heating bills by 24 "
+    "percent on average.": True,
+    "Homes that had used natural gas saved nothing, and one in five of them paid more than in the "
+    "year before.": True,
+    "Warm colours, thick curtains and a few candles make a room feel warmer without touching the "
+    "thermostat.": False,
+    "This page is about heat pumps and tells you what our readers like best.": False,
+}
+
+
 async def try_out(llm: LLM) -> dict:
     """What the model can do, and how fast. Raises whatever keeps it from answering at all."""
+    if llm.judges:
+        return await _judges(llm)
     started = time.monotonic()
     with get_usage_metadata_callback() as usage:
         tools, pace = await _searches(llm)
@@ -54,6 +68,38 @@ async def try_out(llm: LLM) -> dict:
         "good": tools and bool(quotes) and quotes[0] > 0,
         "seconds": round(seconds),
         "speed": round(pace, 1),  # tokens a second, or 0 if it is not known
+        "at": datetime.now(UTC).isoformat(),
+    }
+
+
+async def _judges(llm: LLM) -> dict:
+    """The same for a small model: whether it finds words to search with, and how many sentences it
+    judges right."""
+    started, words = time.monotonic(), None
+    with get_usage_metadata_callback() as usage:
+        try:
+            reply = await llm.decide(
+                searches(["web"]),
+                prompts.system(prompts.SEARCHES),
+                f"Question: {QUESTION}",
+                {"question": QUESTION},
+            )
+            words = [search["words"] for search in reply["searches"] if search["words"].strip()]
+        except ModelOutputError:
+            pass
+    written = sum(u["output_tokens"] for u in usage.usage_metadata.values())
+    pace = written / max(time.monotonic() - started, 0.001)
+    asks = [prompts.sentence(QUESTION, sentence) for sentence in SENTENCES]
+    odds = await llm.odds(prompts.system(prompts.JUDGE), asks)
+    pairs = zip(odds, SENTENCES.values(), strict=True)
+    right = sum((chances.get("yes", 0) >= 0.5) == true for chances, true in pairs if chances)
+    return {
+        "tools": bool(words),
+        "forms": words is not None,
+        "judged": [right, len(SENTENCES)],
+        "good": bool(words) and right >= len(SENTENCES) - 1,
+        "seconds": round(time.monotonic() - started),
+        "speed": round(pace, 1),
         "at": datetime.now(UTC).isoformat(),
     }
 

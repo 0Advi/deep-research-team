@@ -52,7 +52,7 @@ export function markUp(text, quotes) {
     }
   });
   return parts.map(({ text, spots }) => {
-    for (const spot of spots) spot.to += text.slice(spot.to).match(/^[^\p{L}\p{N}\s]*/u)[0].length; // the full stop belongs to it
+    for (const spot of spots) spot.to += text.slice(spot.to).match(/^(?:\s?[%°€$£])?[^\p{L}\p{N}\s]*/u)[0].length; // the full stop belongs to it
     const cuts = [...new Set([0, text.length, ...spots.flatMap(({ from, to }) => [from, to])])].sort((a, b) => a - b);
     return { text, parts: cuts.slice(1).map((to, i) => ({ from: cuts[i], to,
       quotes: spots.filter((spot) => spot.from < to && spot.to > cuts[i]).map((spot) => spot.quote) })) };

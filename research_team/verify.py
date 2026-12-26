@@ -16,6 +16,21 @@ PIECE = re.compile(rf"[{UNSPACED}]|[^\s{UNSPACED}]+")  # a word with what is stu
 LEFT_OUT_HERE = "[Part of this page was left out here]"  # in what a researcher sees of a long page
 AROUND = 260  # characters shown on each side of a quote
 REPEATED = 0.65  # share of a sentence's words that a quote has, if it is where they come from
+WHOLE = 0.85  # share of a quoted sentence that a statement needs, to be a copy of it
+# Words that change what a sentence says. A copy that lacks one of them is none.
+DECISIVE = NEGATIONS | set(
+    "may might could can only some up if unless except about almost nearly less more fewer least "
+    "most often sometimes usually claims claimed claim projected expected estimated mice "
+    "rats".split()
+)
+COMMON = set(
+    "the and for that this these those with their they them was were are had has have been from "
+    "but who which its our your his her than then there here over into also such very".split()
+)
+CLOSE, LONGEST_QUOTE = (
+    0.4,
+    300,
+)  # share of the words, and characters, of a quote to put in its place
 
 
 def words(text: str) -> list[str]:
@@ -108,6 +123,49 @@ def at_odds(claim: str, quote: str) -> bool:
     """Whether only one of the two says no. A small model may write down what a source refutes as if
     the source had said it."""
     return bool(SAYS_NO.search(claim)) != bool(SAYS_NO.search(quote))
+
+
+def quoted_sentences(quote: str) -> list[str]:
+    return [s for s in re.split(r"(?<=[.!?])\s+(?=[A-Z\"“(])", " ".join(quote.split())) if s]
+
+
+def is_copy(statement: str, quote: str) -> bool:
+    """Whether a statement is a sentence of this quote, word for word but for small slips. Then it
+    needs nobody to say that the quote supports it."""
+    said = words(statement)
+    for sentence in quoted_sentences(quote):
+        full = words(sentence)
+        if len(full) < 5 or not WHOLE * len(full) <= len(said) <= len(full):
+            continue
+        if not (set(full) - set(said)) & DECISIVE and quote_in_text(statement, sentence):
+            return True
+    return False
+
+
+def content(text: str) -> set[str]:
+    """The words of a sentence that tell what it is about, whether it has one or several."""
+    told = (w for w in words(text) if w.isdigit() or (len(w) > 2 and w not in COMMON))
+    return {w.removesuffix("s") for w in told}
+
+
+def quote_instead(statement: str, quotes: list[str], draft: str) -> str | None:
+    """The sentence of these quotes that comes closest to a doubted statement, as a quote that can
+    stand in its place. It is true to the source by its nature, and needs no model. None if none is
+    close, or if the draft says it already. An answer that begins with yes or no can't be quoted."""
+    if re.match(r"(?:yes|no|it depends)\b", statement, re.I):
+        return None
+    said, best, closest = content(statement), "", 0.0
+    for sentence in (s for quote in quotes for s in quoted_sentences(quote)):
+        theirs = content(sentence)
+        if len(theirs) < 4 or len(sentence) > LONGEST_QUOTE:
+            continue
+        share = len(said & theirs) / max(1, min(len(said), len(theirs)))
+        if share > closest:
+            best, closest = sentence, share
+    rest = content(draft.replace(statement, ""))
+    if closest < CLOSE or len(content(best) & rest) > 0.9 * len(content(best)):
+        return None
+    return f"“{best.strip(' ."“”')}”"
 
 
 def tidy_findings(findings: list[dict], limit: int) -> list[dict]:

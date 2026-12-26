@@ -8,6 +8,7 @@ from test_api import follow, until
 
 from research_team import agenda
 from research_team.agenda import Awake, changes, short_answer
+from research_team.questions import out_of_date
 from research_team.runs import RunManager
 
 BODY = {"question": "Do heat pumps save money?", "auto_approve": True}
@@ -102,6 +103,45 @@ def test_looking_again_tells_what_changed(open_client, deps):
         told = next(e for e in follow(client, new, "done") if e["type"] == "changes")
         assert len(told["new"]) == len(told["gone"]) == 3 and told["same"] == 0
         assert told["answer"] and "[" not in told["answer"]
+
+
+def test_a_page_that_says_something_else_by_now_is_told():
+    text = (
+        "Electricity costs 19.1 cents per kilowatt hour for homes in the north.\n"
+        "Homes with gas saved nothing at all, and one in five of them paid more."
+    )
+    quotes = [
+        "Electricity costs 18.34 cents per kilowatt hour for homes in the north. It is dear.",
+        "Homes with gas saved nothing at all, and one in five of them paid more.",
+        "The government pays a third of every new heat pump.",
+    ]
+    old = {
+        "report": "x",
+        "sources": [
+            {"n": 1, "url": "a", "title": "A", "evidence": [{"quote": q} for q in quotes]},
+            {"n": 2, "url": "b", "title": "B", "evidence": [{"quote": "It was not read again."}]},
+        ],
+    }
+    told = changes(old, old | {"sources": []}, {"a": {"text": text}})["reworded"]
+    assert [(item["title"], item["before"], item["after"]) for item in told] == [
+        ("A", quotes[0].partition(" It")[0], text.partition("\n")[0]),
+        ("A", quotes[2], ""),
+    ]
+    assert changes(old, old)["reworded"] == []  # pages that nobody has kept tell nothing
+
+
+@pytest.mark.parametrize(
+    ("dates", "year"),
+    [
+        (["", "2020", "2021-05-01"], "2021"),
+        ([str(datetime.now(UTC).year)], ""),
+        ([str(datetime.now(UTC).year - 1)], ""),
+        ([(datetime.now(UTC) - timedelta(days=100)).date().isoformat(), "2001"], ""),
+        (["", ""], ""),
+    ],
+)
+def test_old_sources_are_named_if_somebody_asks_about_now(dates, year):
+    assert out_of_date(dates) == year
 
 
 def test_a_followed_question_is_researched_again_when_it_is_due(open_client):

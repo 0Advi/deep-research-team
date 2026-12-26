@@ -11,6 +11,7 @@ from research_team import legwork
 from research_team.llm import DemoLLM
 from research_team.passages import best_passages, paragraphs, sentences
 from research_team.researcher import build_researcher
+from research_team.trial import try_out
 from research_team.web import FetchError
 
 SAVED = "Homes that had electric heating before saved 24 percent of their heating bills."
@@ -338,6 +339,37 @@ async def test_only_doubted_statements_are_written_anew(judge):
     checked = [(e["n"], e["statement"]) for e in s.seen("checked")]
     assert checked == [(0, "It works."), (1, "Everyone saves."), (2, "Nobody pays more.")]
     assert state["revisions"] == 1
+
+
+EVERYONE = "Everyone saves money in cold climates."
+
+
+async def test_in_a_quick_look_the_quote_itself_replaces_a_doubted_statement(judge):
+    judge.llm = Judge({"heat": 0.9, "saved 24 percent": 0.9, "cheap gas": 0.9})
+
+    async def write(system, user, data):
+        yield "## Short answer\n\nYes, bills fall [1]. "
+        yield f"{PAID_MORE} [1, 2] {EVERYONE[:-1]} [1]."
+
+    judge.llm.write = write
+    s = Session(judge)
+    await s.run(start(quick=True))
+    [report], fared = s.seen("report"), {e["statement"]: e["sure"] for e in s.seen("checked")}
+    assert fared[PAID_MORE] == 1  # a copy of its quote, so the model was not asked about it
+    assert PAID_MORE not in judge.llm.asked and EVERYONE in judge.llm.asked
+    [fixed] = report["corrected"]
+    assert fixed["before"] == EVERYONE
+    assert fixed["after"].startswith("“") and fixed["after"].strip("“”") in STUDY + REVIEW + PAGE
+    # An answer that begins with yes can't be put into a quote, so the model tries that one.
+    assert [name for name, _ in judge.llm.briefs][-1] == "Corrections"
+    assert [doubt["statement"] for doubt in report["doubts"]] == ["Yes, bills fall."]
+
+
+async def test_a_small_model_is_tried_out_with_what_it_will_do(judge):
+    fine = await try_out(Judge({"24 percent": 0.9, "saved nothing": 0.8}))
+    assert fine["tools"] and fine["forms"] and fine["judged"] == [4, 4] and fine["good"]
+    lost = await try_out(Judge({"": 0.9}))  # says yes to everything
+    assert lost["judged"] == [2, 4] and not lost["good"]
 
 
 async def test_what_two_researchers_found_counts_once(judge):

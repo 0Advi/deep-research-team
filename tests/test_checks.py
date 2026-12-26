@@ -19,8 +19,10 @@ from research_team.verify import (
     citation_problems,
     cite_quotes,
     cited_statements,
+    is_copy,
     number_sources,
     quote_in_text,
+    quote_instead,
     replace_statement,
     strip_unknown_citations,
     tidy_findings,
@@ -333,6 +335,43 @@ def test_cited_statements_are_split_and_figures_checked():
 def test_the_number_of_a_source_is_no_figure_to_check(text, missing):
     reason = unsupported_numbers({"text": text, "cited": [2]}, SOURCES)
     assert reason == (missing and f"The cited quotes do not contain this figure: {missing}")
+
+
+def test_a_copy_of_a_quote_needs_no_judge():
+    quote = "We followed 77 homes. Homes with gas saved nothing, and one in five paid more."
+    assert is_copy("Homes with gas saved nothing, and one in five paid more.", quote)
+    assert is_copy(
+        "homes with gas saved nothing and one in 5 paid more", quote.replace("five", "5")
+    )
+    assert not is_copy("Homes with gas saved nothing, and one in five paid.", quote)
+    assert not is_copy("Homes with gas saved nothing.", quote)  # only a part of it
+    assert not is_copy("Homes with gas saved nothing, and one in six paid more.", quote)
+    # A word that turns the sentence around must not get lost.
+    assert not is_copy("All homes saved money in the last cold winter.", f"Not all{ALL[3:]}")
+    assert not is_copy(ALL, f"The maker claims that a{ALL[1:]}") and is_copy(ALL, ALL)
+
+
+ALL = "All homes saved money in the last cold winter."
+
+
+@pytest.mark.parametrize(
+    ("statement", "quote"),
+    [
+        ("Homes with gas heating cut their bills by a quarter.", 1),
+        ("One in three homes with natural gas paid more.", 1),
+        ("The companies went back to five days after the trial.", None),
+        ("Yes, homes with gas saved nothing.", None),  # an answer can't be quoted
+    ],
+)
+def test_the_closest_quote_takes_the_place_of_a_doubted_statement(statement, quote):
+    quotes = [
+        "Homes with electric radiators cut their bills by 24 percent. It was a cold winter there.",
+        "Homes that had used gas for heating did not cut their bills, and one in five paid more.",
+    ]
+    put = quote_instead(statement, quotes, f"Something else. {statement}")
+    assert put == (quote and f"“{quotes[quote].rstrip('.')}”")
+    # If the report says that already, it need not say it twice.
+    assert quote_instead(statement, quotes, f"{' '.join(quotes)} {statement}") is None
 
 
 def test_missing_figures_are_named_from_small_to_large():

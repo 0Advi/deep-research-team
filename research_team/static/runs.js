@@ -39,13 +39,18 @@ export async function refresh() {
   changed(news);
 }
 
-/** Ask a new question, or something else that starts a run, and go to its page. */
-export async function start(body, path = "runs") {
+/** Ask a new question, or something else that starts a run. */
+export async function add(body, path = "runs") {
   const run = await post(path, body);
   edits += 1;
   runs = [run, ...runs];
   changed();
-  location.hash = run.id;
+  return run;
+}
+
+/** The same, and go to its page. */
+export async function start(body, path) {
+  location.hash = (await add(body, path)).id;
 }
 
 export function drop(id) {

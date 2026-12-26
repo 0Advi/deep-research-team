@@ -29,7 +29,7 @@ from .disagreements import MOST, current, hidden_side, listed, new_disagreements
 from .errors import RETRY, ModelOutputError, ModelRefusedError, explain, stops_everything
 from .library import terms
 from .llm import Odds
-from .questions import yes_or_no
+from .questions import about_now, out_of_date, yes_or_no
 from .researcher import Deps, build_researcher, is_preview
 from .schemas import (
     Comparison,
@@ -50,7 +50,9 @@ from .verify import (
     cite_quotes,
     cited_numbers,
     cited_statements,
+    is_copy,
     number_sources,
+    quote_instead,
     replace_statement,
     strip_unknown_citations,
     unsupported_numbers,
@@ -591,6 +593,12 @@ async def fact_check(state: ResearchState, runtime: Runtime[Deps]) -> dict:
 
     # A new draft repeats most of the one before. What has passed does not have to be asked again.
     passed, names = set(state.get("passed", [])), [name_of(s) for s in statements]
+    if runtime.context.llm.judges:  # it likes to copy, and then nobody has to compare anything
+        passed |= {
+            names[i]
+            for i, statement in enumerate(statements)
+            if any(is_copy(statement["text"], quote) for quote in cited_quotes(statement, evidence))
+        }
     todo = [i for i in range(len(statements)) if i not in doubts and names[i] not in passed]
     for i in set(range(len(statements))) - set(todo):
         fared(i, i not in doubts)
@@ -615,6 +623,11 @@ async def fact_check(state: ResearchState, runtime: Runtime[Deps]) -> dict:
     }
 
 
+def cited_quotes(statement: dict, evidence: dict[int, dict]) -> list[str]:
+    cited = [evidence[n] for n in statement["cited"] if n in evidence]
+    return [e["quote"] for source in cited for e in source["evidence"]]
+
+
 def name_of(statement: dict) -> str:
     """A statement with what it cites. The numbers of the sources stay the same while it is about
     one and the same evidence."""
@@ -622,18 +635,37 @@ def name_of(statement: dict) -> str:
 
 
 async def repair(state: ResearchState, runtime: Runtime[Deps]) -> dict:
-    """Put doubted statements right one by one, and check each of them once more. What is still
-    doubted stays as it was, and the report says so."""
+    """Put doubted statements right one by one, and check each of them once more. If that fails, the
+    quote that comes closest takes the place of the statement, and in a quick look it does so at
+    once. What is still doubted stays as it was, and the report says so."""
     draft, evidence = state["draft"], {s["n"]: s for s in state["sources"]}
     known = {s["text"]: s for s in cited_statements(draft)}
-    todo = [d for d in state["doubts"] if d["statement"] in known][:MOST_CORRECTED]
+    reasons = {d["statement"]: d["reason"] for d in state["doubts"]}
+    doubted, corrected = [d for d in state["doubts"] if d["statement"] in known], []
+
+    def put_right(before: str, after: str) -> None:
+        nonlocal draft
+        draft = replace_statement(draft, before, after)
+        corrected.append({"before": before, "after": after, "reason": reasons[before]})
+
+    def quote_those_left() -> None:
+        for before in [d["statement"] for d in doubted]:
+            if before not in {c["before"] for c in corrected}:
+                quotes = cited_quotes(known[before], evidence)
+                if quote := quote_instead(before, quotes, draft):
+                    put_right(before, quote)
+
+    if state.get("quick"):
+        quote_those_left()
+    done = {c["before"] for c in corrected}
+    todo = [d for d in doubted if d["statement"] not in done][:MOST_CORRECTED]
     blocks = [
         f"Statement {i}: {d['statement']}\n"
         + (f"What is wrong: {d['reason']}\n" if d["reason"] != prompts.UNSURE else "")
         + f"Cited quotes:\n{prompts.quotes_of(known[d['statement']], evidence)}"
         for i, d in enumerate(todo, 1)
     ]
-    result = await attempt(
+    result = todo and await attempt(
         runtime.context.llm.decide(
             one_for_each(Corrections, "corrections", todo),
             prompts.system(prompts.CORRECT),
@@ -642,7 +674,6 @@ async def repair(state: ResearchState, runtime: Runtime[Deps]) -> dict:
         )
     )
     better: dict[str, dict] = {}  # doubted statement -> the new one
-    reasons = {d["statement"]: d["reason"] for d in state["doubts"]}
     for item in (result or {"corrections": []})["corrections"]:
         if not 0 < item["statement"] <= len(todo):
             continue
@@ -656,18 +687,16 @@ async def repair(state: ResearchState, runtime: Runtime[Deps]) -> dict:
             if not unsupported_numbers(new, state["sources"], state["question"]):
                 better.setdefault(old["text"], new)
     fine = await supported(list(better.values()), evidence, runtime) if better else []
-    corrected = []
     for (before, new), well in zip(better.items(), fine, strict=True):
         if well:
-            draft = replace_statement(draft, before, new["text"])
-            corrected.append({"before": before, "after": new["text"], "reason": reasons[before]})
+            put_right(before, new["text"])
+    quote_those_left()
     emit("repair", corrected=corrected)
-    left = {statement: why for statement, why in reasons.items() if statement not in better}
-    left |= {before: reasons[before] for before in better.keys() - {c["before"] for c in corrected}}
+    done = {c["before"] for c in corrected}
     return {
         "draft": draft,
         "corrected": corrected,
-        "doubts": [{"statement": s, "reason": why} for s, why in left.items()],
+        "doubts": [{"statement": s, "reason": why} for s, why in reasons.items() if s not in done],
         "revisions": state["revisions"] + 1,
     }
 
@@ -699,6 +728,9 @@ def check_citations(state: ResearchState, runtime: Runtime[Deps]) -> Command:
         warnings.append("The reviewer found all the evidence weak, but there was nothing better")
     if not state.get("fact_checked", True):
         warnings.append("The fact check could not be completed")
+    dates = [s["date"] for s in state["sources"] if s["n"] in cited_numbers(report)]
+    if about_now(state["question"]) and (newest := out_of_date(dates)):
+        warnings.append(f"You asked about now, but the newest source with a date is from {newest}")
     # Reported but not sent back: the statement may well be true, and a rewrite costs money.
     doubted = {d["statement"] for d in doubts}
     copied = [

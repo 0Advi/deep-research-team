@@ -51,6 +51,10 @@ const { lines } = await load("run/questions");
 const { about, closest, note: noteOf, origin, passage, quote, sourceLink } = await load("run/evidence");
 const { changed, nextLook } = await load("run/again");
 const { script } = await load("run/listen");
+const { begins } = await load("run/ask");
+const { markUp } = await load("run/reader");
+const { unanswered } = await load("run/table");
+const { hits } = await load("palette");
 const { citedIn, prose, report: reportOf } = await load("run/report");
 const { icon } = await load("icons");
 const { duration, published, range } = await load("format");
@@ -58,10 +62,13 @@ const { inLine, stateOf } = await load("runs");
 const { arrange, current } = await load("list");
 const { similar } = await load("similar");
 const { markRead, unread } = await load("unread");
-const { team } = await load("home");
+const { several, team } = await load("home");
 const { pieces, route } = await load("run/thread");
 const { groups, past, refresh, short } = await load("models");
 const { inWords } = await load("scope");
+
+/** An element with these children, as text. */
+const el_ = (tag, children) => { const node = create(tag); node.append(...children); return String(node); };
 
 const QUESTIONS = [{ id: "1", question: "One?", why: "" }, { id: "2", question: "Two?", why: "" }];
 const found = (id, quote = id, more = {}) =>
@@ -267,6 +274,41 @@ test("citations become buttons, and a doubted statement is marked where it stand
   assert.match(shown("Source [1] says so. Sources [1, 2] agree.", new Map([["Sources 1, 2 agree.", "x"]])), /<span\.doubt>Sources ?\{1\}\{2\} agree/);
 });
 
+test("a quote is found in its page by its words, whatever stands between them", () => {
+  const page = "Published: 2025-01-01\nA heading\n\nWe saw (in 77 homes) that bills fell by 24\u00a0%.  It was cold.\nThe next line goes on here.";
+  const marked = (...quotes) => markUp(page, quotes).flatMap(({ text, parts }) => parts.filter((part) => part.quotes.length)
+    .map(({ from, to, quotes: on }) => `${on}: ${text.slice(from, to)}`));
+  assert.deepEqual(marked("in 77 homes that bills fell by 24%"), ["0: in 77 homes) that bills fell by 24\u00a0%."]);
+  // One that goes over the end of a line, and two that overlap
+  assert.deepEqual(marked("It was cold. The next line", "was cold"), ["0: It ", "0,1: was cold.", "0: The next line"]);
+  // A few words may be others, as long as both ends are there. What is not there at all is not marked.
+  assert.deepEqual(marked("We saw in 77 homes that nearly all the bills fell by 24%"), ["0: We saw (in 77 homes) that bills fell by 24\u00a0%."]);
+  assert.deepEqual(marked("Nobody said this about any of the homes there", ""), []);
+  assert.equal(markUp(page, []).map(({ text }) => text).join("|"), "A heading|We saw (in 77 homes) that bills fell by 24\u00a0%.  It was cold.|The next line goes on here.");
+});
+
+test("a question about marked words stands where they begin", () => {
+  const text = "Field studies follow real homes over a winter, so they include defrosting. It was cold.";
+  assert.ok(begins(text, "they include defrosting"));
+  assert.ok(begins(text, "they include defrosting. It was cold. And this is the next paragraph.")); // it goes on there
+  assert.ok(!begins(text, "they include defrosting and more"));
+  assert.ok(!begins("And this is the next paragraph.", "they include defrosting. It was cold. And this"));
+});
+
+test("a question of the plan is answered if any source of the report speaks to it", () => {
+  const one = found("1-1", "A", { url: "a" }), same = found("2-1", "A", { url: "a" }), other = found("2-2", "B", { url: "b" });
+  const report = (evidence) => ({ report: "x", sources: [{ n: 1, url: "a", evidence }], doubts: [] });
+  const run = after(RUNNING, ROUND, findings("1", one), findings("2", same, other), review(1, { "2-1": "Repeats" }), ["report", report([{ quote: "A" }])]);
+  assert.deepEqual(unanswered(run).map(({ id }) => id), []); // the second one has found the same, and the reviewer kept it once
+  const alone = after(RUNNING, ROUND, findings("1", one), findings("2", other), review(1), ["report", report([{ quote: "A" }])]);
+  assert.deepEqual(unanswered(alone).map(({ id }) => id), ["2"]);
+});
+
+test("the words that were looked for are tinted, whatever signs are in them", () => {
+  assert.equal(el_("p", hits("C++ and Heat pumps heat", ["heat", "c++"])), "<p><mark.hit>C++</mark> and <mark.hit>Heat</mark> pumps <mark.hit>heat</mark></p>");
+  assert.deepEqual(hits("As it is", []), ["As it is"]);
+});
+
 test("statements are inked one by one while the fact checker goes through a draft", () => {
   const run = after(RUNNING, ROUND, findings("1", found("1-1")), findings("2"), review(1), ["draft_start", { sources: [] }],
     ["draft", { text: "One [1]. Two [1]. Three [1]." }], ["fact_check", { count: 3 }]);
@@ -402,6 +444,11 @@ test("a report is new until somebody has opened it, and nothing from before is",
   assert.deepEqual([...unread(list)], ["d"]);
   kept.set("read", "not JSON");
   assert.equal(unread(list.slice(0, 1)).size, 0);
+});
+
+test("a list of questions is told from a question with several lines", () => {
+  assert.deepEqual(several("1. Do pumps save money?\n- What do  they cost?\n\nWhere are they common"), ["Do pumps save money?", "What do they cost?", "Where are they common"]);
+  assert.deepEqual(["Do pumps save money?", "I live in Oslo.\nMy house is from 1960.\nDo pumps save money?", ""].map(several), [[], [], []]);
 });
 
 test("a question that was asked before is found again, and one that only sounds like it is not", () => {

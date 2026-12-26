@@ -37,7 +37,7 @@
     {
       "name": "qwen3:4b",
       "size": 2497293931,
-      "about": "What this app was tuned with. It always thinks first, which takes time."
+      "about": "What this app was tuned with. The app keeps it from thinking at length, so it answers quickly."
     },
     {
       "name": "qwen3.5:9b-q4_K_M",
