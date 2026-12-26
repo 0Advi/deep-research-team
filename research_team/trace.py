@@ -153,7 +153,8 @@ class Recorder(BaseCallbackHandler):
             config = var_child_runnable_config.get() or {}
             parent = getattr(config.get("callbacks"), "parent_run_id", None)
             id_ = self._open(None, parent, kind, tool)
-            words = getattr(what, "doi", None) or str(what)  # never the keys that may follow it
+            # An address, words or a paper, and never the keys that may follow it
+            words = what if isinstance(what, str) else getattr(what, "title", "")
             if span := self.spans.get(id_):
                 span["asked"] = [{"role": "tool", "text": words[:LONGEST]}]
             try:

@@ -177,9 +177,11 @@ def test_a_key_opens_research_and_nothing_else(deps, open_client):
         script.headers["Authorization"] = f"Bearer {key}"
         assert script.get("/api/runs").status_code == 200
         assert owner.get("/api/keys").json()[0]["used"]
-        # Not the owner's keys, models and settings, and no way to more keys
-        for path in ("/api/keys", "/api/models", "/api/settings", "/docs", "/api/runsx"):
-            assert script.get(path).status_code == 403, path
+        # Not the owner's keys, models, documents and settings, no way to more keys, no deleting
+        for path in ("keys", "models", "settings", "documents", "runsx"):
+            assert script.get(f"/api/{path}").status_code == 403, path
+        assert script.get("/docs").status_code == 403
+        assert script.delete("/api/runs/x").status_code == 403
         assert script.post("/api/keys", json={"name": "More"}).status_code == 403
         assert script.delete("/api/session").status_code == 403
         for wrong in ("Bearer rt_wrong", f"Basic {key}", key, "Bearer "):

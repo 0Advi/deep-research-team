@@ -22,7 +22,7 @@ import { follow } from "./follow.js";
 import { hang, map } from "./map.js";
 import { plan } from "./plan.js";
 import { canRead, drawReader, learn } from "./reader.js";
-import { Replay, controls, filled } from "./replay.js";
+import { Replay, controls, filled, playable } from "./replay.js";
 import { headings, report, sameNote } from "./report.js";
 import { headline, stages } from "./stages.js";
 import { blank, reducers, waitsFor, worked } from "./state.js";
@@ -466,7 +466,7 @@ function byline() {
     run.tokens > 0 && `${number(run.tokens)} tokens`,
   ].filter(Boolean);
   return [asked, inWords(run.options), relation, facts?.length > 0 && `${facts.join(", ")}. `,
-    run.status === "done" && run.log.length > 1 && !replay && el("button", { type: "button", class: "bare link", onclick: watch }, "Watch how it was made")];
+    run.status === "done" && !replay && playable(run.log) && el("button", { type: "button", class: "bare link", onclick: watch }, "Watch how it was made")];
 }
 
 function rail() {

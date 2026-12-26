@@ -170,8 +170,8 @@ listed in the web app.
 
 ### From scripts
 
-Make a key in the settings, under **Access for other programs**. It opens everything that belongs to research, but no
-settings, models or other keys, and you can take it back.
+Make a key in the settings, under **Access for other programs**. It lets a program ask the team and read its reports. It
+can't delete anything or get at documents, settings, models and other keys, and you can take it back.
 
 ```bash
 curl http://localhost:8000/api/runs -H "Authorization: Bearer $KEY" --json '{"question": "Do heat pumps save money in cold climates?", "auto_approve": true, "depth": "quick"}'

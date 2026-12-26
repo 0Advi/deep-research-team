@@ -14,6 +14,7 @@ import { drop } from "../runs.js";
 import { canRead, listen, reading } from "./listen.js";
 import { askAbout, marked } from "./ask.js";
 import { blocks, write } from "./markdown.js";
+import { playable } from "./replay.js";
 import { reusable } from "./version.js";
 
 const reportFile = (run) => address(run.id, "report.md");
@@ -135,7 +136,7 @@ export function offers(run, view) {
       label: stop && reading() ? stop : { Copy: "Copy the report", Listen: "Listen to the report" }[label] ?? label, icon: name,
       run: () => (href ? location.assign(href(run)) : task(run, view)) })),
     run.status === "done" && { label: "Look again", icon: "again", note: "Research the same question anew", run: () => location.assign(`#${run.id}/again`) },
-    run.status === "done" && !view.replays && { label: "Watch how it was made", icon: "go", note: "Plays the whole research back in half a minute", run: view.watch },
+    run.status === "done" && !view.replays && playable(run.log) && { label: "Watch how it was made", icon: "go", note: "Plays the whole research back in half a minute", run: view.watch },
     ...FILES.map(file),
   ].filter(Boolean);
 }

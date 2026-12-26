@@ -55,6 +55,7 @@ const { begins } = await load("run/ask");
 const { markUp } = await load("run/reader");
 const { unanswered } = await load("run/table");
 const { claims, copies, falls, holds, leaning, spread, verdict } = await load("run/map");
+const { Replay, filled, playable, timed } = await load("run/replay");
 const { clock, lanes, moment, recorded, rowsOf, shares, told } = await load("run/trace");
 const { hits } = await load("palette");
 const { citedIn, prose, report: reportOf } = await load("run/report");
@@ -403,6 +404,43 @@ test("the time line leaves out the time in which the team waited", () => {
   assert.deepEqual([moment(20, 45), moment(90, 142), moment(0, 142), moment(600, 900)], ["20\u00a0s", "1:30", "0:00", "10:00"]);
   assert.equal(recorded({ status: "done", steps: null }), false); // made by an older version
   assert.equal(recorded({ status: "done", steps: run }), true);
+});
+
+test("a log is played back with what it leaves out, and without long waits", () => {
+  const at = (seconds, event) => ({ at: 1000 + seconds, ...event }), report = "## Short answer\n\nHomes saved a lot [1]. Gas is cheap [1].";
+  const log = [at(0, { type: "status", status: "running" }), at(1, { type: "round", round: 1, questions: QUESTIONS.slice(0, 1) }),
+    at(5, { type: "progress", id: "1", stage: "weighing", detail: "2" }), at(9, { type: "findings", id: "1", findings: [found("1-1", "A"), found("1-2", "B")] }),
+    at(4000, { type: "draft_start", sources: [] }), at(4010, { type: "fact_check", count: 2 }),
+    at(4014, { type: "report", report, sources: [], doubts: [{ statement: "Gas is cheap.", reason: "x" }], corrected: [{ before: "Homes saved everything.", after: "Homes saved a lot.", reason: "x" }] }),
+    at(4015, { type: "status", status: "done" })];
+  const list = filled(log), of = (type) => list.filter(({ event }) => event.type === type);
+  assert.equal(timed(log).at(-1).t, 9 + 45 + 15); // the hour before the draft was a wait
+  assert.deepEqual(of("judged").map(({ event }) => event.quote), ["A", "B"]);
+  assert.ok(of("judged").every(({ t }) => t > 5 && t < 9));
+  assert.equal(of("draft").map(({ event }) => event.text).join(""), "## Short answer\n\nHomes saved everything [1]. Gas is cheap [1].");
+  assert.deepEqual(of("checked").map(({ event }) => [event.statement, event.passed]), [["Homes saved everything.", false], ["Gas is cheap.", false]]);
+  assert.ok(list.every(({ t }, i) => !i || t >= list[i - 1].t));
+  assert.equal(filled([...log, at(4016, { type: "checked", n: 0 })]).length, log.length + 1); // a recording has everything already
+  assert.deepEqual([playable(log), playable(log.map(({ at: _, ...event }) => event)), playable([])], [true, false, false]);
+});
+
+test("a replay stops, goes on, goes back and tells when it is over", async () => {
+  const events = [0, 1, 2, 3].map((t) => ({ t, event: { type: "n", n: t } })), heard = [];
+  let rewound = 0, over = 0;
+  const replay = new Replay(events, { speed: 1, rewind: () => { rewound += 1; heard.length = 0; } });
+  replay.onmessage = ({ data, lastEventId }) => heard.push([JSON.parse(data).n, lastEventId]);
+  replay.addEventListener("end", () => { over += 1; });
+  await new Promise((resolve) => { replay.onopen = resolve; });
+  replay.pause();
+  replay.seek(2.5);
+  assert.deepEqual(heard, [[0, "1"], [1, "2"], [2, "3"]]);
+  replay.seek(0.5);
+  assert.deepEqual([heard.length, rewound], [1, 1]);
+  replay.last = 0;
+  replay.tick(10_000); // ten seconds later
+  assert.deepEqual([heard.length, over, replay.place], [4, 1, 3]);
+  replay.play();
+  assert.equal(replay.playing, false); // it is over
 });
 
 test("a page that gives orders is named, and what it said is there to see", () => {

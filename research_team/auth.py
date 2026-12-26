@@ -2,7 +2,7 @@
 
 Everything needs a session or a key except the page itself and the few calls that sign you in, so a
 new endpoint is protected unless someone lists it in PUBLIC. A key can do research and read it. It
-can't make more keys, touch the models and their keys, or change settings (KEYS_MAY).
+can't delete anything, make more keys, or touch documents, models and settings (KEYS_MAY).
 """
 
 import asyncio
@@ -34,7 +34,7 @@ PUBLIC = {
 MAX_PUBLIC_BODY = 4_000
 KEY_START = "rt_"  # so that anybody who finds a key knows what it is
 MOST_KEYS = 20
-KEYS_MAY = ("/a2a", "/api/runs", "/api/search", "/api/documents")
+KEYS_MAY = ("/a2a", "/api/runs", "/api/search")
 
 
 def hash_password(password: str, salt: bytes) -> bytes:
@@ -188,6 +188,7 @@ class RequireSession:
             return None
         if not self.auth.valid_key(request.headers.get("authorization", "")):
             return 401, "Sign in to continue."
-        if not any(path == area or path.startswith(f"{area}/") for area in KEYS_MAY):
+        allowed = any(path == area or path.startswith(f"{area}/") for area in KEYS_MAY)
+        if not allowed or method not in ("GET", "POST"):
             return 403, "A key for other programs can't do this. Sign in to do it yourself."
         return None

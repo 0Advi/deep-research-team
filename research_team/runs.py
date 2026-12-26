@@ -36,6 +36,7 @@ MOST_AT_ONCE = 3  # runs with models of providers. A model on this computer does
 # Researchers who search and read at the same time. How many may ask the model is up to llm.py.
 RESEARCHERS = 4
 AGENDA_CHECK = 60  # seconds between two looks at whether a question is due again
+LAST_WORDS = 3  # seconds that a collector has to take a recording when the server goes down
 LIVE_ONLY = {"draft", "judged", "checked"}  # many small ones: streamed, not stored
 END_STATES = {"done", "failed", "stopped"}
 KEPT_HOME = (
@@ -136,7 +137,8 @@ class RunManager:
         self.closing = True
         self.clock.cancel()
         await asyncio.gather(*(self._halt(run_id) for run_id in list(self.tasks)))
-        await asyncio.gather(*self.sending, return_exceptions=True)
+        if self.sending:  # recordings on their way get a moment, but nobody waits for a collector
+            await asyncio.wait(self.sending, timeout=LAST_WORDS)
         self.awake.update(busy=False)
 
     async def _rejoin(self, run_id: str) -> None:

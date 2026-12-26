@@ -9,6 +9,7 @@ import { icon } from "../icons.js";
 import { blocks, statements } from "./markdown.js";
 
 const LASTS = 24; // seconds that a replay takes, if nobody changes its speed
+const SHORTEST = 2; // seconds of work that are worth to be played back
 const LONGEST = 45; // seconds of a wait that are played. Whoever went to sleep over a plan need not do so again
 const SPEEDS = [1, 5, 10, 20, 50];
 const WORDS = 4; // of the draft at a time
@@ -23,6 +24,9 @@ export function timed(log) {
     return { t, event };
   });
 }
+
+/** Whether there is something to see: the logs of the first versions have no times. */
+export const playable = (log) => timed(log).at(-1)?.t > SHORTEST;
 
 /** The text of a report before single statements were put right, as far as the log tells. */
 export const drafted = ({ report, corrected }) => (corrected ?? []).reduce((text, { before, after }) =>
