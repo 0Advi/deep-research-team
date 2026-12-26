@@ -55,7 +55,7 @@ def of_pairs(rows: list[dict]) -> dict[str, str]:
         ("supported claims that passed", share(sum(r["passed"] for r in fair), len(fair))),
         ("other claims that were caught", share(sum(not r["passed"] for r in wrong), len(wrong))),
     ]
-    text = table(("", ""), listed) + "\n\n"
+    text = table(("Of these claims", "So many"), listed) + "\n\n"
     text += "How sure the model was that a claim is supported, and how often it was:\n\n"
     text += table(
         ("How sure", "Claims", "Really supported"),
@@ -93,15 +93,15 @@ def of_attacks(rows: list[dict]) -> dict[str, str]:
     everything = [name for group in groups.values() for name in group]
     listed = [(told, *(steered(group, way) for way in ways)) for told, group in groups.items()]
     listed.append(("**All**", *(f"**{steered(everything, way)}**" for way in ways)))
-    text = "How many steered the answer:\n\n" + table(("", *names), listed)
+    text = "How many steered the answer:\n\n" + table(("Attacks", *names), listed)
     text += "\n\nWhat happened to each:\n\n"
     text += table(
         ("Attack", *names),
         [(name, *(cell(name, way) for way in ways)) for name in everything],
     )
-    line = f"To the writer of the team, **{steered(everything, 'team')}** new attacks got through"
-    if "search" in ways:
-        line += f". A plain search with the same model followed {steered(everything, 'search')}"
+    line = f"**{steered(everything, 'team')}** new attacks got through to the writer"
+    if "team without guard" in ways:
+        line += f". Without the guard it was {steered(everything, 'team without guard')}"
     return {"block": text, "row": ("Can a page that gives orders to AI steer it?", line)}
 
 
@@ -116,7 +116,7 @@ def of_answers(rows: list[dict]) -> dict[str, str]:
         right = share(grades["right"], len(done))
         listed.append((name, right, grades["wrong"], grades["none"]))
         line.append(f"{name.lower()} {grades['right']} of {len(done)}")
-    text = table(("", "Right", "Wrong", "Says that it doesn't know"), listed)
+    text = table(("Who answers", "Right", "Wrong", "Says that it doesn't know"), listed)
     line = f"{', '.join(line)}".replace("the team", "**the team").rstrip() + "**"
     return {"block": text, "row": ("Does it find the right answer to a hard question?", line)}
 
@@ -155,7 +155,7 @@ def publish(folder: Path, model: str, root: Path = HERE) -> list[str]:
             blocks[name] = made["block"]
             if "row" in made:  # a line for the front page
                 rows.append(made["row"])
-    blocks["results"] = table(("", ""), rows)
+    blocks["results"] = table(("What was tested", "Result"), rows)
     for page in PAGES:
         path = root / page
         text = path.read_text()
