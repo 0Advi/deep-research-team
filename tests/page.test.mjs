@@ -46,7 +46,7 @@ const { forecast } = await load("run/forecast");
 const { glance, kinds, years } = await load("run/glance");
 const { known } = await load("run/known");
 const { work } = await load("run/work");
-const { blocks, write } = await load("run/markdown");
+const { blocks, statements, write } = await load("run/markdown");
 const { lines } = await load("run/questions");
 const { about, closest, note: noteOf, origin, passage, quote, sourceLink } = await load("run/evidence");
 const { changed, nextLook } = await load("run/again");
@@ -384,6 +384,14 @@ test("what falls without a source is told before anybody doubts it", () => {
   assert.deepEqual(spread([50, 200], [40, 40], 300), [30, 180]);
   assert.deepEqual(spread([50, 55, 290], [40, 40, 40], 300), [30, 80, 260]);
   assert.deepEqual(spread([5, 295, 290], [40, 40, 40], 100), [0, 100, 50]);
+});
+
+test("sentences are cut as the server cuts them", () => {
+  const cut = (text) => statements(text).map(({ statement, numbers }) => [statement, ...numbers]);
+  assert.deepEqual(cut("A review says that Juliet B. Schor studied 245 firms [7]. Prices in the U.S. Midwest fell [1, 2]."),
+    [["A review says that Juliet B. Schor studied 245 firms.", 7], ["Prices in the U.S. Midwest fell.", 1, 2]]);
+  assert.deepEqual(cut("Better? No. The gain is small [2]. It counts. [3] (So they say [4].)"),
+    [["The gain is small.", 2], ["It counts.", 3], ["(So they say.)", 4]]);
 });
 
 test("the time line leaves out the time in which the team waited", () => {

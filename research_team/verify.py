@@ -15,13 +15,21 @@ WORD = re.compile(rf"[{UNSPACED}]|[^\W{UNSPACED}]+")
 PIECE = re.compile(rf"[{UNSPACED}]|[^\s{UNSPACED}]+")  # a word with what is stuck to it
 LEFT_OUT_HERE = "[Part of this page was left out here]"  # in what a researcher sees of a long page
 AROUND = 260  # characters shown on each side of a quote
-REPEATED = 0.65  # share of a sentence's words that a quote has, if it is where they come from
+# Where the words of a sentence come from: how many sources may be behind it, how many of its words
+# another one has to explain, or half as many with a figure, and which share all of them together
+MOST_BEHIND, EXPLAINS, KNOWN = 3, 4, 0.4
 WHOLE = 0.85  # share of a quoted sentence that a statement needs, to be a copy of it
 # Words that change what a sentence says. A copy that lacks one of them is none.
 DECISIVE = NEGATIONS | set(
     "may might could can only some up if unless except about almost nearly less more fewer least "
     "most often sometimes usually claims claimed claim projected expected estimated mice "
     "rats".split()
+)
+# What ends with a full stop without ending a sentence. "No." counts only in front of a number.
+SHORT_FORM = re.compile(
+    r"(?:^|[\s(])(?:(?:[A-Z]\.)*[A-Z]|e\.g|i\.e|etc|vs|approx|ca|cf|al|pp?|sec|vol|art|fig|dr|mrs?|ms|"
+    r"prof|st|inc|ltd|co|corp|dept|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec|no)\.$",
+    re.I,
 )
 COMMON = set(
     "the and for that this these those with their they them was were are had has have been from "
@@ -241,6 +249,19 @@ def without_citations(text: str) -> str:
     return re.sub(r"\s+([.,;:!?])", r"\1", CITATION.sub("", text)).strip()
 
 
+def statements(line: str) -> list[str]:
+    """The sentences of a line of a report. The page cuts them in the same way (markdown.js)."""
+    parts: list[str] = []
+    # A citation may follow the full stop, so only split before the next one's capital.
+    for part in re.split(r"(?<=[.!?\]])\s+(?=[A-Z\"“(*])", line.strip()):
+        last = parts[-1] if parts else ""
+        if SHORT_FORM.search(last) and not last.lower().endswith("no."):  # "Juliet B. Schor"
+            parts[-1] = f"{last} {part}"
+        else:
+            parts.append(part)
+    return parts
+
+
 def by_sentence(draft: str, change: Callable[[str], str]) -> str:
     """The draft with each sentence and list item as `change` returns it. Headings stay. A line of
     which nothing is left is gone."""
@@ -248,9 +269,7 @@ def by_sentence(draft: str, change: Callable[[str], str]) -> str:
     for line in draft.splitlines():
         mark, text = re.match(r"(\s*(?:(?:[-*+]|\d+[.)])\s+)?)(.*)", line).groups()
         if text and not text.startswith("#"):
-            # A citation may follow the full stop, so only split before the next one's capital.
-            parts = re.split(r"(?<=[.!?\]])\s+(?=[A-Z\"“(*])", text.strip())
-            text = " ".join(filter(None, map(change, parts)))
+            text = " ".join(filter(None, map(change, statements(text))))
             if not text:
                 continue
         lines.append(mark + text)
@@ -282,23 +301,42 @@ def replace_statement(draft: str, statement: str, new: str) -> str:
     return by_sentence(draft, change)
 
 
+def origins(sentence: str, quotes: list[tuple[int, str]]) -> list[int]:
+    """The sources whose quotes the figures and words of a sentence come from, if that is plain. A
+    sentence of a short answer often sums up several of them. `quotes` has them by their source."""
+    said = content(sentence)
+    left, figures, found = set(said), numbers(sentence), []
+    theirs = [(n, content(quote), numbers(quote)) for n, quote in quotes]
+    while len(found) < MOST_BEHIND:
+        rest = [item for item in theirs if item[0] not in found]
+        if not rest:
+            break
+        n, has, counted = max(
+            rest, key=lambda item: (len(figures & item[2]), len(left & item[1]), -item[0])
+        )
+        if len(left & has) < (EXPLAINS if not figures & counted else EXPLAINS / 2):
+            break
+        found.append(n)
+        left, figures = left - has, figures - counted
+    return sorted(found) if len(said - left) >= KNOWN * len(said) else []
+
+
 def cite_quotes(draft: str, sources: list[dict]) -> str:
-    """Add the citation to a sentence that repeats most of a quote without naming its source. Small
-    writers forget some. Whether the quote supports it is up to the fact checker."""
-    quotes = [(s["n"], set(words(e["quote"]))) for s in sources for e in s["evidence"]]
+    """Add citations to the sentences that have none, if their words come from quotes. Small writers
+    forget some, most of all in the short answer. Whether the quotes support such a sentence is up
+    to the fact checker, and without a citation it would not even look at it."""
+    quotes = [(s["n"], e["quote"]) for s in sources for e in s["evidence"]]
     body, heading, rest = re.split(r"(?mi)(^#+\s*open questions.*$)", f"{draft}\n", maxsplit=1) + (
         [] if re.search(r"(?mi)^#+\s*open questions", draft) else ["", ""]
     )
 
     def change(sentence: str) -> str:
-        said = {word for word in words(sentence) if len(word) > 3 or word.isdigit()}
-        if len(said) < 5 or CITATION.search(sentence) or not quotes:
+        if len(content(sentence)) < 5 or CITATION.search(sentence):
             return sentence
-        share, n = max((len(said & quote) / len(said), -n) for n, quote in quotes)
-        if share < REPEATED:
+        if not (found := origins(sentence, quotes)):
             return sentence
         text, end = re.fullmatch(r"(.*?)([.!?]?)", sentence, re.S).groups()
-        return f"{text} [{-n}]{end}"
+        return f"{text} [{', '.join(map(str, found))}]{end}"
 
     return f"{by_sentence(body, change)}\n{heading}{rest}".strip()
 

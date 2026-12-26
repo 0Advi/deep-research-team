@@ -747,6 +747,37 @@ def test_forgotten_citations_are_added_where_a_quote_was_repeated():
     assert without_end(DRAFT).endswith("coldest weeks") and without_end("No end.") == "No end."
 
 
+def test_a_sentence_that_sums_up_several_sources_gets_all_of_them():
+    quotes = {
+        1: "92 percent of companies that tried a four-day week made it permanent.",
+        5: "Another reported a 30 percent improvement in productivity after a trial of 12 weeks.",
+        9: "Critics say it may not pay for small businesses that can't benefit from automation.",
+    }
+    sources = [{"n": n, "evidence": [{"quote": quote}]} for n, quote in quotes.items()]
+    trials = "In trials, 92% of companies made the four-day week permanent, and one reported 30% "
+    trials += "more productivity."
+    limits = "It may not pay for small businesses that automation does not benefit."
+    rest = "It is a matter of taste, as many things in life are."
+    assert cite_quotes(f"## Short answer\n\n{trials} {limits} {rest}", sources) == (
+        f"## Short answer\n\n{trials[:-1]} [1, 5]. {limits[:-1]} [9]. {rest}"
+    )
+    # A figure that nobody gives is no reason to leave the sentence alone: now somebody objects.
+    wrong = "Of the companies that tried it, 97 percent made the four-day week permanent."
+    [statement] = cited_statements(cite_quotes(wrong, sources))
+    assert statement["cited"] == [1] and "97" in unsupported_numbers(statement, sources)
+    assert cite_quotes(trials, []) == trials
+
+
+def test_initials_and_short_forms_end_no_sentence():
+    first = "A review says that Juliet B. Schor studied 245 firms"
+    second = "Prices in the U.S. Midwest fell"
+    found = cited_statements(f"{first} [7]. {second} [1].")
+    assert [s["text"] for s in found] == [f"{first}.", f"{second}."]
+    assert [s["text"] for s in cited_statements("Better? No. The gain is small [2].")] == [
+        "The gain is small."
+    ]
+
+
 def test_the_year_of_a_source_and_the_word_source_are_no_mistakes():
     source = {"n": 1, "date": "2025-03-04", "evidence": [{"quote": "Homes saved 24 percent."}]}
     said = {"text": "A study of 2025 says that homes saved 24 percent.", "cited": [1]}

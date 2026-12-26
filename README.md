@@ -9,8 +9,8 @@
   <a href="https://github.com/0Advi/deep-research-team/actions/workflows/ci.yml"><img alt="CI/CD" src="https://github.com/0Advi/deep-research-team/actions/workflows/ci.yml/badge.svg"></a>
 </p>
 
-A team of AI agents that researches a question on the web, writes a report, and **proves every statement in it**. It runs
-on a laptop with 8 GB of memory, with a free model of 2.5 GB, and only its searches leave that laptop.
+A team of AI agents that researches a question on the web, writes a report, and **proves every statement in it**. It
+runs on a laptop with 8 GB of memory, with a free model of 2.5 GB, and only its searches leave that laptop.
 
 <!-- demo -->
 <p align="center">
