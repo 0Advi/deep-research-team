@@ -114,6 +114,8 @@ Plain code, not a model, does these checks (`verify.py`):
   fine if the quote has 198, and whether that is the right figure is then up to the model.
 - Each citation must point to a real source. A draft with problems goes back once. Anything still
   wrong is removed or shown as a warning.
+- A small writer forgets some citations. A sentence without one gets the sources from which its figures
+  and words come, so that it is checked like all others. Otherwise the wrong ones would be the safest.
 - Findings that repeat a quote are dropped, and quotes from a search preview are labelled.
 - Each source is labelled with its kind, such as research paper, government or press release, and with its
   date if it gives one. Pages that carry the same text, like copies of one press release, count as one

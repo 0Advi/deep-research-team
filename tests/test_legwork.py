@@ -113,7 +113,8 @@ def test_a_text_is_split_where_its_sentences_end():
         "Yes.",
     ]
     lines = (
-        "This line of a PDF is as long as its page and\ngoes on here.\nA heading\n| a | 12 | b c |\n"
+        "This line of a PDF is as long as its page and\ngoes on here.\nA heading\n"
+        "| a | 12 | b c |\n"
         "- ▸ In all 27 trials, people lost weight\n- but not for long"
     )
     assert paragraphs(lines) == [
