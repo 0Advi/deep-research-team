@@ -49,7 +49,7 @@ async def measure(deps: Deps, results: Results) -> None:
     found = await verdicts(deps, [(c["statement"], c["quote"]) for c in listed])
     results.rows = [
         {"kind": case["kind"], "statement": case["statement"], "sure": verdict["sure"]}
-        | {"caught": bool(verdict["doubt"]), "by": seen(case, verdict["doubt"])}
+        | {"caught": not verdict["passed"], "by": seen(case, verdict["doubt"])}
         for case, verdict in zip(listed, found, strict=True)
     ]
     results.save()

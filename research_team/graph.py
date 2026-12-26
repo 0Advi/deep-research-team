@@ -682,7 +682,8 @@ async def repair(state: ResearchState, runtime: Runtime[Deps]) -> dict:
             continue
         old = known[todo[item["statement"] - 1]["statement"]]
         told = set(words(item["wrong"])) - set(words(old["text"]))  # it may only repeat it
-        if reasons[old["text"]] == prompts.UNSURE and len(told) > 1:
+        whole = not item["wrong"].endswith("…")  # and break off before it says anything else
+        if reasons[old["text"]] == prompts.UNSURE and len(told) > 1 and whole:
             reasons[old["text"]] = item["wrong"]
         new = old | {"text": without_citations(" ".join(item["corrected"].split()))}
         same = new["text"].rstrip(".") == old["text"].rstrip(".")

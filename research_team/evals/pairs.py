@@ -7,16 +7,25 @@ It also tells whether the model knows how sure it can be: of the statements it h
 80 percent, about 80 in 100 should be right. Nothing of the test set is kept but the row numbers.
 """
 
-import asyncio
 import random
+import re
+from pathlib import Path
 
 from ..researcher import Deps
 from ..verify import cited_statements
-from .common import Results, public_rows, told, verdicts
+from .common import PAGE, Results, public_rows, told, verdicts
 
 DATASET, SPLIT, SIZE = "tals/vitaminc", "test", 55_197
-TOGETHER = 4  # rows from one place. Neighbours are about the same subject, so only a few
+EACH = 10  # rows from one place
 STEPS = 5  # groups of certainty, each 20 percent wide
+
+
+def tidy(text: str) -> str:
+    """The set has its texts cut into words: "It rose , they say -LRB- in 2019 -RRB- ." """
+    for sign, meant in (("-LRB-", "("), ("-RRB-", ")"), ("``", "“"), ("''", "”")):
+        text = text.replace(sign, meant)
+    text = re.sub(r"\s+(['’](?:s|re|ve|ll|d|m)\b|n['’]t\b|[.,;:!?%)”])", r"\1", text)
+    return re.sub(r"([(“$£€])\s+", r"\1", " ".join(text.split()))
 
 
 def single(claim: str) -> bool:
@@ -24,29 +33,28 @@ def single(claim: str) -> bool:
     return [s["text"] for s in cited_statements(f"- {claim} [1]")] == [claim]
 
 
-async def pairs(count: int, seed: int) -> list[dict]:
-    random_ = random.Random(seed)
-    turn, places = asyncio.Semaphore(4), random_.sample(range(SIZE - TOGETHER), count)
-
-    async def look(place: int) -> list[dict]:
-        async with turn:
-            return await public_rows(DATASET, SPLIT, place, TOGETHER)
-
-    found: list[dict] = []
-    while len(found) < count and places:
-        batch, places = places[: count // 3], places[count // 3 :]
-        for rows in await asyncio.gather(*map(look, batch)):
-            found += [r for r in rows if single(r["claim"]) and len(r["evidence"]) < 1000]
+async def pairs(kept: Path, count: int, seed: int) -> list[dict]:
+    """A random sample: a few rows from each of many places, and not neighbours, because those are
+    about the same subject."""
+    pages, found = random.Random(seed).sample(range(SIZE // PAGE), SIZE // PAGE), []
+    for page in pages:
+        rows = [
+            r | {key: tidy(r[key]) for key in ("claim", "evidence")}
+            for r in await public_rows(kept, DATASET, SPLIT, page)
+        ]
+        found += [r for r in rows[:: PAGE // EACH] if single(r["claim"])]
+        if len(found) >= count:
+            break
     return found[:count]
 
 
 async def measure(deps: Deps, results: Results, count: int, seed: int) -> None:
     results.about |= {"dataset": DATASET, "split": SPLIT, "seed": seed}
-    listed = list({p["claim"]: p for p in await pairs(count, seed)}.values())
+    listed = await pairs(results.public, count, seed)
     found = await verdicts(deps, [(p["claim"], p["evidence"]) for p in listed])
     results.rows = [
         {"row": p["row"], "supported": p["label"] == "SUPPORTS", "refuted": p["label"] == "REFUTES"}
-        | {"passed": not verdict["doubt"], "sure": verdict["sure"]}
+        | {"passed": verdict["passed"], "sure": verdict["sure"]}
         for p, verdict in zip(listed, found, strict=True)
     ]
     results.save()

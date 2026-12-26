@@ -281,4 +281,5 @@ class ResearcherState(TypedDict, total=False):
     steps: int
     tried: list[str]  # what was searched for, if plain code does the legwork (legwork.py)
     judged: dict[str, tuple[str, float]]  # sentence -> its page, and how sure the model is of it
+    vetted: list[str]  # sentences that speak to readers and not to a machine
     findings: list[Finding]

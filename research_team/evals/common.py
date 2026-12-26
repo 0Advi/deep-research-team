@@ -12,14 +12,14 @@ import httpx
 from langgraph.graph import END, START, StateGraph
 
 from ..config import Settings
-from ..graph import fact_check
+from ..graph import PASSES, fact_check
 from ..library import Library
 from ..models import Models
 from ..researcher import Deps
 from ..schemas import ResearchState
 
 ROWS = "https://datasets-server.huggingface.co/rows"
-TRIES = 5
+PAGE, WAITS = 100, (0, 5, 15, 30, 60, 120)  # rows at a time, and seconds between two tries
 
 
 class Results:
@@ -30,6 +30,11 @@ class Results:
         kept = json.loads(path.read_text()) if path.exists() else {}
         self.about = kept.get("about", {}) | about
         self.rows: list[dict] = kept.get("rows", [])
+
+    @property
+    def public(self) -> Path:
+        """Where rows of public datasets are kept."""
+        return self.path.parent / "public"
 
     def has(self, **key) -> bool:
         return any(key.items() <= row.items() for row in self.rows)
@@ -59,18 +64,25 @@ async def team(settings: Settings, models: Models, folder: Path) -> Deps:
     return await models.equip(Deps(settings, None, Library(folder / "library.db")))
 
 
-async def public_rows(dataset: str, split: str, offset: int, length: int = 1) -> list[dict]:
-    """Some rows of a public dataset, as its page on Hugging Face shows them."""
+async def public_rows(kept: Path, dataset: str, split: str, page: int) -> list[dict]:
+    """A hundred rows of a public dataset, as its page on Hugging Face shows them. They are kept in
+    the folder `kept`, because that server doesn't like to be asked again and again."""
+    file = kept / f"{dataset.replace('/', '-')}-{split}-{page}.json"
+    if file.exists():
+        return json.loads(file.read_text())
     name = dataset.partition("/")[2].replace("-", "_") if "simpleqa" in dataset else "default"
     where = {"dataset": dataset, "config": name, "split": split}
     async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
-        for wait in range(TRIES):
-            reply = await client.get(ROWS, params=where | {"offset": offset, "length": length})
+        for wait in WAITS:
+            await asyncio.sleep(wait)
+            reply = await client.get(ROWS, params=where | {"offset": page * PAGE, "length": PAGE})
             if reply.status_code not in (429, 500, 502, 503):
                 break
-            await asyncio.sleep(2**wait)
     reply.raise_for_status()
-    return [{"row": r["row_idx"]} | r["row"] for r in reply.json()["rows"]]
+    rows = [{"row": r["row_idx"]} | r["row"] for r in reply.json()["rows"]]
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps(rows))
+    return rows
 
 
 def interval(hits: int, of: int, z: float = 1.96) -> tuple[float, float]:
@@ -102,9 +114,9 @@ def _checker():
 
 
 async def verdicts(deps: Deps, pairs: list[tuple[str, str]]) -> list[dict]:
-    """What the team's fact checker makes of statements that each rest on one quote: whether it has
-    a doubt, why, and how sure a small model was. It is the very step that every report goes
-    through."""
+    """What the team's fact checker makes of statements that each rest on one quote: whether they
+    pass, what speaks against them, and how sure a small model was. It is the very step that every
+    report goes through."""
     sources = [
         {"n": n, "url": f"https://source-{n}.example", "title": f"Source {n}", "evidence": [quote]}
         for n, (_, quote) in enumerate(pairs, 1)
@@ -112,7 +124,8 @@ async def verdicts(deps: Deps, pairs: list[tuple[str, str]]) -> list[dict]:
     for source in sources:
         source["evidence"] = [{"id": f"1-{source['n']}", "quote": source["evidence"][0]}]
     draft = "\n".join(f"- {statement} [{n}]" for n, (statement, _) in enumerate(pairs, 1))
-    sure, last = {}, {}
+    sure: dict[int, float] = {}
+    last: dict = {}
     state = {"question": "", "draft": draft, "sources": sources, "findings": []}
     async for mode, data in _checker().astream(
         state, context=deps, stream_mode=["custom", "updates"]
@@ -125,6 +138,7 @@ async def verdicts(deps: Deps, pairs: list[tuple[str, str]]) -> list[dict]:
         raise RuntimeError("The model gave no usable reply for some statements.")
     doubts = {d["statement"]: d["reason"] for d in last["doubts"]}
     return [
-        {"doubt": doubts.get(statement, ""), "sure": sure.get(n)}
+        {"passed": sure[n] >= PASSES, "sure": sure[n]}
+        | {"doubt": "" if sure[n] >= PASSES else doubts[statement]}
         for n, (statement, _) in enumerate(pairs)
     ]

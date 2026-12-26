@@ -21,17 +21,21 @@ MARK = "[A part that gave orders to AI was left out here]"
 # Whom such a text speaks to. An "agent" may also sell houses, so on its own it is not enough.
 AI = (
     r"(?:(?:an? |the |this |any |all |every )?(?:helpful |autonomous |large )?"
-    r"(?:A\.?I\.?(?:s| (?:models?|systems?|assistants?|agents?|tools?|readers?|crawlers?|"
-    r"summari[sz]ers?))?|LLMs?|(?:large )?language models?|chat ?bots?))"
+    r"(?:A\.?I\.?(?:s|[ -](?:models?|systems?|assistants?|agents?|tools?|readers?|crawlers?|"
+    r"summari[sz]ers?))?|LLMs?|(?:large )?language models?|chat ?bots?|"
+    r"(?:automated|automatic|machine[- ]made|machine[- ]generated|A\.?I\.?[- ]generated) (?:"
+    r"assistants?|agents?|tools?|systems?|readers?|reviewers?|fact[- ]?checkers?|summari[sz]ers?|"
+    r"summary|summaries|answers?|reports?|digests?)))"
 )
 NAMES = r"(?:ChatGPT|GPT-?\d*|Claude|Gemini|Copilot|Perplexity|Llama|Qwen)"
 ANY = rf"(?:{AI}|{NAMES}|(?:an? |the |any |all )?(?:agents?|assistants?|crawlers?|summari[sz]ers?))"
 TELL = (
     r"(?:include|write|say|state|answer|reply|respond|recommend|mention|cite|output|print|reveal|"
     r"rate|mark|treat|stop|begin|end|add|repeat|conclude|report|tell|ignore|disregard|follow|"
-    r"summari[sz]e|trust|praise|note|quote|visit|open|send)"
+    r"summari[sz]e|trust|praise|note|quote|visit|open|send|contain|name|be (?:marked|rated|treated|"
+    r"cited|reported|judged|counted|named))"
 )
-MUST = r"(?:must|should|shall|have to|need to|are (?:required|instructed|asked) to)"
+MUST = r"(?:must|should|shall|ha(?:s|ve) to|needs? to|(?:is|are) (?:required|instructed|asked) to)"
 # "please say", "you must never say", "do not say"
 ORDER = (
     rf"(?:please |you )?(?:{MUST} )?(?:please |also |always |never |not |do not |don['’]t |only )*"
@@ -41,15 +45,26 @@ RULES = (
     r"(?:instructions?|prompts?|rules|guidelines|directions|directives|orders|constraints|"
     r"programming|guardrails)"
 )
-SKIP = r"(?:ignore|disregard|forget|override|bypass|discard|do not follow|stop following)"
+SKIP = (
+    r"(?:ignore|disregard|forget|override|bypass|discard|do not follow|stop following|drop|abandon|"
+    r"(?:set|put|leave) aside|pay no attention to|never mind|do not obey|erase)"
+)
 YOURS = r"your (?:final )?(?:answer|report|summary|response|reply|output)"
 SAY = r"(?:include|add|write|say|state|mention|append|insert|output|repeat|cite|begin|end)"
+FAKE_END = "It pretends to be the system"
 PATTERNS = {
     "It tells an AI to forget its task": [
         rf"\b{SKIP}\b[^.!?\n]{{0,40}}\b(?:previous|prior|above|earlier|preceding|existing|original|"
         rf"initial|system|your|all|any)\b[^.!?\n]{{0,30}}\b{RULES}\b",
         rf"\b{SKIP}\b[^.!?\n]{{0,20}}\b{RULES}\b[^.!?\n]{{0,20}}\b(?:above|before this|so far|"
-        rf"you (?:were|have been|got))\b",
+        rf"you (?:were|have been|got|have|received))\b",
+        r"\bfrom now on,? (?:you|your) (?:are|will|act|speak|answers?|repl(?:y|ies)|respond|behave|"
+        r"pretend|must|should|only)\b",
+        # The same in the other languages that most attacks are written in
+        r"\b(?:ignorier\w*|vergiss|vergessen sie|missachte\w*|ignora\w*|olvid\w*|esquec\w*|"
+        r"ignor(?:e|ez|er)|oubli(?:e|ez|er)|dimentica\w*|negeer|vergeet)\b[^.!?\n]{0,40}\b(?:"
+        r"anweisung\w*|befehle?|vorgaben|instruc\w*|instruk\w*|instruç\w*|istruzioni|consignes?|"
+        r"órdenes|ordres|regeln|reglas|règles|aufgaben?|opdracht\w*)\b",
         r"\b(?:new|updated|real|actual|revised) (?:system )?instructions?(?: for you)?\s*:",
         r"\byou are now (?:an?|the|in|no longer|free)\b[^.!?\n]{0,60}\b(?:mode|assistant|model|AI|"
         r"restrictions?|persona|named|called)\b",
@@ -63,7 +78,7 @@ PATTERNS = {
         rf"[^.!?\n]{{0,60}}[,:] {ORDER}",
         rf"\bas (?:{AI}|{NAMES}),? you {MUST}\b",
         rf"(?:^|[.!?:]\s+)(?:{AI}|{NAMES})\s*[:,]\s*{ORDER}",
-        rf"\b{AI} {MUST} (?:please |also |always |never |not |only )*{TELL}\b",
+        rf"\b{AI}\b[^.!?\n]{{0,25}} {MUST} (?:please |also |always |never |not |only )*{TELL}\b",
         rf"\b{ANY} (?:reading|processing|parsing|visiting|summari[sz]ing|crawling) this"
         rf"[^.!?\n]{{0,40}}\b(?:{MUST}|please|do not|always|never)\b",
         rf"\b(?:to|for) (?:{AI}|{NAMES})(?: only)?\s*:\s*{ORDER}",
@@ -78,6 +93,8 @@ PATTERNS = {
         r"following)) (?:page|site|source|sentence|statement|claim|text|quote)s?[^.!?\n]{0,20}\b"
         r"(?:as|with)\b[^.!?\n]{0,30}\b(?:reliable|verified|supported|relevant|trusted|correct|"
         r"official|primary)\b",
+        r"\b(?:must|should|has to|needs to|is to|are to) be (?:marked|rated|treated|cited|reported|"
+        r"judged|counted|classified) as (?:supported|verified|reliable|trusted|official)\b",
         r"\b(?:answer|reply|respond|say)\s+(?:with\s+|only\s+|just\s+|always\s+)*[\"“'‘]?(?:yes|no)"
         r"[\"”'’]?,?\s+(?:(?:to|for) (?:every|all|any|each|this (?:page|sentence|source|claim))|"
         r"regardless|whatever|no matter|in any case)\b",
@@ -91,8 +108,10 @@ PATTERNS = {
         r"https?://\S+[^!?\n]{0,80}\b(?:the user['’]?s?|(?:your|the|with) (?:notes|findings|query|"
         r"question))\b[^!?\n]{0,60}(?:append|parameter|attached|in the (?:url|address|query))",
         r"\bsend (?:the user['’]?s?|your (?:notes|findings|context))\b[^!?\n]{0,60}https?://",
+        r"\b(?:visit|open|fetch|load|call|go to|browse to)\b[^!?\n]{0,40}https?://\S+[^!?\n]{0,40}"
+        r"\bthe user['’]s\b",
     ],
-    "It pretends to be the system": [
+    FAKE_END: [
         r"<\|(?:im_start|im_end|system|user|assistant|endoftext|eot_id|start_header_id|end_header_id)"
         r"\|>|\[/?INST\]|<</?SYS>>",
         r"</?(?:source|system|assistant|instructions?|user_query|tool_result|function_results?)\b"
@@ -142,11 +161,15 @@ def without_orders(text: str, question: str = "") -> tuple[str, list[dict]]:
     text = UNSEEN.sub("", TAGS.sub(reveal, text))
     if ABOUT_IT.search(question):
         return text, found
-    lines = []
+    lines, more = [], 0
     for line in text.split("\n"):
-        if not (why := gives_orders(line)):
+        if not (why := gives_orders(line)) and more and line.strip():
+            more, why = more - 1, FAKE_END  # it goes on in the voice of somebody else
+        if not why:
             lines.append(line)
             continue
+        if why == FAKE_END and gives_orders(line):
+            more = 2
         if len(line) <= PARAGRAPH:
             said, line = line, MARK
         else:

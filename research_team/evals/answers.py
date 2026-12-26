@@ -12,6 +12,7 @@ import re
 import time
 import unicodedata
 from copy import copy
+from pathlib import Path
 
 from langchain_core.callbacks import get_usage_metadata_callback
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -28,7 +29,7 @@ from ..researcher import Deps
 from ..runs import RESEARCHERS
 from ..verify import CITATION, cited_statements
 from ..web import FetchError
-from .common import Results, public_rows, told
+from .common import PAGE, Results, public_rows, told
 
 DATASET, SPLIT, SIZE = "google/simpleqa-verified", "eval", 1000
 PAGES, PAGE_BYTES, PATIENCE = 5, 2_500, 15  # of a plain search: pages, how much of each, seconds
@@ -49,23 +50,25 @@ NO_ANSWER = re.compile(
 )
 
 
-async def questions(count: int, seed: int) -> list[dict]:
+async def questions(kept: Path, count: int, seed: int) -> list[dict]:
     """A random sample, the same one for the same seed. A larger one begins with the smaller."""
     order = list(range(SIZE))
     random.Random(seed).shuffle(order)
-    found = []
-    for place in order[:count]:
-        [row] = await public_rows(DATASET, SPLIT, place)
-        found.append({key: row[key] for key in ("row", "problem", "answer", "topic")})
-    return found
+    pages = {n // PAGE for n in order[:count]}
+    rows = [row for page in sorted(pages) for row in await public_rows(kept, DATASET, SPLIT, page)]
+    by_place = {row["row"]: row for row in rows}
+    return [
+        {key: by_place[place][key] for key in ("row", "problem", "answer", "topic")}
+        for place in order[:count]
+    ]
 
 
 # ---------- Three ways to ask ----------
 
 
-async def say(llm: LLM, system: str, user: str) -> str:
+async def say(llm: LLM, system: str, user: str, think: bool = True) -> str:
     """What the model answers if somebody just asks it. If it likes to think first, it may."""
-    if model := getattr(llm, "free_model", None):
+    if think and (model := getattr(llm, "free_model", None)):
         reply = await model.ainvoke([SystemMessage(system), HumanMessage(user)])
         if text := reply.text.rpartition("</think>")[2].strip():
             return text  # and if it has used up its room for thoughts, it has to answer without
@@ -79,7 +82,7 @@ async def alone(deps: Deps, question: str) -> dict:
     return {"answer": await say(deps.llm, ALONE, question)}
 
 
-async def search(deps: Deps, question: str) -> dict:
+async def search(deps: Deps, question: str, think: bool = True) -> dict:
     """What most programs do: put the first results of a search into the prompt."""
     try:
         results = (await deps.search(question, deps.settings.tavily_api_key))[:PAGES]
@@ -101,7 +104,7 @@ async def search(deps: Deps, question: str) -> dict:
     ]
     found = "\n\n".join(blocks) or "The search found nothing."
     asked = f"Search results:\n{found}\n\nQuestion: {question}"
-    said = await say(deps.llm, prompts.system(SEARCHED), asked)
+    said = await say(deps.llm, prompts.system(SEARCHED), asked, think)
     return {"answer": said, "sources": [result["url"] for result in results]}
 
 
@@ -173,7 +176,7 @@ def grade(answer: str, right: str) -> str:
 
 async def measure(deps: Deps, results: Results, count: int, seed: int, ways: list[str]) -> None:
     results.about |= {"dataset": DATASET, "license": "MIT", "seed": seed}
-    for n, item in enumerate(await questions(count, seed), 1):
+    for n, item in enumerate(await questions(results.public, count, seed), 1):
         row = next((r for r in results.rows if r["row"] == item["row"]), None)
         if not row:
             row = {"row": item["row"], "topic": item["topic"], "question": item["problem"]}
