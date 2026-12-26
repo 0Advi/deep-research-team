@@ -10,7 +10,7 @@
 </p>
 
 A team of AI agents that researches a question on the web, writes a report, and **proves every statement in it**. It runs
-on a laptop with 8 GB of memory, with a free model of 2.5 GB. Nothing you ask has to leave it.
+on a laptop with 8 GB of memory, with a free model of 2.5 GB, and only its searches leave that laptop.
 
 <!-- demo -->
 <p align="center">
@@ -54,7 +54,7 @@ that laptop, and a report on three questions 5.5 minutes.
 <td><b>See every step.</b> Who worked when, and the very words that went to the model and came back. The same recording goes to any OpenTelemetry collector.</td>
 </tr>
 <tr>
-<td><img alt="A citation is open: beside the text stands the quote behind it, marked in yellow, with what comes before and after it." src="docs/pictures/note.webp"></td>
+<td><img alt="A citation is open: below the text stands the quote behind it, marked in yellow, with what comes before and after it." src="docs/pictures/note.webp"></td>
 <td><img alt="The research played back: the fact checker is at statement 4 of 15, and what has passed is inked." src="docs/pictures/replay.webp"></td>
 </tr>
 <tr>

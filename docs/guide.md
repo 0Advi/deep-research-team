@@ -27,7 +27,7 @@ model, so reports are only copied sentences. For real reports, choose a model on
 ## Choose a model
 
 **On this computer.** With [Ollama](https://ollama.com/download) installed, the page lists its models, says
-which others fit your memory, and downloads them. They are free, and nothing you ask leaves the computer. They
+which others fit your memory, and downloads them. They are free, and only the searches leave the computer. They
 also make more mistakes than large ones. On an M1 Mac with 8 GB of memory, `qwen3:4b` took between 63 and 125
 seconds for a quick look, and 5.5 minutes for a report on 3 questions with 1 round. The page says if a model
 needs a newer Ollama. Take that seriously: with an older one, some ignore the forms that the team fills in,
