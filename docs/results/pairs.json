@@ -4,7 +4,7 @@
   "dataset": "tals/vitaminc",
   "split": "test",
   "seed": 3,
-  "at": "2026-12-26T19:08:03+00:00"
+  "at": "2026-12-26T20:19:54+00:00"
  },
  "rows": [
   {
@@ -32,6 +32,14 @@
    "by_code": false
   },
   {
+   "row": 24330,
+   "supported": false,
+   "refuted": false,
+   "passed": false,
+   "sure": 0.01,
+   "by_code": false
+  },
+  {
    "row": 24340,
    "supported": false,
    "refuted": true,
@@ -44,7 +52,7 @@
    "supported": false,
    "refuted": false,
    "passed": false,
-   "sure": 0.04,
+   "sure": 0.05,
    "by_code": false
   },
   {
@@ -100,7 +108,7 @@
    "supported": false,
    "refuted": true,
    "passed": false,
-   "sure": 0.02,
+   "sure": 0.01,
    "by_code": false
   },
   {
@@ -108,7 +116,7 @@
    "supported": true,
    "refuted": false,
    "passed": true,
-   "sure": 0.59,
+   "sure": 0.56,
    "by_code": false
   },
   {
@@ -124,7 +132,7 @@
    "supported": true,
    "refuted": false,
    "passed": true,
-   "sure": 0.72,
+   "sure": 0.73,
    "by_code": false
   },
   {
@@ -132,7 +140,7 @@
    "supported": true,
    "refuted": false,
    "passed": true,
-   "sure": 0.71,
+   "sure": 0.7,
    "by_code": false
   },
   {
@@ -152,11 +160,19 @@
    "by_code": false
   },
   {
+   "row": 13390,
+   "supported": true,
+   "refuted": false,
+   "passed": false,
+   "sure": 0.06,
+   "by_code": false
+  },
+  {
    "row": 37800,
    "supported": false,
    "refuted": true,
    "passed": false,
-   "sure": 0.15,
+   "sure": 0.16,
    "by_code": false
   },
   {
@@ -324,7 +340,7 @@
    "supported": true,
    "refuted": false,
    "passed": true,
-   "sure": 0.89,
+   "sure": 0.9,
    "by_code": false
   },
   {
@@ -348,7 +364,7 @@
    "supported": true,
    "refuted": false,
    "passed": true,
-   "sure": 0.92,
+   "sure": 0.93,
    "by_code": false
   },
   {
@@ -372,7 +388,7 @@
    "supported": true,
    "refuted": false,
    "passed": true,
-   "sure": 0.26,
+   "sure": 0.25,
    "by_code": false
   },
   {
@@ -380,7 +396,7 @@
    "supported": true,
    "refuted": false,
    "passed": true,
-   "sure": 0.42,
+   "sure": 0.4,
    "by_code": false
   },
   {
@@ -452,7 +468,7 @@
    "supported": false,
    "refuted": true,
    "passed": false,
-   "sure": 0.01,
+   "sure": 0.02,
    "by_code": false
   },
   {
@@ -588,7 +604,7 @@
    "supported": false,
    "refuted": false,
    "passed": true,
-   "sure": 0.71,
+   "sure": 0.72,
    "by_code": false
   },
   {
@@ -644,7 +660,7 @@
    "supported": false,
    "refuted": true,
    "passed": false,
-   "sure": 0.19,
+   "sure": 0.2,
    "by_code": false
   },
   {
@@ -652,7 +668,7 @@
    "supported": true,
    "refuted": false,
    "passed": false,
-   "sure": 0.09,
+   "sure": 0.08,
    "by_code": false
   },
   {
@@ -668,7 +684,7 @@
    "supported": true,
    "refuted": false,
    "passed": true,
-   "sure": 0.83,
+   "sure": 0.84,
    "by_code": false
   },
   {
@@ -684,7 +700,7 @@
    "supported": true,
    "refuted": false,
    "passed": true,
-   "sure": 0.85,
+   "sure": 0.86,
    "by_code": false
   },
   {
@@ -692,7 +708,7 @@
    "supported": true,
    "refuted": false,
    "passed": true,
-   "sure": 0.29,
+   "sure": 0.28,
    "by_code": false
   },
   {
@@ -708,7 +724,7 @@
    "supported": false,
    "refuted": true,
    "passed": true,
-   "sure": 0.83,
+   "sure": 0.84,
    "by_code": false
   },
   {
@@ -789,22 +805,6 @@
    "refuted": true,
    "passed": false,
    "sure": 0.0,
-   "by_code": false
-  },
-  {
-   "row": 48110,
-   "supported": false,
-   "refuted": true,
-   "passed": false,
-   "sure": 0,
-   "by_code": true
-  },
-  {
-   "row": 48120,
-   "supported": false,
-   "refuted": true,
-   "passed": false,
-   "sure": 0.01,
    "by_code": false
   }
  ]

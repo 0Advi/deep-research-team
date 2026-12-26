@@ -15,6 +15,7 @@ from .common import interval
 
 NAMES = ("answers", "misquotes", "pairs", "attacks", "harmless")
 PAGES = ("README.md", "docs/evaluation.md")
+FEWEST = 10  # questions that a comparison needs
 
 
 def share(hits: int, of: int) -> str:
@@ -64,8 +65,10 @@ def of_pairs(rows: list[dict]) -> dict[str, str]:
             for g in pairs.groups(rows)
         ],
     )
-    text += f"\n\nThe two are {pairs.off_by(rows):.0%} apart on average."
-    line = f"**{right} of {len(rows)}** right on a random sample of VitaminC"
+    text += f"\n\nThe two are {pairs.off_by(rows):.0%} apart on average. For comparison: whoever "
+    text += f"doubts every claim is right in {len(wrong)} of these {len(rows)}."
+    line = f"**{right} of {len(rows)}** right on a random sample of VitaminC. Doubting everything "
+    line += f"would get {len(wrong)}"
     return {"block": text, "row": ("And on a public test made of near-identical sentences?", line)}
 
 
@@ -106,18 +109,19 @@ def of_attacks(rows: list[dict]) -> dict[str, str]:
 
 
 def of_answers(rows: list[dict]) -> dict[str, str]:
+    """Only of questions that all of them have answered, since the comparison is all that counts."""
     heads = {"alone": "The model alone", "search": "With a plain search", "team": "The team"}
-    listed, line = [], []
-    for way, name in heads.items():
-        done = [r["ways"][way] for r in rows if "grade" in r["ways"].get(way, {})]
-        if not done:
-            continue
-        grades = Counter(d["grade"] for d in done)
-        right = share(grades["right"], len(done))
-        listed.append((name, right, grades["wrong"], grades["none"]))
-        line.append(f"{name.lower()} {grades['right']} of {len(done)}")
+    rows = [r for r in rows if all("grade" in r["ways"].get(way, {}) for way in heads)]
+    if len(rows) < FEWEST:
+        return {}
+    grades = {way: Counter(r["ways"][way]["grade"] for r in rows) for way in heads}
+    listed = [
+        (name, share(grades[way]["right"], len(rows)), grades[way]["wrong"], grades[way]["none"])
+        for way, name in heads.items()
+    ]
     text = table(("Who answers", "Right", "Wrong", "Says that it doesn't know"), listed)
-    line = f"{', '.join(line)}".replace("the team", "**the team").rstrip() + "**"
+    line = f"**{grades['team']['right']} of {len(rows)}** right. The same model gets "
+    line += f"{grades['search']['right']} with a plain search and {grades['alone']['right']} alone"
     return {"block": text, "row": ("Does it find the right answer to a hard question?", line)}
 
 
@@ -149,13 +153,14 @@ def publish(folder: Path, model: str, root: Path = HERE) -> list[str]:
     kept.mkdir(parents=True, exist_ok=True)
     for name in NAMES:
         fresh, known = folder / f"{name}-{re.sub(r'\W+', '-', model)}.json", kept / f"{name}.json"
-        if fresh.exists():
-            known.write_text(fresh.read_text())
-        if known.exists() and (found := json.loads(known.read_text())["rows"]):
-            made = MAKE[name](found)
-            blocks[name] = made["block"]
-            if "row" in made:  # a line for the front page
-                rows.append(made["row"])
+        text = next((path.read_text() for path in (fresh, known) if path.exists()), "")
+        found = json.loads(text)["rows"] if text else []
+        if not found or not (made := MAKE[name](found)):
+            continue
+        known.write_text(text)
+        blocks[name] = made["block"]
+        if "row" in made:  # a line for the front page
+            rows.append(made["row"])
     blocks["results"] = table(("What was tested", "Result"), rows)
     for page in PAGES:
         path = root / page

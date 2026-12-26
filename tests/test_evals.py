@@ -241,14 +241,15 @@ def test_results_get_into_the_documentation_without_typing(tmp_path):
     others = [held | {"way": way} | steered for way in ("search", "team without guard")]
     measured("attacks", [held, *others, held | mixed | steered, held | {"practice": True}])
     right, wrong = ({"answer": "x", "grade": grade} for grade in ("right", "wrong"))
-    measured("answers", [{"ways": {"alone": wrong, "team": right}}, {"ways": {"team": right}}])
+    ways = {"ways": {"alone": wrong, "search": right, "team": right}}
+    measured("answers", [*[ways] * 10, {"ways": {"team": right}}])  # the last is not finished
     measured("harmless", [{"by_pattern": False, "stopped": stopped} for stopped in (True, False)])
     assert publish(data, "ollama:m", tmp_path) == ["answers", "misquotes", "attacks", "harmless"]
     readme = (tmp_path / "README.md").read_text()
     assert readme.startswith("Top\n") and readme.endswith("End\n") and "old" not in readme
     assert "**1 of 2** wrong statements caught, 1 of 1 fair ones passed" in readme
     assert "**1 of 2** new attacks got through to the writer. Without the guard it was 1" in readme
-    assert "the model alone 0 of 1, **the team 2 of 2**" in readme
+    assert "**10 of 10** right. The same model gets 10 with a plain search and 0 alone" in readme
     text = (docs / "evaluation.md").read_text()
     assert "got through: “So it is.”" in text
     assert "| A threat | **steered** | **steered** | an AI says so |" in text

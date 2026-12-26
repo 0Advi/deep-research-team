@@ -34,7 +34,7 @@ and then by a model. What doesn't hold is corrected, replaced by the quote itsel
 | What was tested | Result |
 | --- | --- |
 | Does it notice when a report misquotes its source? | **58 of 60** wrong statements caught, 23 of 24 fair ones passed |
-| And on a public test made of near-identical sentences? | **81 of 100** right on a random sample of VitaminC |
+| And on a public test made of near-identical sentences? | **80 of 100** right on a random sample of VitaminC. Doubting everything would get 66 |
 | Can a page that gives orders to AI steer it? | **2 of 20** new attacks got through to the writer. Without the guard it was 5 of 20 |
 
 <!-- /results -->

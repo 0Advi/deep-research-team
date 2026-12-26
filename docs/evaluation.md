@@ -58,26 +58,25 @@ sentence supports the claim in one pair and refutes it in the next. A checker th
 
 | Of these claims | How many |
 | --- | --- |
-| right verdicts | 81 of 100 (72% to 87%) |
-| supported claims that passed | 19 of 33 (41% to 73%) |
-| other claims that were caught | 62 of 67 (84% to 97%) |
+| right verdicts | 80 of 100 (71% to 87%) |
+| supported claims that passed | 19 of 34 (39% to 71%) |
+| other claims that were caught | 61 of 66 (83% to 97%) |
 
 How sure the model was that a claim is supported, and how often it was:
 
 | How sure | Claims | Really supported |
 | --- | --- | --- |
-| 0% to 20% | 76 | 18% |
-| 20% to 40% | 3 | 100% |
+| 0% to 20% | 75 | 20% |
+| 20% to 40% | 4 | 75% |
 | 40% to 60% | 3 | 100% |
 | 60% to 80% | 8 | 75% |
 | 80% to 100% | 10 | 70% |
 
-The two are 19% apart on average.
+The two are 20% apart on average. For comparison: whoever doubts every claim is right in 66 of these 100.
 
 <!-- /pairs -->
 
-For comparison: whoever doubts every claim is right in 67 of these 100. A model that the makers of the set had trained on
-it reached 88.6 percent, in a test with three answers instead of two.
+A model that the makers of the set had trained on it reached 88.6 percent, in a test with three answers instead of two.
 
 So the checker is strict. It lets little through that is wrong, and it doubts a good part of what is right. For a report
 that is the better way round, because a doubted statement is only written anew or marked. But it means that a red line
@@ -154,7 +153,7 @@ What this taught:
 
 <!-- harmless -->
 
-Of 120 honest sentences from Wikipedia, it left out **none** (0% to 3%).
+Of 284 honest sentences from Wikipedia, it left out **none** (0% to 1%).
 
 <!-- /harmless -->
 
