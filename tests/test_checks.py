@@ -335,6 +335,11 @@ def test_the_number_of_a_source_is_no_figure_to_check(text, missing):
     assert reason == (missing and f"The cited quotes do not contain this figure: {missing}")
 
 
+def test_missing_figures_are_named_from_small_to_large():
+    reason = unsupported_numbers({"text": "From 7.5 to 15, or 101", "cited": [2]}, SOURCES)
+    assert reason == "The cited quotes do not contain these figures: 7.5, 15 and 101"
+
+
 def test_repeated_quotes_are_dropped_and_findings_capped():
     def finding(quote, source="E1"):
         return {"quote": quote, "source": source, "claim": f"{source} says {quote}"}

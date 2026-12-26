@@ -2,21 +2,22 @@
 
 import { post } from "../api.js";
 import { $, act, el, patch, say, setText } from "../dom.js";
-import { duration, number, plural, when } from "../format.js";
+import { duration, number, when } from "../format.js";
 import { icon, sign } from "../icons.js";
 import { keepKin, markKin } from "../kin.js";
 import { remember } from "../live.js";
-import { picker, short } from "../models.js";
 import { cross } from "../motion.js";
 import { onScreen } from "../notify.js";
+import * as models from "../models.js";
 import * as runs from "../runs.js";
 import { inWords } from "../scope.js";
+import { markRead } from "../unread.js";
 import { actions } from "./actions.js";
 import { again } from "./again.js";
 import { choose } from "./choose.js";
 import { follow } from "./follow.js";
 import { plan } from "./plan.js";
-import { report } from "./report.js";
+import { report, sameNote } from "./report.js";
 import { headline, stages } from "./stages.js";
 import { blank, reducers, waitsFor, worked } from "./state.js";
 import { contents, parts, pieces, thread } from "./thread.js";
@@ -34,6 +35,7 @@ const PANELS = { notice, plan, choose, report, follow, version, again, work };
 
 const RESTING = new Set(["done", "failed", "stopped"]);
 const QUIET = 400; // ms without a message, after which the past has been told and news begins
+const SLOWLY = 250; // ms between two drawings of what comes in many times a second
 const PATIENCE = 150; // ms that opening a run waits for its log, so that the page can turn straight to it
 
 // Run id -> what this tab knows about it. Coming back to a run fills the same object again, because its
@@ -118,9 +120,11 @@ function connect(listed) {
   };
   source.onmessage = ({ data, lastEventId }) => {
     const event = JSON.parse(data);
-    if (event.type === "draft") {
-      reducers.draft(mine, event);
-      return draw("text");
+    // These come many times a second. The log doesn't keep them, and only one panel shows them.
+    const panel = { draft: "report", checked: "report", judged: "work" }[event.type];
+    if (panel) {
+      reducers[event.type](mine, event);
+      return draw(panel, event.type === "judged" ? SLOWLY : undefined);
     }
     mine.events = Number(lastEventId);
     reducers[event.type]?.(mine, event, event.at && event.at * 1000);
@@ -203,27 +207,81 @@ function keepUp() {
 
 /** What panels can use besides the run itself. */
 const view = {
-  note: null, // the open citation: { scope, row, n, statement }
+  note: null, // the open citation: { scope, row, at, n, statement, clause, why }
+  walk: "", // what the arrows of the note go through: "doubts", or every citation of the text
   here: "", // the part of the report in view
   draw: () => { draw(); flush(); },
-  /** Open the note of a citation. The same again, or null, closes it. */
-  toggleNote(note) {
-    const last = view.note;
-    const cite = document.querySelector(".cite[aria-expanded=true]");
-    const same = note && last && ["scope", "row", "n"].every((key) => note[key] === last[key]);
-    view.note = same ? null : note;
-    draw();
-    flush();
-    if (!note) cite?.focus({ preventScroll: true });
+  /** Open the note of a citation. The same again, or null, closes it. With `keys`, somebody uses the keyboard, so
+   *  the focus goes into the note, and back when it closes. */
+  toggleNote(note, { walk = "", keys = false } = {}) {
+    const cite = pressed();
+    view.note = sameNote(note, view.note) ? null : note;
+    view.walk = walk;
+    view.draw();
+    if (!view.note) cite?.focus({ preventScroll: true });
+    else if (keys) $("note")?.focus({ preventScroll: true });
+    reveal(Boolean(walk));
   },
+  /** Go on to the next citation, or back to the one before. */
+  step(by) {
+    const list = citations(), next = list[list.indexOf(pressed()) + by], onCite = document.activeElement === pressed();
+    if (!next) return;
+    next.onclick(undefined, view.walk);
+    if (onCite) pressed()?.focus({ preventScroll: true });
+    reveal(true);
+  },
+  /** Go through the statements to double-check, one after the other. */
+  goThrough: () => document.querySelector("#report .doubt .cite")?.onclick(undefined, "doubts"),
 };
 
-let timer, everything;
+/** The citation whose note is open. */
+const pressed = () => document.querySelector(".cite[aria-expanded=true]");
 
-/** Draw soon. New draft text comes many times a second, and only the report shows it. */
-function draw(what) {
-  everything ||= what !== "text";
-  timer ??= setTimeout(flush, 60);
+/** Those that the arrows of the note go through. */
+function citations() {
+  const text = pressed()?.closest(".prose");
+  if (!text) return [];
+  return view.walk ? [...text.querySelectorAll(".doubt")].map((doubt) => doubt.querySelector(".cite")).filter(Boolean)
+    : [...text.querySelectorAll(".cite")];
+}
+
+const lies = (card, how) => getComputedStyle(card).position === how; // "absolute" beside the text, "fixed" as a sheet at the foot
+
+/** Tell in the open note how far along the citations it is, and keep it in the window as a whole. */
+function fit() {
+  const card = $("note"), list = card ? citations() : [], at = list.indexOf(pressed());
+  if (at < 0) return;
+  setText($("note-where"), `${view.walk ? "Doubt " : ""}${at + 1} of ${list.length}`);
+  card.ariaLabel = `Citation ${at + 1} of ${list.length}, quotes from source ${view.note.n}`;
+  $("note-back").ariaDisabled = at === 0 ? "true" : null;
+  $("note-next").ariaDisabled = at === list.length - 1 ? "true" : null;
+  if (!lies(card, "absolute")) return;
+  card.style.removeProperty("--lift");
+  const { top, bottom } = card.getBoundingClientRect(), room = 16;
+  const lift = bottom > innerHeight - room ? Math.min(bottom - innerHeight + room, top - room) : Math.min(top - room, 0);
+  if (lift) card.style.setProperty("--lift", `${lift}px`);
+}
+
+/** Scroll to where a citation and its note can be seen together. Beside the text a note always finds its place, so
+ *  there it is only needed for a citation that was not on the screen, which is when you `moved` on. */
+function reveal(moved) {
+  const card = $("note"), cite = pressed();
+  if (!card || !cite || !(moved || lies(card, "fixed"))) return;
+  const head = lies($("rail"), "sticky") && $("rail").offsetWidth > innerWidth / 2 ? $("rail").offsetHeight : 0;
+  const foot = innerHeight - (lies(card, "fixed") ? card.offsetHeight : 0), room = foot - head;
+  const { top, bottom } = cite.getBoundingClientRect(), near = Math.min(110, room / 4);
+  if (top >= head + near && bottom <= foot - near) return;
+  scrollBy(0, top - head - room * 0.4);
+  fit();
+}
+
+let timer;
+const stale = new Set(); // names of panels to draw, or "all"
+
+/** Draw soon: everything, or only one panel. */
+function draw(panel = "all", wait = 60) {
+  stale.add(panel);
+  timer ??= setTimeout(flush, wait);
 }
 
 function flush() {
@@ -244,21 +302,22 @@ function flush() {
 }
 
 /** What the page is about: the report, a decision, why nothing goes on, the draft, or the team at work, and
- *  there it matters how many of the researchers have come back. */
+ *  there it matters whether anything is known yet and how many of the researchers have come back. */
 function subject() {
   if (run.report !== null) return "report";
   if (RESTING.has(run.status)) return run.status;
+  const lanes = Object.values(run.lanes);
   return waitsFor(run) || (run.text || run.before ? "draft"
-    : `work-${Object.values(run.lanes).filter((lane) => lane.findings).length}`);
+    : `work-${lanes.filter((lane) => lane.findings).length}-${lanes.some((lane) => lane.findings || lane.hints.length)}`);
 }
 
 function paint() {
   crossing = false;
   if (!run) return;
-  const focused = document.activeElement;
-  const names = everything ? Object.keys(PANELS) : ["report"];
+  const focused = document.activeElement, everything = stale.has("all");
+  const names = everything ? Object.keys(PANELS) : [...stale];
   if (everything) header();
-  everything = false;
+  stale.clear();
   $("run").classList.toggle("news", told); // for the styles: news is seen to arrive, the past is simply there
   rail();
   steadily(() => {
@@ -278,11 +337,14 @@ function paint() {
     classList.toggle("at-work", run.status === "running" && $("report").hidden);
   });
   told = live;
+  fit();
   follows();
   markKin();
-  // What had the focus may be gone, such as the button that started the next step.
-  if (!focused.isConnected) focusTitle();
+  // What had the focus may be gone, such as the button that started the next step. A note that went on to another
+  // citation has the same buttons there.
+  if (!focused.isConnected) (focused.id && $(focused.id) ? $(focused.id) : $("title")).focus({ preventScroll: true });
   if (run.events) opening();
+  if (run.report !== null && live && !document.hidden) markRead(run.id);
 }
 
 const focusTitle = () => $("title").focus({ preventScroll: true });
@@ -309,7 +371,7 @@ function header() {
 }
 
 function byline() {
-  const names = [...run.earlier, run.model].map((name) => short(name.replace(": ", ":")));
+  const names = [...run.earlier, run.model].map((name) => models.short(name.replace(": ", ":")));
   const how = names.length === 1 && names[0] === "demo mode" ? "in demo mode" : `with ${names.join(", then ")}`;
   const date = when(run.created);
   const asked = `Asked ${/day at /.test(date) ? date[0].toLowerCase() + date.slice(1) : `on ${date}`}, ${how}. `;
@@ -317,7 +379,6 @@ function byline() {
   const relation = earlier && [run.from ? "A new version of " : run.again ? "Looks again at " : "Follows up on ",
     runs.find(earlier) ? el("a", { href: `#${earlier}` }, "earlier research") : "earlier research", ". "];
   const facts = run.status === "done" && [
-    run.sources.length > 0 && plural(run.sources.length, "source"),
     run.seconds > 0 && `${duration(run.seconds)} of work`,
     run.tokens > 0 && `${number(run.tokens)} tokens`,
   ].filter(Boolean);
@@ -364,7 +425,7 @@ function notice() {
   if (run.status !== "stopped" && run.status !== "failed") return null;
   const error = el("p", { class: "error", role: "alert" });
   const failed = run.status === "failed";
-  const model = picker(`resume-${run.id}`, run.model.replace(": ", ":"), "Model to continue with");
+  const model = models.picker(`resume-${run.id}`, run.model.replace(": ", ":"), "Model to continue with");
   return el("div", { class: failed ? "notice failed" : "notice", "data-key": run.status },
     sign("rest", failed ? "failed" : "paused"),
     el("h2", {}, failed ? "The research stopped because of a problem"
@@ -404,9 +465,11 @@ function toggleRail(open) {
   if (open) $("rail").scrollIntoView(); // what it opens is as high as the window below this bar
 }
 
-/** Mark the part of the report that is in view in the list of contents. */
+/** Mark the part of the report that is in view in the list of contents, and tell how far it is read. */
 function follows() {
   if (!run?.report) return;
+  const { top, height } = document.querySelector("#report .prose").getBoundingClientRect();
+  $("progress").style.setProperty("--read", Math.min(1, Math.max(0, (innerHeight / 3 - top) / (height - innerHeight / 3))).toFixed(3));
   const ids = parts(run).map(({ id }) => id);
   const here = ids.findLast((id) => $(id)?.getBoundingClientRect().top < innerHeight / 3) ?? ids[0];
   if (here === view.here) return;
@@ -421,6 +484,7 @@ export function startRunPage() {
     $("sheet").append(el("section", { id: name, class: "panel", tabindex: "-1", hidden: true }));
   }
   runs.watch(keepUp);
+  models.watch(() => run && draw()); // how long the last reports took is known only now
   $("rail-toggle").onclick = () => toggleRail($("rail-toggle").ariaExpanded !== "true");
   $("sheet").onclick = () => toggleRail(false);
   let waiting;
@@ -428,6 +492,11 @@ export function startRunPage() {
     waiting ??= setTimeout(() => { waiting = null; follows(); }, 100);
   }, { passive: true });
   addEventListener("keydown", (event) => {
+    const by = { ArrowLeft: -1, ArrowRight: 1 }[event.key], { altKey, ctrlKey, metaKey } = event;
+    if (by && view.note && !altKey && !ctrlKey && !metaKey && event.target.closest?.("#note, .cite")) {
+      event.preventDefault();
+      return view.step(by);
+    }
     if (event.key !== "Escape" || event.defaultPrevented) return;
     if ($("rail-toggle").ariaExpanded === "true") {
       toggleRail(false);

@@ -24,6 +24,7 @@ const ICONS = {
   again: "M4.25 10A5.75 5.75 0 1 0 6.4 5.5M6.25 2.5V5.75H9.5",
 
   // How things stand
+  rest: "M10 5V10.25L13.25 12.25",
   tick: "M4 10.75L8 14.75L16 5.75",
   cross: "M5 5L15 15M15 5L5 15",
   pause: "M7 5V15M13 5V15",
@@ -32,6 +33,7 @@ const ICONS = {
   // What you can do
   go: "M6 3.75L15.5 10L6 16.25Z",
   next: "M4 10H16M11 5L16 10L11 15",
+  back: "M16 10H4M9 5L4 10L9 15",
   stop: "M5 5H15V15H5Z",
   add: "M10 4V16M4 10H16",
   undo: "M7.25 3.75L3.5 7.5L7.25 11.25M3.5 7.5H12A4.5 4.5 0 0 1 12 16.5H8",

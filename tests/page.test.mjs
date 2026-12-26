@@ -13,6 +13,15 @@ class Element {
   append(...nodes) { this.children.push(...nodes); }
   appendChild(node) { this.children.push(node); return node; }
   setAttribute(name, value) { this.attributes[name] = value; }
+  removeAttribute(name) { delete this.attributes[name]; }
+  get style() { return { setProperty() {} }; }
+  /** Only by one class or by an id, which is all that the modules here ask for. */
+  querySelectorAll(selector) {
+    const fits = ({ attributes }) => (selector[0] === "#" ? `#${attributes?.id}` === selector
+      : (attributes?.class ?? "").split(" ").includes(selector.slice(1)));
+    return this.children.flatMap((child) => (child instanceof Element ? [...(fits(child) ? [child] : []), ...child.querySelectorAll(selector)] : []));
+  }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }
   toString() {
     const { class: kind, href } = this.attributes, inside = this.children.join("");
     if (kind === "held") return inside; // it only keeps a citation on the line of its word
@@ -22,27 +31,36 @@ class Element {
 const create = (tag) => new Element(tag);
 globalThis.Node = Element;
 globalThis.BroadcastChannel = class {}; // the real one would keep Node running
-globalThis.document = { createElement: create, createElementNS: (_, tag) => create(tag), activeElement: null };
+globalThis.document = { createElement: create, createElementNS: (_, tag) => create(tag), activeElement: null,
+  querySelector: () => ({ href: "" }), addEventListener() {} };
+globalThis.window = { addEventListener() {} };
 globalThis.matchMedia = () => ({ matches: false });
+const kept = new Map();
+globalThis.localStorage = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) };
 Object.defineProperty(globalThis, "navigator", { value: { language: "en-US" }, configurable: true });
 
 const load = (name) => import(`../research_team/static/${name}.js`);
 const { LEFT_OUT, blank, reducers, waitsFor, worked } = await load("run/state");
 const { effort, headline, stages } = await load("run/stages");
+const { forecast } = await load("run/forecast");
+const { glance, kinds, years } = await load("run/glance");
+const { known } = await load("run/known");
 const { work } = await load("run/work");
 const { blocks, write } = await load("run/markdown");
 const { lines } = await load("run/questions");
-const { about, origin, quote, sourceLink } = await load("run/evidence");
+const { about, closest, note: noteOf, origin, passage, quote, sourceLink } = await load("run/evidence");
 const { changed, nextLook } = await load("run/again");
 const { script } = await load("run/listen");
-const { citedIn } = await load("run/report");
+const { citedIn, prose, report: reportOf } = await load("run/report");
 const { icon } = await load("icons");
-const { duration, published } = await load("format");
+const { duration, published, range } = await load("format");
 const { inLine, stateOf } = await load("runs");
-const { arrange, gist } = await load("list");
+const { arrange, current } = await load("list");
+const { similar } = await load("similar");
+const { markRead, unread } = await load("unread");
 const { team } = await load("home");
 const { pieces, route } = await load("run/thread");
-const { groups, short } = await load("models");
+const { groups, past, refresh, short } = await load("models");
 const { inWords } = await load("scope");
 
 const QUESTIONS = [{ id: "1", question: "One?", why: "" }, { id: "2", question: "Two?", why: "" }];
@@ -59,6 +77,8 @@ function more(run, ...events) {
   return run;
 }
 const note = (run, id) => stages(run).find((stage) => stage.id === id)?.note;
+/** What a reader sees of some nodes. */
+const words = (...nodes) => nodes.flat(9).filter(Boolean).join(" ").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 
 const RUNNING = ["status", { status: "running" }], WAITING = ["status", { status: "waiting" }];
 const ROUND = ["round", { round: 1, questions: QUESTIONS }];
@@ -169,25 +189,55 @@ test("a researcher's log tells the pages that opened from those that were closed
     ["thinking"], ["opening"], ["reading", "B"], ["checking"]];
   const run = after(RUNNING, ROUND, ...steps.map(([stage, detail]) => ["progress", { id: "1", stage, detail }]),
     ["progress", { id: "2", stage: "opening" }], ["progress", { id: "2", stage: "unreadable" }]);
-  const logs = work(run).flat(9).join("").match(/<ol\.log>.*?<\/ol>/g).map((log) => log.split(/<[^>]*>/).filter(Boolean));
-  assert.deepEqual(logs, [
+  const logs = () => work(run).flat(9).join("").match(/<ol\.log>.*?<\/ol>/g).map((log) => log.split(/<[^>]*>/).filter(Boolean));
+  assert.deepEqual(logs(), [
     ["Searched the web for “x”", "Could not open “Shut”", "Opened “A”", "Opened “B”", "Matching quotes to their sources"],
     ["Opening the best results", "Could not open any of the results"],
   ]);
+  more(run, ["progress", { id: "2", stage: "weighing", detail: "24" }]);
+  assert.equal(logs()[1].at(-1), "Weighing 24 sentences");
   more(run, findings("1", found("1-1")), findings("2"));
   assert.match(effort(run), /made 1 search and opened 2 pages/);
+  assert.equal(logs()[1].at(-1), "Weighed 24 sentences");
 });
 
-test("whoever is at work is named on top once somebody has come back, and results stand before steps", () => {
-  const run = after(RUNNING, ROUND, ["progress", { id: "1", stage: "searching", detail: "x" }]);
-  const page = () => work(run).flat(9).join("");
-  const top = () => page().match(/<a\.going (\S+)>(.*?)<\/a>/)?.slice(1).map((text) => text.replace(/<[^>]*>/g, ""));
-  assert.equal(top(), undefined); // it is the first one on the page anyway
-  more(run, findings("1", found("1-1")), ["progress", { id: "2", stage: "thinking" }]);
-  assert.deepEqual(top(), ["#a/q2", "2Researcher 2 Deciding what to do next"]);
-  assert.match(page(), /1 quote kept.*1 search.*First steps/);
-  more(run, findings("2"));
-  assert.deepEqual(top(), ["#a/review1", "Reviewer Judging the evidence"]);
+test("while the team works, the page says who does what, and what is known so far", () => {
+  const run = after(RUNNING, ROUND, ["progress", { id: "1", stage: "searching", detail: "x" }, 1000]);
+  const page = () => words(work(run));
+  assert.match(page(), /^1 Researcher 1 Searching the web for “x”/);
+  assert.doesNotMatch(page(), /known so far/);
+  // Sentences that look good so far are shown at once, and replaced by what the researcher keeps of them.
+  more(run, ["judged", { id: "1", sure: 0.2 }], ["judged", { id: "1", sure: 0.9, quote: "A saves.", url: "https://a.example", title: "A" }]);
+  assert.match(page(), /What is known so far The model finds that these sentences help\..*A saves\./);
+  const [a, b] = ["https://a.example", "https://b.example"];
+  more(run, findings("2", found("2-1", "A saves.", { url: a, title: "A" }), found("2-2", "B costs.", { url: b, title: "B" })),
+    findings("1", found("1-1", "A saves.", { url: a, title: "A" }), found("1-2", "Made up.", { url: a, verified: false })));
+  const told = () => known(run).map(({ title, quotes }) => [title, ...quotes.map(({ quote: text, by, sure }) => `${text} ${by} ${sure}`)]);
+  assert.deepEqual(told(), [["A", "A saves. 2,1 true"], ["B", "B costs. 2 true"]]); // in the order in which they came back
+  assert.match(page(), /2 quotes from 2 sources\. The reviewer has not looked at them yet\./);
+  // Of two who found the same, the reviewer keeps one. It is still both who found it.
+  more(run, review(1, { "1-1": "Repeats", "2-2": "Off topic" }));
+  assert.deepEqual(told(), [["A", "A saves. 2,1 true"]]);
+});
+
+test("how long it takes is told from the last reports, without a countdown", async () => {
+  const times = (list) => {
+    globalThis.fetch = async () => ({ ok: true, text: async () => JSON.stringify({ downloads: [], times: { "demo:rules": { normal: list } } }) });
+    return refresh();
+  };
+  const minute = 60_000, run = after(["status", { status: "running" }, 1]);
+  const say = (now) => { const { before, ready } = forecast(run, now); return `${before} ${ready.replace(/\d+:\d+\s?[AP]M/g, "T")}`.trim(); };
+  await times([]);
+  assert.match(say(minute), /the first one with this model/);
+  await times([600, 700]);
+  assert.equal(say(minute), "The last one took 12\u00a0min.");
+  await times([9999, 1500, 1260, 1400, 1300, 1860]);
+  assert.equal(past("demo:rules").length, 5);
+  assert.equal(say(8 * minute), "Your last five took 21 to 31\u00a0min. Likely ready between T and T.");
+  assert.equal(say(25 * minute), "Your last five took 21 to 31\u00a0min. Likely ready by T.");
+  assert.equal(say(40 * minute), "Your last five took 21 to 31\u00a0min. This one takes longer than any of them.");
+  assert.equal(forecast(after(["branch", { reused: [], added: [], rejected: {} }], ["status", { status: "running" }, 1])), null);
+  assert.deepEqual([range(85, 95), range(50, 130), range(100, 4000)].map((text) => text.replaceAll("\u00a0", " ")), ["1 to 2 min", "50 s to 2 min", "2 min to 1 h 7 min"]);
 });
 
 test("the clock counts work only, and is silent about logs without times", () => {
@@ -199,7 +249,7 @@ test("the clock counts work only, and is silent about logs without times", () =>
   assert.equal(worked(more(old, ["status", { status: "stopped" }])), 5);
 });
 
-const shown = (text, doubts) => String(write(create("p"), text, (n) => `{${n}}`, doubts));
+const shown = (text, doubts) => String(write(create("p"), text, (n) => `{${n}}`, { doubts }));
 
 test("a report's text can't bring markup or links that run code", () => {
   const nasty = "<img src=x onerror=alert(1)> [here](javascript:alert(1)) <javascript:alert(1)>";
@@ -213,6 +263,79 @@ test("citations become buttons, and a doubted statement is marked where it stand
   const doubts = new Map([["Half of it, or more, is lost.", "doubt-0"]]);
   assert.equal(shown("Fine [1]. Half of it [2, 3] , or more, is lost [4]. Third.", doubts),
     "<p>Fine{1}. <span.doubt>Half of it{2}{3} , or more, is lost{4}.</span> Third.</p>");
+  // It also writes "Source 1", because without the number the sentence would make no sense.
+  assert.match(shown("Source [1] says so. Sources [1, 2] agree.", new Map([["Sources 1, 2 agree.", "x"]])), /<span\.doubt>Sources ?\{1\}\{2\} agree/);
+});
+
+test("statements are inked one by one while the fact checker goes through a draft", () => {
+  const run = after(RUNNING, ROUND, findings("1", found("1-1")), findings("2"), review(1), ["draft_start", { sources: [] }],
+    ["draft", { text: "One [1]. Two [1]. Three [1]." }], ["fact_check", { count: 3 }]);
+  const text = () => String(reportOf(run, {}).flat(9).filter(Boolean).join(""));
+  assert.match(text(), /comparing 3 statements/);
+  more(run, ["checked", { n: 0, statement: "One.", sure: 0.93 }], ["checked", { n: 2, statement: "Three.", sure: 0.2 }]);
+  assert.match(text(), /at statement 3 of 3.*<i\.ok><\/i><i><\/i><i\.bad>.*<span\.ok>One.*<\/span> Two.*<span\.doubt>Three/);
+  assert.equal(headline(run), "Checking 3 statements");
+  more(run, ["checked", { n: 1, statement: "Two.", sure: 0.5 }]);
+  assert.equal(headline(run), "Putting 1 statement right");
+  more(run, ["repair", {}], ["report", { report: "One [1].", sources: [], doubts: [], corrected: [{ before: "Three.", after: "3.", reason: "x" }] }]);
+  assert.equal(note(run, "check1"), "Checked 3 statements, put 1 right");
+});
+
+const SOURCES = [
+  { n: 1, url: "https://www.energy.gov/a", title: "Field study", kind: "official", date: "2023-05-01", same_as: null,
+    evidence: [{ id: "1-1", claim: "", quote: "Where gas is cheap, homes saved little." }, { id: "1-2", claim: "", quote: "Bills fell by 24 percent - or more - in 77 homes with electric heating." }] },
+  { n: 2, url: "https://doi.org/10.1/x", title: "A review (Energy, 2021)", kind: "paper", study: "review of studies, cited 12 times", date: "2021", same_as: null,
+    evidence: [{ id: "2-1", claim: "", quote: "Savings were found in nine of eleven trials." }] },
+  { n: 3, url: "https://copy.example/x", title: "Copy", kind: "website", date: "", same_as: 1, why: "text", evidence: [{ id: "3-1", claim: "", quote: "Bills fell." }] },
+];
+const DONE = { report: "## Short answer\n\nHomes cut bills by 24 percent [1], while homes with cheap gas saved little [1]. It holds [2].\n\n## More\n\nTrue [1].",
+  sources: SOURCES, independent: 2, warnings: [], doubts: [] };
+const finished = (more = {}, ...before) => after(...before, RUNNING, ROUND, findings("1", found("1-2", SOURCES[0].evidence[1].quote, { url: SOURCES[0].url })), findings("2"),
+  review(1), ["draft_start", { sources: SOURCES }], ["fact_check", { count: 4 }], ["report", { ...DONE, ...more }], ["status", { status: "done" }]);
+
+test("a report tells what it rests on, right below its short answer", () => {
+  const box = (run) => words(glance(run, {}, citedIn(run)));
+  assert.equal(box(finished()), "1 energy.gov 2 Energy, 2021 2 sources: 1 review of studies, 1 public body. Published 2021 to 2023. "
+    + "All 4 statements with a source passed the fact check.");
+  // For a question that yes or no can answer, a copy counts with its original.
+  const divided = box(finished({ balance: { yes: [1, 3], no: [2], open: [] }, doubts: [{ statement: "It holds.", reason: "x" }],
+    corrected: [{ before: "All homes.", after: "Most homes.", reason: "Not all" }] }));
+  assert.match(divided, /^1 says yes 1 energy\.gov 3 1 says no 2 Energy, 2021 3 sources, which count as 2: .*where they give a date\. The model sorted them/);
+  assert.match(divided, /3 of 4 statements passed the fact check\. Look at the other one 1 statement was put right after the fact check\. See what changed All homes\. Most homes\. Not all$/);
+  const one = finished({ report: "## Short answer\n\nYes [1].", sources: SOURCES.slice(0, 1) }, ["options", { depth: "quick" }]);
+  assert.match(box(one), /^It rests on a single source ?\. 1 public body\. Published in 2023\..*A quick look: one researcher/);
+  // Where the first report had no fact checker, nobody claims a check. Without sources there is nothing to tell.
+  assert.doesNotMatch(box(finished({ doubts: undefined })), /fact check/);
+  assert.equal(glance(finished({ report: "Nothing.", sources: [] }), {}, new Map()), null);
+  // It stands between the short answer and the next heading.
+  const page = words(reportOf(finished(), {}));
+  assert.ok(page.indexOf("It holds") < page.indexOf("2 sources:") && page.indexOf("2 sources:") < page.indexOf("More"));
+  assert.equal(kinds([SOURCES[0], SOURCES[0], SOURCES[2]]), "2 public bodies, 1 web site");
+  assert.equal(years([SOURCES[2]]), "");
+});
+
+test("a citation opens the words behind it, and the right ones first", () => {
+  const [first] = SOURCES, order = (clause) => closest(first.evidence, clause, "Homes cut bills by 24 percent, while homes with cheap gas saved little.").map(({ id }) => id).join(" ");
+  assert.equal(order("Homes cut bills by 24 percent"), "1-2 1-1");
+  assert.equal(order(", while homes with cheap gas saved little"), "1-1 1-2");
+  assert.equal(order("and so"), order("Homes cut bills by 24 percent, while homes with cheap gas saved little."));
+
+  const at = (source, item) => decodeURIComponent(passage(source, item).replace(/%2D/g, "-"));
+  assert.equal(at(first, first.evidence[1]), "https://www.energy.gov/a#:~:text=Bills fell by 24,homes with electric heating");
+  assert.match(passage(first, { quote: "a well-known fact" }), /text=a%20well%2Dknown%20fact$/); // a bare "-" has a meaning there
+  assert.equal(at({ url: "https://a.example/x#top", copy: "https://copy.example/x" }, { quote: "“It works.”" }), "https://copy.example/x#:~:text=It works");
+  assert.equal(passage({ url: "https://a.example/x" }, { quote: "It works", preview: true }), "https://a.example/x");
+  assert.equal(passage({ url: "doc://1/2" }, { quote: "It works" }), "");
+
+  const run = finished({ doubts: [{ statement: "It holds.", reason: "Nobody says so" }] }), view = { step() {}, toggleNote(open) { view.note = open; } };
+  const cites = () => prose(run, view, "text", run.report, { doubts: run.doubts }).filter(Boolean).flatMap((row) => row.querySelectorAll(".cite"));
+  assert.equal(cites().length, 4);
+  cites()[1].onclick({ detail: 1 });
+  const card = () => words(noteOf(run, view.note, run.sources, view));
+  assert.match(card(), /^Where gas is cheap.* 1 Field study energy\.gov, May 1, 2023 Government or public body Open the page at this quote 1 more quote from it/);
+  assert.equal(cites().filter(({ attributes }) => attributes["aria-expanded"] === "true").length, 1); // the source is cited twice in this row
+  cites()[2].onclick({ detail: 1 });
+  assert.match(card(), /^Nobody says so Savings were found.*Review of studies, cited 12 times/);
 });
 
 test("lists nest and tables lose their ruler", () => {
@@ -250,12 +373,12 @@ test("the list tells what a waiting run waits for", () => {
   assert.equal(stateOf({ status: "running" }), "running"); // a run that has just been started
 });
 
-test("the list puts what needs you first, and no filter is a dead end", () => {
+test("the list has the newest first, and no filter is a dead end", () => {
   const list = [["1", "done", "Do bees sleep?"], ["2", "running", "Do ants sleep?"], ["3", "failed", "Do cats dream?"],
     ["4", "waiting", "Why do we dream?"], ["5", "done", "Is sleep needed?"]]
     .map(([id, status, question]) => ({ id, status, question, created: `2026-12-0${id}T10:00:00Z` }));
   const ids = (...how) => arrange(list, ...how).shown.map(({ id }) => id).join("");
-  assert.equal(ids(), "42531");
+  assert.equal(ids(), "54321");
   assert.equal(ids(" SLEEP do"), "21");
   assert.equal(ids("", "stopped"), "3"); // what a problem stopped is stopped too
   const counts = (runs, ...how) => Object.fromEntries(arrange(runs, ...how).counts);
@@ -264,13 +387,30 @@ test("the list puts what needs you first, and no filter is a dead end", () => {
   assert.deepEqual(counts(list.slice(0, 1), "", "running"), { all: 1, running: 0, done: 1 }); // you are looking at it
 });
 
-test("a card tells the first words of a report and what stands behind them", () => {
-  const question = "Do pumps\n\nsave money?";
-  const file = `# ${question}\n\n## Short answer\n\n**Usually** [1], but *not* [always](https://example.org) [2, 3]. It depends.\n\n- More [1]\n`
-    + "\n\n## Sources\n1. One <https://a.example>\n2. Two\n\n## Statements to double-check\n- It depends. (No quote says this)\n"
-    + "\n## Warnings\n- The fact check could not be completed\n";
-  assert.deepEqual(gist(file, question), { short: "Usually, but not always. It depends.", sources: 2, doubts: 1 });
-  assert.deepEqual(gist("# Q?\n\n1. Only a list [1]\n\n\n## Sources\n", "Q?"), { short: "Only a list", sources: 0, doubts: 0 });
+test("what goes on stands on top: what waits for you, who works, what is in line, and what is new", () => {
+  const list = [["1", "done"], ["2", "queued", 2], ["3", "queued", 1], ["4", "running"], ["5", "waiting"], ["6", "done"], ["7", "stopped"], ["8", "done"]]
+    .map(([id, status, place]) => ({ id, status, place, created: `2026-12-0${id}T10:00:00Z` }));
+  assert.equal(current(list, new Set(["6", "8"])).map(({ id }) => id).join(""), "543286");
+  assert.deepEqual(current([], new Set()), []);
+});
+
+test("a report is new until somebody has opened it, and nothing from before is", () => {
+  const run = (id, created, status = "done") => ({ id, status, created }), soon = new Date(Date.now() + 1000).toISOString();
+  const list = [run("a", "2026-01-01T10:00:00Z"), run("b", soon), run("c", soon, "running"), run("d", soon)];
+  assert.deepEqual([...unread(list)], ["b", "d"]);
+  markRead("b");
+  assert.deepEqual([...unread(list)], ["d"]);
+  kept.set("read", "not JSON");
+  assert.equal(unread(list.slice(0, 1)).size, 0);
+});
+
+test("a question that was asked before is found again, and one that only sounds like it is not", () => {
+  const list = ["Do heat pumps save money in cold climates?", "Does creatine help older adults keep their muscles?", "How do cities reduce traffic without hurting local shops?",
+    "What does the evidence say about a four-day working week?"].map((question, i) => ({ id: String(i), question, status: "done", created: `2026-12-0${i + 1}T10:00:00Z` }));
+  const found = (question) => similar(question, list)?.id;
+  assert.deepEqual(["Do heat pumps save money in old houses?", "Is creatine safe?", "how can a city reduce its traffic", "Four-day week: good or bad?"].map(found), ["0", "1", "2", "3"]);
+  assert.deepEqual(["Do electric cars save money?", "What is the capital of France?", "Do", "", "Which shops are open?"].map(found), Array(5).fill(undefined));
+  assert.equal(similar("Is creatine safe?", [{ ...list[1], status: "running" }]), null);
 });
 
 test("the line on the first page has a stop for everyone, whatever is ticked", () => {
@@ -299,8 +439,8 @@ test("the line follows the questions that are left in a plan, and tells how far 
 
 test("a source leads back to the parts of the report that cite it", () => {
   const report = "## One\n\nA [1, 2].\n\n- b [2]\n  1. c [3]\n\n### Two\n\n| x |\n|---|\n| y [1] |\n\n## Three\n\nNothing.";
-  const cited = [...citedIn({ report })].map(([n, parts]) => [n, [...parts].map(({ id, text }) => `${id} ${text}`)]);
-  assert.deepEqual(cited, [[1, ["text-0 One", "text-3 Two"]], [2, ["text-0 One"]], [3, ["text-0 One"]]]);
+  const cited = [...citedIn({ report })].map(([n, { times, parts }]) => [n, times, [...parts].map(({ id, text }) => `${id} ${text}`)]);
+  assert.deepEqual(cited, [[1, 2, ["text-0 One", "text-3 Two"]], [2, 2, ["text-0 One"]], [3, 1, ["text-0 One"]]]);
 });
 
 test("a quick look has no planner and no reviewer, neither before nor after it", () => {
@@ -334,7 +474,7 @@ test("a run that goes on with another model names both", () => {
 test("runs in line come after those at work, in their order", () => {
   const list = [["1", "done"], ["2", "queued", 2], ["3", "queued", 1], ["4", "running"], ["5", "waiting"]]
     .map(([id, status, place]) => ({ id, status, place, question: "?", created: `2026-12-0${id}T10:00:00Z` }));
-  assert.equal(arrange(list).shown.map(({ id }) => id).join(""), "54321");
+  assert.equal(current(list, new Set()).map(({ id }) => id).join(""), "5432");
   assert.equal(arrange(list, "", "running").shown.map(({ id }) => id).join(""), "432");
   assert.deepEqual([1, 3, 4].map((place) => inLine({ place })), ["In line, next", "In line, third", "In line, 4th"]);
   const run = after(["status", { status: "queued" }]);
@@ -346,8 +486,9 @@ test("runs in line come after those at work, in their order", () => {
 test("a report tells what is new since the last look at its question", () => {
   const source = { url: "https://new.example/a", title: "New" };
   const run = after(["options", { again: "old" }], ["changes", { since: "2026-12-01T10:00:00Z", new: [{ ...source, n: 2 }], gone: [], same: 3, answer: "Yes." }]);
-  const text = changed(run).toString().replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
-  assert.match(text, /What changed since .*1 source is new: 2 New 3 sources stayed\. The short answer then Yes\./);
+  assert.match(words(changed(run)), /^1 source is new since the report of .*See which New: 2 New 3 sources stayed\. The short answer on .*: Yes\.$/);
+  more(run, ["changes", { since: "2026-12-01T10:00:00Z", new: [], gone: [], same: 3, answer: "Yes." }]);
+  assert.match(words(changed(run)), /^Rests on the same sources as on /);
   assert.equal(run.again, "old");
   assert.equal(changed(after(RUNNING)), null);
   assert.match(nextLook({ again: { next: "2099-01-05T10:00:00Z" } }), /^Looks again on /);

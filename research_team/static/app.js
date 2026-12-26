@@ -15,6 +15,7 @@ import { showModels, startModelsPage } from "./models-page.js";
 import * as models from "./models.js";
 import { cross } from "./motion.js";
 import { announce, onScreen } from "./notify.js";
+import { moveBars } from "./run/forecast.js";
 import { route as line } from "./run/thread.js";
 import { closeRun, isOpen, openRun, startRunPage } from "./run/view.js";
 import * as runs from "./runs.js";
@@ -125,9 +126,11 @@ async function enter() {
   await route();
 }
 
+let ticks = 0;
 /** Keep the running times running. */
 function tick() {
   if (document.hidden) return;
+  if ((ticks += 1) % 5 === 0) moveBars();
   for (const node of document.querySelectorAll("time[data-since]")) {
     setText(node, duration((Date.now() - node.dataset.since) / 1000, !("short" in node.dataset)));
   }

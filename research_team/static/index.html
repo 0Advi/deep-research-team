@@ -59,6 +59,10 @@
 </main>
 
 <main id="home" hidden>
+  <section id="now" class="room" aria-labelledby="now-title" hidden>
+    <h2 id="now-title" class="sr">Right now</h2>
+    <ul></ul>
+  </section>
   <div class="front room">
     <form id="ask">
       <h1 tabindex="-1"><label for="question">What do you want to find out?</label></h1>
@@ -68,6 +72,7 @@
             placeholder="For example: does working from home make people more productive?"></textarea>
         </div>
         <p id="left" class="quiet-text" role="status"></p>
+        <div id="before" role="status"></div>
         <div class="foot">
           <div class="choices">
             <div id="depth" class="chips" role="radiogroup" aria-label="How thorough" aria-describedby="depth-note"></div>
@@ -107,7 +112,10 @@
           <input id="never" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="pinterest.com">
         </div>
       </details>
-      <ul id="documents"></ul>
+      <details id="kept" hidden>
+        <summary></summary>
+        <ul id="documents"></ul>
+      </details>
       <label class="button add-files" data-icon="add">Add files
         <input id="files" type="file" multiple accept=".pdf,.docx,.html,.htm,.txt,.md,.csv">
       </label>
@@ -117,8 +125,8 @@
           spellcheck="false" placeholder="Address of a page">
         <button>Add</button>
       </form>
-      <p class="quiet-text">PDF, Word, web pages or text, up to 20 MB each. You can also drop files and folders anywhere on
-        this page.</p>
+      <p class="quiet-text" id="files-note">PDF, Word, web pages or text, up to 20 MB each. You can also drop files and folders
+        anywhere on this page.</p>
       <p id="documents-error" class="error" role="alert"></p>
     </section>
   </div>

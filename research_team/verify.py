@@ -254,8 +254,10 @@ def unsupported_numbers(statement: dict, sources: list[dict], allowed: str = "")
     missing = numbers(stated) - numbers(quotes) - numbers(allowed)
     if not missing:
         return None
-    listed = ", ".join(sorted(missing))
-    return f"The cited quotes do not contain this figure: {listed}"
+    *others, last = sorted(missing, key=lambda n: float(re.match(r"\d+(?:\.\d+)?", n)[0]))
+    if not others:
+        return f"The cited quotes do not contain this figure: {last}"
+    return f"The cited quotes do not contain these figures: {', '.join(others)} and {last}"
 
 
 NO_SOURCES = "The report cites no sources"

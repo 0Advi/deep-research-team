@@ -2,7 +2,7 @@
 
 import { api, post } from "../api.js";
 import { act, el } from "../dom.js";
-import { plural, when } from "../format.js";
+import { number, plural, when } from "../format.js";
 import { icon } from "../icons.js";
 import * as runs from "../runs.js";
 import { sourceLink } from "./evidence.js";
@@ -39,18 +39,19 @@ export function again(run, view) {
   ];
 }
 
-/** What is different from the report before, at the top of a new one. */
+/** What is different from the report before, for the box below the short answer (glance.js). */
 export function changed(run) {
   if (!run.changes) return null;
-  const { since, answer, same } = run.changes, fresh = run.changes.new, gone = run.changes.gone;
-  const list = (items) => el("ul", { class: "bullets" }, items.map((source) => el("li", {},
-    source.n && [el("b", { class: "num" }, source.n), " "], sourceLink(source))));
-  return el("section", { class: "changed", "data-key": "changed" },
-    el("h2", {}, `What changed since ${lower(when(since))}`),
-    !fresh.length && !gone.length && el("p", {}, "The report rests on the same sources as before."),
-    fresh.length > 0 && [el("p", {}, `${plural(fresh.length, "source")} ${fresh.length === 1 ? "is" : "are"} new:`), list(fresh)],
-    gone.length > 0 && el("details", { "data-key": "gone" },
-      el("summary", {}, `${plural(gone.length, "source")} from then ${gone.length === 1 ? "is" : "are"} not used any more`), list(gone)),
-    same > 0 && (fresh.length > 0 || gone.length > 0) && el("p", { class: "quiet-text" }, `${plural(same, "source")} stayed.`),
-    answer && el("details", { "data-key": "then" }, el("summary", {}, "The short answer then"), el("p", { class: "statement", dir: "auto" }, answer)));
+  const { since, answer, same, new: fresh, gone } = run.changes, then = lower(when(since)).replace(/^(?!today|yesterday)/, "on ");
+  const count = (items, word, noun) => items.length > 0 && `${noun ? plural(items.length, "source") : number(items.length)} ${items.length === 1 ? "is" : "are"} ${word}`;
+  const news = [count(fresh, "new", true), count(gone, "gone", !fresh.length)].filter(Boolean).join(" and ");
+  const list = (title, items) => items.length > 0 && [el("p", {}, title), el("ul", { class: "bullets" }, items.map((source) => el("li", {},
+    source.n && [el("b", { class: "num" }, source.n), " "], sourceLink(source))))];
+  return el("details", { "data-key": "changed" },
+    el("summary", {}, icon("again"), el("span", {}, news ? [el("strong", {}, news), ` since the report of ${then.replace(/^on /, "")}. `]
+      : `Rests on the same sources as ${then}. `, el("u", {}, news ? "See which" : "See the answer then"))),
+    el("div", {},
+      list("New:", fresh), list("Not used any more:", gone),
+      news && same > 0 && el("p", { class: "fine" }, `${plural(same, "source")} stayed.`),
+      answer && [el("p", {}, `The short answer ${then}:`), el("p", { class: "statement", dir: "auto" }, answer)]));
 }

@@ -335,8 +335,8 @@ async def test_only_doubted_statements_are_written_anew(judge):
     assert report["doubts"] == [
         {"statement": "Nobody pays more.", "reason": "One in five paid more"}
     ]
-    checked = [e["statement"] for e in s.seen("checked")]
-    assert checked == ["It works.", "Everyone saves.", "Nobody pays more.", "Bills fell by 24 %."]
+    checked = [(e["n"], e["statement"]) for e in s.seen("checked")]
+    assert checked == [(0, "It works."), (1, "Everyone saves."), (2, "Nobody pays more.")]
     assert state["revisions"] == 1
 
 

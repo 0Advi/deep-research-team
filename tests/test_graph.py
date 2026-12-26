@@ -257,6 +257,11 @@ async def test_doubted_statements_go_back_once_then_are_flagged(deps):
         "Heat pumps save 99 percent.",
         "They always pay off.",
     ]
+    # The page hears how each statement fared, whoever checked it. The second draft is the same, so
+    # what has passed is not asked for again.
+    fared = [(e["statement"], e["sure"]) for e in s.seen("checked")]
+    first = [("Heat pumps save 99 percent.", 0), ("They always pay off.", 0), ("Bills fell.", 1)]
+    assert fared[:3] == first and sorted(fared[3:]) == sorted(first)
     assert "99" in doubts[0]["reason"]
 
 

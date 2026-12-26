@@ -4,6 +4,7 @@ import re
 import time
 
 from research_team.errors import ModelRefusedError
+from research_team.runs import LIVE_ONLY
 
 
 def follow(client, run_id, until):
@@ -25,13 +26,13 @@ def test_auto_run_streams_and_survives_restart(open_client):
         ).json()
         events = follow(client, run["id"], "done")
         assert "report" in {e["type"] for e in events}
-        times = [e["at"] for e in events if e["type"] != "draft"]
+        times = [e["at"] for e in events if e["type"] not in LIVE_ONLY]
         assert times == sorted(times) and abs(times[-1] - time.time()) < 60
         assert client.post(f"/api/runs/{run['id']}/resume").status_code == 409
     with open_client() as client:  # a new server process on the same files
         assert client.get("/api/runs").json()[0]["status"] == "done"
         replay = follow(client, run["id"], "done")
-        assert replay == [e for e in events if e["type"] != "draft"]
+        assert replay == [e for e in events if e["type"] not in LIVE_ONLY]
         text = client.get(f"/api/runs/{run['id']}/report.md").text
         assert text.startswith("# Do heat pumps") and "## Sources" in text
         assert client.delete(f"/api/runs/{run['id']}").status_code == 204

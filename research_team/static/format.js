@@ -17,6 +17,13 @@ export function duration(seconds, exact = false) {
   return `${Math.floor(min / 60)}\u00a0h ${min % 60}\u00a0min`;
 }
 
+/** Two durations as a range: "21 to 31 min", or "about 2 min" if both are the same in words. */
+export function range(from, to) {
+  const [a, b] = [duration(from), duration(to)], [one, other] = [a, b].map((text) => text.split("\u00a0"));
+  if (a === b) return `about ${a}`;
+  return one.length === 2 && other.length === 2 && one[1] === other[1] ? `${one[0]} to ${b}` : `${a} to ${b}`;
+}
+
 export const time = (date) =>
   new Date(date).toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
 

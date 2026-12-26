@@ -43,7 +43,7 @@ function open(listed, changed) {
   };
   source.onmessage = ({ data }) => {
     const event = JSON.parse(data);
-    if (event.type === "draft") return; // comes many times a second and changes nothing here
+    if (["draft", "judged", "checked"].includes(event.type)) return; // they come many times a second and change nothing here
     reducers[event.type]?.(run, event, event.at && event.at * 1000);
     run.events += 1;
     if (event.type === "status" && event.status !== "running") ask();

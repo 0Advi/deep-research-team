@@ -15,7 +15,7 @@ whole report anew.
 
 import asyncio
 import logging
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
 from langgraph.config import get_stream_writer
@@ -527,13 +527,12 @@ async def write(state: ResearchState, runtime: Runtime[Deps]) -> dict:
 
 
 async def supported(
-    statements: list[dict], evidence: dict[int, dict], runtime: Runtime[Deps]
+    statements: list[dict],
+    evidence: dict[int, dict],
+    runtime: Runtime[Deps],
+    tell: Callable[[int, Odds], None] | None = None,
 ) -> list[bool]:
     """Whether a small model has no doubt that the quotes say what each statement says."""
-
-    def tell(i: int, chances: Odds) -> None:
-        emit("checked", statement=statements[i]["text"], sure=round(chances.get("yes", 0), 2))
-
     asks = [prompts.support(statement, evidence) for statement in statements]
     odds = await runtime.context.llm.odds(prompts.system(prompts.SUPPORTED), asks, tell)
     return [chances.get("yes", 0) >= PASSES for chances in odds]
@@ -555,6 +554,11 @@ async def fact_check(state: ResearchState, runtime: Runtime[Deps]) -> dict:
     emit("fact_check", count=len(statements))
     doubts: dict[int, str] = {}
     disputed, cited = disputes(state, sources), cited_numbers(state["draft"])
+
+    def fared(i: int, sure: float) -> None:
+        """Tell the page how a statement fared. It inks the draft one by one as they pass."""
+        emit("checked", n=i, statement=statements[i]["text"], sure=round(sure, 2))
+
     for i, statement in enumerate(statements):
         if reason := (
             unsupported_numbers(statement, sources, state["question"])
@@ -581,13 +585,22 @@ async def fact_check(state: ResearchState, runtime: Runtime[Deps]) -> dict:
         for c in result["checks"]:
             if c["statement"] - 1 in batch and c["verdict"] != "supported":
                 doubts.setdefault(c["statement"] - 1, c["reason"])
+        for i in batch:
+            fared(i, i not in doubts)
         return True
 
     # A new draft repeats most of the one before. What has passed does not have to be asked again.
     passed, names = set(state.get("passed", [])), [name_of(s) for s in statements]
     todo = [i for i in range(len(statements)) if i not in doubts and names[i] not in passed]
+    for i in set(range(len(statements))) - set(todo):
+        fared(i, i not in doubts)
     if runtime.context.llm.judges:
-        fine = await supported([statements[i] for i in todo], evidence, runtime)
+        fine = await supported(
+            [statements[i] for i in todo],
+            evidence,
+            runtime,
+            lambda n, chances: fared(todo[n], chances.get("yes", 0)),
+        )
         doubts |= {i: prompts.UNSURE for i, well in zip(todo, fine, strict=True) if not well}
         todo = []  # `repair` finds out what is wrong
     size = runtime.context.check_batch

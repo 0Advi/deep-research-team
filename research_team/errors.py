@@ -79,4 +79,5 @@ def explain(error: Exception) -> str:
         )
     if is_a(error, *NO_CONNECTION):
         return "Could not reach the model. Check your connection, or start Ollama under Models."
-    return f"{type(error).__name__}: {text[:300]}"
+    said = text.strip()[:300].rstrip(".") or "Something went wrong"
+    return f"{said} ({type(error).__name__})"

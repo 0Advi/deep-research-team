@@ -2,7 +2,7 @@
  *  files and folders anywhere, removing. */
 
 import { api, post, remove } from "./api.js";
-import { $, act, confirmed, el, patch, say } from "./dom.js";
+import { $, act, confirmed, el, patch, say, setText } from "./dom.js";
 import { plural } from "./format.js";
 import { icon } from "./icons.js";
 import { glide } from "./motion.js";
@@ -19,9 +19,12 @@ export async function loadDocuments() {
 }
 
 const draw = () => glide($("documents"), () => {
+  $("kept").hidden = !documents.length && !adding.length;
+  if (adding.length) $("kept").open = true; // so that you see how it goes
+  setText($("kept").querySelector("summary"), documents.length ? plural(documents.length, "document") : "New documents");
   patch($("documents"),
     documents.map((doc) => el("li", { "data-key": doc.id },
-      el("span", { class: "doc" }, icon(doc.link ? "web" : "file"), el("span", { dir: "auto" }, doc.name)),
+      el("span", { class: "doc", title: doc.name }, icon(doc.link ? "web" : "file"), el("span", { dir: "auto" }, doc.name)),
       el("button", { type: "button", class: "quiet", "aria-label": `Remove ${doc.name}`,
         onclick: (event) => take(event.currentTarget, doc) }, icon("cross"), "Remove"))),
     adding.map(({ name, error }, i) => el("li", { "data-key": `new-${i}`, class: error ? "error" : "note" },

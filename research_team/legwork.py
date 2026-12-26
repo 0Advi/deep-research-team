@@ -290,7 +290,8 @@ async def judge(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
 
     def tell(i: int, chances: Odds) -> None:
         sure = chances.get("yes", 0)
-        seen = {"quote": passages[i].text, "title": evidence[passages[i].source]["title"]}
+        url = passages[i].source
+        seen = {"quote": passages[i].text, "url": url, "title": evidence[url]["title"]}
         news = {"type": "judged", "id": task["id"], "sure": round(sure, 2)}
         write(news | (seen if sure >= SURE else {}))
 

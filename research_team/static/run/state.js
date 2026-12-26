@@ -23,7 +23,10 @@ export function blank({ id, question, model, created, status, branch_of }) {
     // [{ questions, review: { assessment, rejected, gaps }, cases, asked, chosen }]: `cases` are the
     // disagreements known by then, `asked` and `chosen` tell of the reader's choice of evidence.
     rounds: [],
-    lanes: {}, // question id -> { steps: [{ stage, detail, at }], findings, note }
+    // question id -> { steps: [{ stage, detail, at }], hints: [{ quote, url, title }], findings, note, back }. `hints`
+    // are sentences that look good while a researcher still weighs others. The log doesn't keep them. `back` tells
+    // who came back first.
+    lanes: {},
     rejected: {}, // finding id -> the reviewer's reason, or LEFT_OUT, or null if it was taken back
     weak: false, // the report uses what the reviewer threw out, because there was nothing better
     pinned: [], // ids of the findings that the reader insisted on
@@ -31,15 +34,20 @@ export function blank({ id, question, model, created, status, branch_of }) {
     asks: 0, // how many times it did
     disagreements: [], // [{ about, sides: [{ claim, quote, url, title, n }], verdict, reason }]
     drafts: [], // [{ count, problems }]: statements checked, and what the fact checker objected to
+    // Place of a statement in the draft -> { statement, passed }, as the fact checker goes. Not in the log either
+    verdicts: new Map(),
+    repaired: false, // doubted statements were put right, and the report is about to come
     text: "", // the draft as far as it is written
     before: "", // the draft that it replaces
     sources: [],
     independent: null, // how many of them are not copies or parts of another one
+    balance: null, // { yes, no, open }: the numbers of the sources on each side, if the question has two
     report: null,
     warnings: [],
     doubts: [], // [{ statement, reason }]
+    corrected: [], // [{ before, after, reason }]: statements that were put right after the fact check
     checked: true, // whether there is a fact checker: the first reports were made without one
-    answers: [], // [{ question, text, doubts }]
+    answers: [], // [{ question, about, text, doubts, sources }]
     tokens: 0,
     seconds: 0, // of finished work
     since: null, // when the present stretch of work began, if known
@@ -65,6 +73,7 @@ export const reducers = {
     for (const lane of Object.values(run.lanes)) {
       // A researcher that was cut off starts over.
       if (!lane.findings && lane.steps.length) lane.steps.push({ stage: "restarted", detail: "", at });
+      lane.hints = [];
     }
   },
   changes(run, event) {
@@ -98,7 +107,7 @@ export const reducers = {
   },
   round(run, { round, questions }) {
     run.rounds[round - 1] = { questions, review: null };
-    for (const { id } of questions) run.lanes[id] = { steps: [], findings: null, note: "" };
+    for (const { id } of questions) run.lanes[id] = { steps: [], hints: [], findings: null, note: "" };
   },
   progress(run, { id, stage, detail }, at) {
     const steps = run.lanes[id]?.steps ?? [];
@@ -108,8 +117,12 @@ export const reducers = {
     if (tried) tried.stage = stage;
     else steps.push({ stage, detail: detail ?? "", at });
   },
+  judged(run, { id, quote, url, title }) {
+    if (quote) run.lanes[id]?.hints.push({ quote, url, title });
+  },
   findings(run, { id, findings, note }) {
-    Object.assign(run.lanes[id] ?? {}, { findings, note: note ?? "" });
+    const back = Object.values(run.lanes).filter((lane) => lane.findings).length;
+    Object.assign(run.lanes[id] ?? {}, { findings, note: note ?? "", hints: [], back });
   },
   review(run, { round, assessment, rejected, gaps }) {
     if (run.rounds[round - 1]) run.rounds[round - 1].review = { assessment, rejected, gaps };
@@ -142,13 +155,15 @@ export const reducers = {
     Object.assign(run.rejected, rejected);
     run.pinned = pinned;
   },
-  draft_start(run, { sources }) {
+  draft_start(run, { sources, balance }) {
     // Without objections to the last draft, this is the same draft again, after a stop or an error.
     if (run.drafts.length && !run.drafts.at(-1).problems) run.drafts.pop();
     run.drafts.push({ count: 0, problems: null });
     run.before = run.text || run.before;
     run.text = "";
     run.sources = sources;
+    run.balance = balance ?? null;
+    run.verdicts = new Map();
     run.weak = sources.some(({ evidence }) => evidence.some(({ id }) => run.rejected[id]));
   },
   draft(run, { text, replace }) {
@@ -156,14 +171,21 @@ export const reducers = {
   },
   fact_check(run, { count }) {
     if (run.drafts.length) run.drafts.at(-1).count = count;
+    run.verdicts = new Map();
+  },
+  checked(run, { n, statement, sure }) {
+    run.verdicts.set(n, { statement, passed: sure >= 0.5 });
+  },
+  repair(run) {
+    run.repaired = true;
   },
   rewrite(run, { problems }) {
     if (run.drafts.length) run.drafts.at(-1).problems = problems;
   },
-  report(run, { report, sources, independent, warnings, doubts, disagreements }) {
+  report(run, { report, sources, independent, warnings, doubts, disagreements, balance, corrected }) {
     Object.assign(run, { report, sources, independent: independent ?? null,
       warnings: warnings ?? [], doubts: doubts ?? [], checked: Boolean(doubts),
-      disagreements: disagreements ?? [] });
+      disagreements: disagreements ?? [], balance: balance ?? null, corrected: corrected ?? [] });
     run.text = run.before = "";
   },
   answer(run, answer) {
@@ -196,6 +218,12 @@ export function thrownOut(run, finding) {
 }
 
 export const kept = (run, lane) => (lane.findings ?? []).filter((f) => !thrownOut(run, f)).length;
+
+/** How far the fact checker is with a draft: { count, passed, doubted }, as far as this page has heard. */
+export function checking(run) {
+  const passed = [...run.verdicts.values()].filter((verdict) => verdict.passed).length;
+  return { count: run.drafts.at(-1)?.count ?? 0, passed, doubted: run.verdicts.size - passed };
+}
 
 /** Seconds of work so far, or null if the log doesn't tell. */
 export function worked(run, now = Date.now()) {
