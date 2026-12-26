@@ -121,6 +121,11 @@ function sentences(text) {
   return parts;
 }
 
+/** The sentences of a line that cite something: [{ statement, numbers }]. */
+export const statements = (text) => sentences(text).map((sentence) => ({ statement: plain(sentence),
+  numbers: [...sentence.matchAll(/\[(\d+(?:\s*,\s*\d+)*)\]/g)].flatMap(([, list]) => list.split(",").map(Number)) }))
+  .filter(({ numbers }) => numbers.length);
+
 /** Fill `parent` with a line of text, sentence by sentence.
  *  `cite(n, statement, clause)` makes the node for a citation. `doubts` maps doubted statements to the id that
  *  their marks in the text get, and `passed` has those that the fact checker is done with. */

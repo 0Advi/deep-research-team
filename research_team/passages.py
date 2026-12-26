@@ -13,6 +13,7 @@ from collections.abc import Container, Mapping
 from contextlib import closing
 from dataclasses import dataclass
 
+from .guard import MARK
 from .library import terms
 from .questions import asks_for_a_number
 from .verify import LEFT_OUT_HERE
@@ -63,7 +64,7 @@ class Passage:
 def paragraphs(text: str) -> list[str]:
     """The lines of a text. Those that only end because a line of a PDF was full are joined."""
     joined: list[str] = []
-    for line in text.replace(LEFT_OUT_HERE, "\n\n").splitlines():
+    for line in text.replace(LEFT_OUT_HERE, "\n\n").replace(MARK, "\n\n").splitlines():
         line, last = " ".join(line.split()), joined[-1] if joined else ""
         if line[:1].islower() and len(last) >= 30 and not re.search(r"[.!?:;]$", last):
             joined[-1] = f"{last} {line}"

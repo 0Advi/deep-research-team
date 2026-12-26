@@ -333,7 +333,7 @@ async def test_search_previews_are_labelled(deps):
 
 
 async def test_scoring_a_run(deps):
-    from research_team.evals import run_one
+    from research_team.evals.reports import run_one
 
     case = {"question": QUESTION, "expect": [["cold climates"], ["zebra"]]}
     graph = build_graph(InMemorySaver(), InMemoryStore())

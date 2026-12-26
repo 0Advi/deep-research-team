@@ -24,6 +24,7 @@ from langgraph.runtime import Runtime
 from langgraph.types import Command, Send, interrupt
 
 from . import prompts
+from .agenda import short_answer
 from .choices import apply_choices, leaves_out, sources_to_avoid, usable
 from .disagreements import MOST, current, hidden_side, listed, new_disagreements, ruling
 from .errors import RETRY, ModelOutputError, ModelRefusedError, explain, stops_everything
@@ -754,14 +755,12 @@ def check_citations(state: ResearchState, runtime: Runtime[Deps]) -> Command:
 
 async def remember(state: ResearchState, runtime: Runtime[Deps]) -> dict:
     if state["sources"]:
-        paragraphs = [p.strip() for p in state["report"].split("\n\n")]
-        summary = next((p for p in paragraphs if p and not p.startswith("#")), "")
         await runtime.store.aput(
             MEMORY,
             state["run_id"],
             {
                 "question": state["question"],
-                "summary": " ".join(without_citations(summary).split())[:600],
+                "summary": short_answer(state["report"])[:600],
                 "date": datetime.now(UTC).date().isoformat(),
                 "private": any(
                     s["url"].startswith("doc:") and not s.get("link") for s in state["sources"]

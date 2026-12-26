@@ -71,6 +71,7 @@ NO_TEXT = (  # these show programs nothing that is worth quoting
 # preview is only a piece of a page.
 WORTH = {"official": 1.2, "paper": 1.1, "university": 1.1, "press_release": 0.8, "community": 0.8}
 PREVIEW, SHORT_PREVIEW = 0.6, 600  # characters. An abstract is longer, and counts in full
+STEERS = 0.4  # a page that tried to give the team orders (guard.py)
 # Words of evidence that weighs more than a single study or an opinion. It goes to the front.
 STRONG = re.compile(
     r"\b(?:systematic reviews?|meta-?analys[ie]s|randomi[sz]ed|cochrane|census|field stud(?:y|ies)|"
@@ -84,6 +85,8 @@ def worth(url: str, item: Evidence, question: str) -> float:
     value = item["worth"] if item.get("study") else WORTH.get(kind(url), 1)
     if is_preview(item) and len(item["text"]) < SHORT_PREVIEW:
         value *= PREVIEW
+    if item.get("orders"):
+        value *= STEERS
     if about_now(question) and (year := (item.get("date") or "")[:4]).isdigit():
         age = datetime.now(UTC).year - int(year)
         value *= 1.2 if age <= 1 else 1 if age <= 3 else 0.6

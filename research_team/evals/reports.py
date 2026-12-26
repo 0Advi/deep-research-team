@@ -1,16 +1,10 @@
-"""Scores whole runs, so you can compare models, prompts and settings.
+"""Scores whole reports, so you can compare models, prompts and settings.
 
-    uv run python -m research_team.evals            # every question in evals.json
-    uv run python -m research_team.evals --limit 1  # only the first
-
-It uses the model that is chosen in the app and does real searches, so with a paid provider it costs
-money.
+It does real research on the questions in reports.json, so with a paid provider it costs money. The
+same model checks its own statements, so read some of the reports too.
 """
 
-import argparse
-import asyncio
 import json
-import tempfile
 import time
 from datetime import datetime
 from pathlib import Path
@@ -19,17 +13,14 @@ from langchain_core.callbacks import UsageMetadataCallbackHandler
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.store.memory import InMemoryStore
 
-from .config import load_settings
-from .errors import explain
-from .graph import build_graph
-from .library import Library
-from .models import Models
-from .researcher import Deps
-from .runs import RESEARCHERS
-from .sources import independent
-from .verify import cited_statements
+from ..errors import explain
+from ..graph import build_graph
+from ..researcher import Deps
+from ..runs import RESEARCHERS
+from ..sources import independent
+from ..verify import cited_statements
 
-QUESTIONS = Path(__file__).parent.parent / "evals.json"
+QUESTIONS = Path(__file__).parent / "reports.json"
 
 
 def score(state: dict, expected: list[list[str]]) -> dict:
@@ -75,29 +66,17 @@ async def run_one(graph, deps: Deps, case: dict, number: int) -> dict:
     return row
 
 
-async def main() -> None:
-    parser = argparse.ArgumentParser(description="Score the research team on a set of questions.")
-    parser.add_argument("--limit", type=int, help="only run this many questions")
-    cases = json.loads(QUESTIONS.read_text())[: parser.parse_args().limit]
-    settings, rows = load_settings(), []
-    models = Models(settings)
-    label = models.team
-    print(f"{label}, {len(cases)} questions")
-    with tempfile.TemporaryDirectory() as folder:  # your documents and memory stay out of it
-        library = Library(Path(folder) / "library.db")
-        deps = await models.equip(Deps(settings, None, library))
-        for number, case in enumerate(cases):  # one at a time, so timings are comparable
-            graph = build_graph(InMemorySaver(), InMemoryStore())
-            row = await run_one(graph, deps, case, number)
-            rows.append(row)
-            print(f"\n{row['question']}")
-            hidden = ("question", "report")
-            print("  " + ", ".join(f"{k} {v}" for k, v in row.items() if k not in hidden))
-    out = settings.data_dir / "evals" / f"{datetime.now():%Y-%m-%d-%H%M%S}.json"
+async def measure(deps: Deps, label: str, limit: int | None) -> None:
+    rows = []
+    for number, case in enumerate(json.loads(QUESTIONS.read_text())[:limit]):
+        # One at a time, so that the times can be compared
+        graph = build_graph(InMemorySaver(), InMemoryStore())
+        row = await run_one(graph, deps, case, number)
+        rows.append(row)
+        print(f"\n{row['question']}")
+        hidden = ("question", "report")
+        print("  " + ", ".join(f"{k} {v}" for k, v in row.items() if k not in hidden))
+    out = deps.settings.data_dir / "evals" / f"{datetime.now():%Y-%m-%d-%H%M%S}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({"model": label, "results": rows}, indent=2))
     print(f"\nSaved with the reports to {out}")
-
-
-if __name__ == "__main__":
-    asyncio.run(main())

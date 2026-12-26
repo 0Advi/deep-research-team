@@ -5,8 +5,9 @@
  *  return a word to confirm, or `href(run)` for a link. With `when(run)`, it is only there if that is true. The
  *  `first` one has the look of a key. */
 
-import { post, remove } from "../api.js";
+import { file as address, post, remove } from "../api.js";
 import { act, confirmed, el, patch, say } from "../dom.js";
+import { RECORDED } from "../edition.js";
 import { plural } from "../format.js";
 import { icon } from "../icons.js";
 import { drop } from "../runs.js";
@@ -15,9 +16,9 @@ import { askAbout, marked } from "./ask.js";
 import { blocks, write } from "./markdown.js";
 import { reusable } from "./version.js";
 
-const reportFile = (run) => `/api/runs/${run.id}/report.md`;
+const reportFile = (run) => address(run.id, "report.md");
 
-const file = (label, name, ending, note) => ({ label, icon: name, note, href: (run) => `/api/runs/${run.id}/report.${ending}` });
+const file = (label, name, ending, note) => ({ label, icon: name, note, href: (run) => address(run.id, `report.${ending}`) });
 const FILES = [
   file("Web page", "web", "html", "Shows the quotes behind it anywhere, without this app"),
   file("Markdown", "report", "md", "Text for notes and other programs"),
@@ -28,7 +29,7 @@ const FILES = [
 // A phone has room for one row. "Ask" stands in the bar above it there, and these are in a list.
 const NARROW = matchMedia("(max-width: 29.99em)"), LATER = ["Copy", "New version"];
 const REPORT = [
-  { label: "Ask about it", icon: "ask", when: (run) => run.status === "done" && run.sources.length > 0, href: (run) => `#${run.id}/follow-up`, first: true },
+  { label: "Ask about it", icon: "ask", when: (run) => run.status === "done" && run.sources.length > 0 && !RECORDED, href: (run) => `#${run.id}/follow-up`, first: true },
   // Browsers only let secure pages use the clipboard.
   navigator.clipboard && { label: "Copy", icon: "copy", run: copy },
   { label: "Save", icon: "save", list: FILES },
@@ -134,11 +135,13 @@ export function offers(run, view) {
       label: stop && reading() ? stop : { Copy: "Copy the report", Listen: "Listen to the report" }[label] ?? label, icon: name,
       run: () => (href ? location.assign(href(run)) : task(run, view)) })),
     run.status === "done" && { label: "Look again", icon: "again", note: "Research the same question anew", run: () => location.assign(`#${run.id}/again`) },
+    run.status === "done" && !view.replays && { label: "Watch how it was made", icon: "go", note: "Plays the whole research back in half a minute", run: view.watch },
     ...FILES.map(file),
   ].filter(Boolean);
 }
 
 export function actions(run, view, error) {
+  if (view.replays) return []; // what is played back can't be stopped or saved
   const button = (label, name, task, props = {}) => el("button", { type: "button", "data-key": label, ...props,
     onclick: ({ currentTarget }) => act(currentTarget, error, async () => {
       const word = await task(run, view);
@@ -158,9 +161,9 @@ export function actions(run, view, error) {
   }
   const back = Object.values(run.lanes).some((lane) => lane.findings?.some(({ verified }) => verified));
   return [
-    run.status === "running" && back && !run.drafts.length && !run.hurried && button("Write it now", "write", writeNow, { class: "quiet" }),
-    run.status === "running" && button("Stop", "stop", () => post(`runs/${run.id}/stop`)),
+    !RECORDED && run.status === "running" && back && !run.drafts.length && !run.hurried && button("Write it now", "write", writeNow, { class: "quiet" }),
+    !RECORDED && run.status === "running" && button("Stop", "stop", () => post(`runs/${run.id}/stop`)),
     report && report.map(show),
-    button("Delete", "bin", deleteRun, { class: "quiet delete" }),
+    !RECORDED && button("Delete", "bin", deleteRun, { class: "quiet delete" }),
   ];
 }

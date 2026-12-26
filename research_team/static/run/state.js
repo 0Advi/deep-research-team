@@ -52,6 +52,7 @@ export function blank({ id, question, model, created, status, branch_of }) {
     seconds: 0, // of finished work
     since: null, // when the present stretch of work began, if known
     events: 0, // how many events of the log are in here
+    log: [], // these events, to play them back (replay.js)
     offline: false, // the stream is gone for the moment
     cut: false, // the server went down in the middle of the work
     hurried: false, // the reader wants the report now, from what is there
@@ -59,6 +60,10 @@ export function blank({ id, question, model, created, status, branch_of }) {
     changes: null, // { since, new, gone, same, answer }: what is different from its report
     checkedAgain: null, // { sources, at }: how the pages behind the quotes were found when they were opened again
     asking: null, // { question, about, since }: the follow-up question that is being answered
+    guarded: [], // [{ url, title, orders: [{ why, said }] }]: pages that tried to tell an AI what to do
+    without: new Set(), // numbers of the sources that the reader has taken away in the drawing (map.js)
+    steps: null, // the recording of every step, once it was looked up (trace.js), and the id of the one that is open
+    step: "",
     kept: null, // numbers of the sources whose pages can be read here (reader.js)
     learned: null, // how many answers there were when that was looked up
   };
@@ -121,6 +126,11 @@ export const reducers = {
   },
   judged(run, { id, quote, url, title }) {
     if (quote) run.lanes[id]?.hints.push({ quote, url, title });
+  },
+  guarded(run, { url, title, orders }) {
+    const known = run.guarded.find((page) => page.url === url);
+    if (!known) run.guarded.push({ url, title, orders: [...orders] });
+    else known.orders.push(...orders.filter(({ said }) => !known.orders.some((other) => other.said === said)));
   },
   findings(run, { id, findings, note }) {
     const back = Object.values(run.lanes).filter((lane) => lane.findings).length;

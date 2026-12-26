@@ -27,6 +27,7 @@ from .errors import ModelOutputError, ModelSetupError, TokenLimitError, explain
 from .graph import MEMORY
 from .models import Models
 from .researcher import Deps
+from .trace import CONTENTS, Recorder, Traces, export
 from .verify import cited_numbers, quote_in_text, strip_unknown_citations
 from .web import FetchError
 
@@ -70,16 +71,25 @@ def total_tokens(usage: UsageMetadataCallbackHandler) -> int:
 
 class RunManager:
     def __init__(
-        self, graph, deps: Deps, db: aiosqlite.Connection, checkpointer, store, models: Models
+        self,
+        graph,
+        deps: Deps,
+        db: aiosqlite.Connection,
+        checkpointer,
+        store,
+        models: Models,
+        traces: Traces,
     ):
         self.graph, self.deps, self.db, self.models = graph, deps, db, models
-        self.checkpointer, self.store = checkpointer, store
+        self.checkpointer, self.store, self.traces = checkpointer, store, traces
         self.runs: dict[str, dict] = {}
         self.events: dict[str, list[dict]] = {}
         self.drafts: dict[str, str] = {}
         self.listeners: dict[str, set[asyncio.Queue]] = {}
         self.tasks: dict[str, asyncio.Task] = {}
         self.working: dict[str, Deps] = {}  # what each run at work was given
+        self.recorders: dict[str, Recorder] = {}  # and who takes down what happens there
+        self.sending: set[asyncio.Task] = set()  # recordings on their way to a collector
         self.line: dict[str, asyncio.Event] = {}  # runs that wait for others, the first one first
         self.agenda: dict[str, dict] = {}  # run id -> { days, next }: when to look again
         self.awake = Awake()
@@ -126,6 +136,7 @@ class RunManager:
         self.closing = True
         self.clock.cancel()
         await asyncio.gather(*(self._halt(run_id) for run_id in list(self.tasks)))
+        await asyncio.gather(*self.sending, return_exceptions=True)
         self.awake.update(busy=False)
 
     async def _rejoin(self, run_id: str) -> None:
@@ -344,6 +355,20 @@ class RunManager:
                 kept[n] = {"text": page["text"], "read_at": page["read_at"]}
         return kept
 
+    async def trace(self, run_id: str) -> list[dict]:
+        """What each of the team did and when, also in a run that is still at work."""
+        known = await asyncio.to_thread(self.traces.of_run, run_id)
+        now = self.recorders[run_id].spans.values() if run_id in self.recorders else ()
+        return known + [
+            {key: value for key, value in span.items() if key not in CONTENTS} for span in now
+        ]
+
+    async def trace_words(self, run_id: str, span: str) -> dict | None:
+        """What a model got and gave in one of these steps."""
+        if run_id in self.recorders and (live := self.recorders[run_id].spans.get(span)):
+            return {key: live[key] for key in CONTENTS if key in live}
+        return await asyncio.to_thread(self.traces.words, run_id, span)
+
     def find(self, text: str) -> list[dict]:
         """Where these words stand in reports, quotes and answers."""
         return finder.search(((r, self.events[i]) for i, r in reversed(self.runs.items())), text)
@@ -552,6 +577,7 @@ class RunManager:
         await self.db.commit()
         if self.deps.shelf:
             await asyncio.to_thread(self.deps.shelf.forget, run_id)
+        await asyncio.to_thread(self.traces.forget, run_id)
         for table in (self.runs, self.events, self.drafts, self.listeners, self.agenda):
             table.pop(run_id, None)
 
@@ -654,7 +680,7 @@ class RunManager:
         )
 
     async def _drive(self, run_id: str, graph_input) -> None:
-        usage, started = UsageMetadataCallbackHandler(), 0.0
+        usage, recorder, started = UsageMetadataCallbackHandler(), Recorder(), 0.0
         status, extra = "failed", {}
         try:
             if turn := self.line.get(run_id):
@@ -665,12 +691,13 @@ class RunManager:
             await self._publish(run_id, {"type": "status", "status": "running"})
             await self._save_status(run_id)
             self.awake.update(busy=True)
-            deps = self.working[run_id] = await self._equipped(run_id)
+            deps = self.working[run_id] = recorder.watch(await self._equipped(run_id))
+            self.recorders[run_id] = recorder
             if not deps.documents:  # another model may have quoted them before
                 found = (await self.graph.aget_state(self._config(run_id))).values.get("findings")
                 if any(map(is_private, found or [])):
                     raise ModelSetupError(KEPT_HOME)
-            config = {"callbacks": [usage], "max_concurrency": RESEARCHERS}
+            config = {"callbacks": [usage, recorder], "max_concurrency": RESEARCHERS}
             stream = self.graph.astream(
                 graph_input,
                 self._config(run_id) | config,
@@ -709,7 +736,8 @@ class RunManager:
         except Exception as error:
             log.exception("Run %s failed", run_id)
             status, extra = "failed", {"error": explain(error)}
-        for table in (self.drafts, self.working, self.line):
+        await self._keep_trace(run_id, recorder)
+        for table in (self.drafts, self.working, self.recorders, self.line):
             table.pop(run_id, None)
         if started:
             await self._publish_usage(run_id, usage, started)
@@ -723,6 +751,18 @@ class RunManager:
                 if self._has_room(other):
                     self._call(other)
         self.awake.update(busy=any(run["status"] == "running" for run in self.runs.values()))
+
+    async def _keep_trace(self, run_id: str, recorder: Recorder) -> None:
+        """Save the recording, and send it on if somebody collects them."""
+        if not (spans := recorder.finished()):
+            return
+        try:
+            await asyncio.to_thread(self.traces.keep, run_id, spans)
+        except Exception:  # the report matters more
+            log.exception("The recording of run %s was not kept", run_id)
+        task = asyncio.create_task(export(self.runs[run_id], spans))
+        self.sending.add(task)
+        task.add_done_callback(self.sending.discard)
 
     async def _compare(self, run_id: str, report: dict) -> None:
         """Tell what has changed since the report that this run was to look at again."""

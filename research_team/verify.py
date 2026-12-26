@@ -203,6 +203,7 @@ def number_sources(findings: list[dict]) -> list[dict]:
                 "authors": f.get("authors", ""),
                 "study": f.get("study", ""),
                 "read_at": f.get("read_at", ""),
+                "orders": f.get("orders", 0),
                 "evidence": [],
             },
         )

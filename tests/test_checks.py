@@ -147,19 +147,25 @@ async def test_flaky_search_is_retried(monkeypatch):
             engines.append(backend)
             if error := answers.pop(0):
                 raise error
-            return [
+            useless = [
                 {"href": "https://www.bing.com/aclick?ld=1", "title": "Buy pumps", "body": "Ad"},
-                {"href": "https://example.com", "title": "Long " * 60, "body": "b"},
+                {"href": "/go/v1/AfP_DAcz8oQnazAAZAF", "title": "A redirect", "body": "b"},
             ]
+            page = {"href": "https://example.com", "title": "Long " * 60, "body": "b"}
+            return useless if query == "only useless" else [*useless, page]
 
     async def no_wait(_):
         pass
 
     monkeypatch.setattr(web, "DDGS", FakeSearch)
     monkeypatch.setattr(web.asyncio, "sleep", no_wait)
-    [result] = await web.search_web("q")  # without the advertisement
+    [result] = await web.search_web("q")  # without the advertisement and what leads nowhere
     assert answers == [] and len(result["title"]) <= 110
     assert engines == ["yahoo", "auto"]  # first the one that answers most reliably
+    answers += [None] * 3
+    with pytest.raises(web.FetchError, match="nothing"):  # the other engines were asked, too
+        await web.search_web("only useless")
+    assert answers == []
 
 
 async def test_searches_keep_their_distance(monkeypatch):

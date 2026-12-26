@@ -1,6 +1,7 @@
 /** Asking about a finished report: from its evidence, or with new research. Asking about words in it is ask.js. */
 
 import { act, el, onEnter } from "../dom.js";
+import { RECORDED } from "../edition.js";
 import { duration } from "../format.js";
 import { icon, sign } from "../icons.js";
 import { start } from "../runs.js";
@@ -14,7 +15,7 @@ let form = null, prepared = {};
 export const prepare = (id, question) => { prepared = { id, question }; };
 
 export function follow(run, view) {
-  if (run.status !== "done" || !run.sources.length) return null;
+  if (run.status !== "done" || !run.sources.length || (RECORDED && !run.answers.length)) return null;
   const key = `follow-${run.id}`;
   if (form?.dataset.key !== key) form = build(run, view, key);
   if (prepared.id === run.id) {
@@ -22,7 +23,7 @@ export function follow(run, view) {
     prepared = {};
   }
   return [
-    el("h2", {}, "Ask about this report"),
+    el("h2", {}, RECORDED ? "Asked about it" : "Ask about this report"),
     run.answers.map((answer, i) => {
       // An answer may use sources that the report does not.
       const scope = `answer-${i}`, { doubts = [], sources = run.sources } = answer;
@@ -38,7 +39,7 @@ export function follow(run, view) {
       el("div", { class: "going" }, sign("write", "live"),
         el("p", {}, "Looking through what the team has read for this report. ",
           el("time", { "data-since": run.asking.since }, duration(0))))),
-    form,
+    !RECORDED && form,
   ];
 }
 

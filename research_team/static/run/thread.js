@@ -3,6 +3,7 @@
  *  to come is dotted. */
 
 import { el, svg } from "../dom.js";
+import { RECORDED } from "../edition.js";
 import { duration, plural } from "../format.js";
 import { sign } from "../icons.js";
 import { headings } from "./report.js";
@@ -10,6 +11,8 @@ import { stages } from "./stages.js";
 import { kept } from "./state.js";
 import { reusable } from "./version.js";
 import { doing } from "./work.js";
+import { holds } from "./map.js";
+import { recorded } from "./trace.js";
 
 const TRUNK = 14, Y = 14, FORK = 26; // where the first line runs, the height of a sign in its row, of a fork
 const spacing = (count) => Math.min(17, 76 / (count - 1)); // however many researchers there are
@@ -139,10 +142,12 @@ export const pieces = (list) => list.flatMap(({ id, kind, state, lanes }) =>
 export const parts = (run) => [...headings(run),
   run.disagreements.length > 0 && { id: "disputes", text: "Where sources disagree" },
   run.sources.length > 0 && { id: "sources", text: "Sources" },
-  run.sources.length > 0 && { id: "follow", text: "Ask about this report", tool: true },
+  holds(run) && { id: "map", text: "What holds it up", tool: true },
+  run.sources.length > 0 && (!RECORDED || run.answers.length > 0) && { id: "follow", text: RECORDED ? "Asked about it" : "Ask about this report", tool: true },
   reusable(run) && { id: "version", text: "Make a new version", tool: true },
-  run.status === "done" && { id: "again", text: "Look again", tool: true },
-  { id: "work", text: "How it was researched", tool: true }].filter(Boolean);
+  run.status === "done" && !RECORDED && { id: "again", text: "Look again", tool: true },
+  { id: "work", text: "How it was researched", tool: true },
+  recorded(run) && { id: "trace", text: "Every step", tool: true }].filter(Boolean);
 
 /** Links to them. */
 export function contents(run, here) {

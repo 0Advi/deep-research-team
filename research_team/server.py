@@ -30,6 +30,7 @@ from .report import report_markdown, report_page, report_sources
 from .researcher import Deps, title_of
 from .runs import END_STATES, Conflict, RunManager
 from .shelf import Shelf
+from .trace import Traces
 from .web import FetchError
 
 log = logging.getLogger(__name__)
@@ -145,7 +146,8 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
         ):
             await store.setup()
             graph = build_graph(saver, store)
-            manager = RunManager(graph, app.state.deps, db, saver, store, models)
+            traces = Traces(config.data_dir / "traces.db")
+            manager = RunManager(graph, app.state.deps, db, saver, store, models, traces)
             manager.awake.wanted = models.saved.get("awake", True)
             await manager.start()
             app.state.manager = manager
@@ -335,6 +337,18 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
         if page := (await manager.pages(run_id)).get(n):
             return page
         raise HTTPException(404, "This page was not kept. Open it on the web.")
+
+    @app.get("/api/runs/{run_id}/trace")
+    async def read_trace(run_id: RunId, manager: Runs):
+        """Every step of the team, every call of a model, every search and page, with its time."""
+        return await manager.trace(run_id)
+
+    @app.get("/api/runs/{run_id}/trace/{span}")
+    async def read_step(run_id: RunId, span: str, manager: Runs):
+        """The words that went to a model and came back."""
+        if words := await manager.trace_words(run_id, span):
+            return words
+        raise HTTPException(404, "Nothing was recorded for this step.")
 
     @app.put("/api/settings", status_code=204)
     async def change_settings(body: Preferences, manager: Runs):

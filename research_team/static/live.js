@@ -1,6 +1,7 @@
 /** What goes on in the runs at work, for the first page. The list of runs only says that they are, so this
  *  listens to the events of a few of them, like the page of a run does, while their entries are in sight. */
 
+import { stream } from "./api.js";
 import { blank, reducers } from "./run/state.js";
 import * as runs from "./runs.js";
 
@@ -33,7 +34,7 @@ export function listen(wanted, changed) {
 
 function open(listed, changed) {
   const run = blank(listed);
-  const source = new EventSource(`/api/runs/${run.id}/events`);
+  const source = stream(run.id);
   const soon = () => { timer ??= setTimeout(() => { timer = null; changed(); }, REST); };
   // How a run stands is for the list to say, so that everybody hears it at the same time.
   let asking;

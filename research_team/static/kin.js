@@ -2,7 +2,8 @@
  *
  *  Point at something that has a `data-kin`, or tab to it, and everything with the same one gets the class
  *  "kin": a citation, its source in the margin, and every other place that cites it. The style sheets say
- *  what that looks like. To join in, a thing only needs the attribute. */
+ *  what that looks like. To join in, a thing only needs the attribute. One that belongs to several, such as a
+ *  line between two things, names them all. */
 
 let pointed = "", lit = [];
 
@@ -10,7 +11,7 @@ let pointed = "", lit = [];
 export function markKin(kin = pointed) {
   pointed = kin;
   for (const node of lit) node.classList.remove("kin");
-  lit = kin ? [...document.querySelectorAll(`[data-kin="${CSS.escape(kin)}"]`)] : [];
+  lit = kin ? [...document.querySelectorAll(`[data-kin~="${CSS.escape(kin)}"]`)] : [];
   for (const node of lit) node.classList.add("kin");
 }
 

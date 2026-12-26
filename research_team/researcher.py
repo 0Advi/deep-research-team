@@ -23,6 +23,7 @@ from langgraph.runtime import Runtime
 from . import prompts
 from .config import Settings
 from .errors import RETRY, ModelCutOffError
+from .guard import without_orders
 from .library import Library, relevant_parts, size, terms
 from .llm import LLM
 from .papers import DOI, Paper, look_up, open_copy, search_papers
@@ -39,6 +40,7 @@ MOST_TRIED, PATIENCE = 10, 15  # pages that `open_pages` tries at once, and seco
 MOST_RESULTS = 6  # of one search that a model reads
 KEPT_DAYS, KEPT_HOURS = 30, 24  # how long a page and the results of a search are used again
 MOST_NAMED = 3  # pages whose addresses are in the question
+ABOUT_PAGE = ("date", "copy", "study", "worth", "authors", "orders")  # what is kept with its text
 
 
 @dataclass
@@ -138,7 +140,7 @@ async def named_pages(state: ResearcherState, deps: Deps) -> tuple[str, dict]:
     for link in list(dict.fromkeys(links))[:MOST_NAMED]:
         progress(state["task"], "reading", link)
         try:
-            page = await deps.fetch(link)
+            page, orders = await screened(await deps.fetch(link), state)
         except FetchError as error:
             progress(state["task"], "unreadable", link)
             blocks.append(f"{link} could not be opened: {error}.")
@@ -149,8 +151,10 @@ async def named_pages(state: ResearcherState, deps: Deps) -> tuple[str, dict]:
             "text": text,
             "preview": False,
             "date": published(page),
+            "orders": orders,
             "print": await asyncio.to_thread(fingerprint, page),
         }
+        tell_of_orders(state["task"], link, evidence[link]["title"], orders)
         blocks.append(prompts.source_block(link, evidence[link]["title"], link, text))
     if not blocks:
         return "", {}
@@ -180,6 +184,17 @@ async def search_sites(query: str, look: dict, deps: Deps) -> list[dict]:
 
 def progress(task: dict, stage: str, detail: str = "") -> None:
     get_stream_writer()({"type": "progress", "id": task["id"], "stage": stage, "detail": detail})
+
+
+async def screened(text: str, state: ResearcherState) -> tuple[str, list[dict]]:
+    """What a page says to its readers, and what it tried to tell the team (guard.py)."""
+    return await asyncio.to_thread(without_orders, text, state.get("overall_question", ""))
+
+
+def tell_of_orders(task: dict, url: str, title: str, orders: list[dict]) -> None:
+    if orders:
+        found = {"url": url, "title": title, "orders": orders[:3]}
+        get_stream_writer()({"type": "guarded", "id": task["id"], **found})
 
 
 async def agent(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
@@ -230,6 +245,7 @@ async def read_in_full(
     free copy of it if there is one. Of a page that is closed, it is what an archive kept, or at
     least its abstract. `paper` is what the indexes know about it, if that was looked up already."""
     known, days = state["evidence"][url], 1 if about_now(state["overall_question"]) else KEPT_DAYS
+    orders: list[dict] = []
     if deps.shelf and not deps.fresh:
         if kept := await asyncio.to_thread(deps.shelf.page, url, days):
             return await from_shelf(url, kept, state, deps)
@@ -245,16 +261,20 @@ async def read_in_full(
 
     async def whole() -> tuple[str, str, str]:
         """The page, what of it fits the question, and where it was read if not at its address."""
+
+        async def taken(page: str, copy: str = "") -> tuple[str, str, str]:
+            page, orders[:] = await screened(page, state)
+            return page, fitting(page), copy
+
         if paper and DOI.match(url) and (found := await deps.open_copy(paper)):
-            return found[0], fitting(found[0]), found[1]
+            return await taken(*found)
         try:
-            page = await deps.fetch(url)
-            return page, fitting(page), ""
+            return await taken(await deps.fetch(url))
         except FetchError:
             found = paper and not DOI.match(url) and await deps.open_copy(paper)
             if not found and not (found := await deps.archived_copy(url)):
                 raise
-            return found[0], fitting(found[0]), found[1]
+            return await taken(*found)
 
     if not paper and kind(url) == "paper":
         paper = await deps.look_up(url)
@@ -267,8 +287,10 @@ async def read_in_full(
         return known | {"shut": True}  # with the abstract
     known |= {"copy": copy, "text": text, "preview": False}
     known["date"] = published(page) or known.get("date", "")
+    known["orders"] = orders or known.get("orders", [])
+    tell_of_orders(state["task"], url, known["title"], orders)
     if deps.shelf:
-        about = {key: known.get(key, "") for key in ("date", "copy", "study", "worth", "authors")}
+        about = {key: known.get(key, "") for key in ABOUT_PAGE}
         await asyncio.to_thread(deps.shelf.put, url, known["title"], page, **about)
     return known | {"print": await asyncio.to_thread(fingerprint, page)}
 
@@ -286,6 +308,7 @@ async def from_shelf(url: str, kept: dict, state: ResearcherState, deps: Deps) -
     """A page as somebody read it for earlier research."""
     text = relevant_parts(kept["text"], state["task"]["question"], deps.page_bytes)
     known = state.get("evidence", {}).get(url, {})
+    tell_of_orders(state["task"], url, kept["title"], kept.get("orders") or [])
     about = {key: value for key, value in kept.items() if key not in ("text", "read_at")}
     return (
         known
@@ -319,7 +342,19 @@ async def find(place: str, words: str, state: ResearcherState, deps: Deps) -> li
             if deps.shelf and results:
                 await asyncio.to_thread(deps.shelf.keep, where, words, results)
     never, avoid = tuple(look.get("never", ())), state.get("avoid", [])
-    return [r for r in results if r["url"] not in avoid and not within(host(r["url"]), never)]
+    results = [r for r in results if r["url"] not in avoid and not within(host(r["url"]), never)]
+    return [await plain_result(result, state) for result in results]
+
+
+async def plain_result(result: dict, state: ResearcherState) -> dict:
+    """A search result without what its page wants to tell an AI, in the title as well."""
+    text, orders = await screened(result["text"], state)
+    title, more = await screened(result["title"], state)
+    if not orders and not more:
+        return result
+    title = host(result["url"]) or "Document" if more else title
+    tell_of_orders(state["task"], result["url"], title, orders + more)
+    return result | {"text": text, "title": title, "orders": orders + more}
 
 
 def evidence_from(result: dict, place: str) -> Evidence:
@@ -334,6 +369,7 @@ def evidence_from(result: dict, place: str) -> Evidence:
         "study": result.get("study", ""),
         "worth": result.get("worth", 0),
         "said": result["text"] if place == "web_search" else "",
+        "orders": result.get("orders", []),
         "print": fingerprint(result["text"]),
     }
 
@@ -522,6 +558,7 @@ async def as_finding(task: dict, n: int, found: dict, source: dict | None) -> di
         "authors": source.get("authors", ""),
         "study": source.get("study", ""),
         "read_at": source.get("read_at", ""),
+        "orders": len(source.get("orders") or []),
         "before": before,
         "after": after,
         "verified": await asyncio.to_thread(quote_in_text, found["quote"], source["text"]),

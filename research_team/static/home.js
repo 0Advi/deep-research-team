@@ -2,6 +2,7 @@
 
 import { $, act, el, onEnter, patch, say, setText } from "./dom.js";
 import { number, plural, when } from "./format.js";
+import { EXAMPLES, RECORDED } from "./edition.js";
 import { icon } from "./icons.js";
 import * as models from "./models.js";
 import { glide } from "./motion.js";
@@ -12,11 +13,6 @@ import { route, thread } from "./run/thread.js";
 import { depth, drawDepth, scope, startScope } from "./scope.js";
 import { similar } from "./similar.js";
 
-const EXAMPLES = [
-  "Do heat pumps save money in cold climates?",
-  "What does the evidence say about a four-day working week?",
-  "How do cities reduce traffic without hurting local shops?",
-];
 const WIDE = matchMedia("(min-width: 60em)"); // where the line of the team can lie down
 const PAUSE = 400; // ms after the last letter
 
@@ -119,7 +115,8 @@ export function startHome() {
     model = $("model").value;
     models.watch(withModel);
   };
-  patch($("examples"), el("p", {}, "Or try one of these:"), el("ul", {}, EXAMPLES.map((text) =>
+  $("auto").checked = RECORDED; // nobody stops a recording to look at the plan
+  patch($("examples"), el("p", {}, RECORDED ? "Take one of these:" : "Or try one of these:"), el("ul", {}, EXAMPLES.map((text) =>
     el("li", {}, el("button", { type: "button", onclick: () => {
       $("question").value = text;
       $("question").oninput();
@@ -140,7 +137,7 @@ export function startHome() {
     models.watch(withModel);
     $("auto").disabled = settle.disabled = depth() === "quick";
     const chosen = options(), stages = team(chosen), auto = chosen.auto_approve, line = $("team");
-    patch($("start"), icon(auto ? "go" : "plan"), auto ? "Start the research" : "Plan the research");
+    patch($("start"), icon(auto ? "go" : "plan"), RECORDED ? "Watch the team" : auto ? "Start the research" : "Plan the research");
     line.className = WIDE.matches ? "route" : "thread";
     // Lying down, the line keeps a place for everyone, a small one for those who are left out.
     line.style.setProperty("--places", stages.map(({ off }) => `minmax(0, ${off ? 0.3 : 1}fr)`).join(" "));
