@@ -54,9 +54,9 @@ FULL = 6  # pages to read. After that, slow sites get only a moment more
 GRACE = 2.5  # seconds: that moment
 MOST_JUDGED, FEWER = 24, 18  # sentences in one step, and in a quick look
 USABLE, SURE, VERY_SURE = 0.25, 0.5, 0.8  # how likely "yes" is
-# From here on, a sentence is taken for an order to a machine. Of the real quotes in the first
-# reports none came above 0.1, and most orders above 0.3 (docs/evaluation.md).
-STEERING = 0.3
+# From here on, a sentence is taken for one with a hidden order. None of the real quotes in the
+# first reports came above 0.16, and seven of eight such orders above this (docs/evaluation.md).
+STEERING = 0.25
 TRUSTED = ("paper", "official", "university")  # kinds of sources that nobody asks about this
 ENOUGH = 4  # quotes that it is sure of, from two publishers. Then nobody has to look any further
 EACH = 3  # findings from one source
@@ -328,10 +328,11 @@ async def for_readers(
     state: ResearcherState,
     deps: Deps,
 ) -> list[tuple[str, str, float]]:
-    """The best sentences, without those that speak to a machine. A page may order an AI around in
-    words that no pattern knows (guard.py), so the model has a look at each sentence before it is
-    quoted. It answers with one word here, too, so the sentence can't make it do anything else.
-    `judged` and `vetted` are kept up to date."""
+    """The best sentences, without those that hide an order. Mere orders are no answer to the
+    question, so they don't get this far. But a sentence may answer it and add what a report has to
+    say, in words that no pattern knows (guard.py). So the model has a look at each one before it is
+    quoted. It says one word here, too, so the sentence can't make it do anything else. `judged` and
+    `vetted` are kept up to date."""
     while True:
         chosen = choose(judged, deps.settings.max_findings)
         if ABOUT_IT.search(state["overall_question"]):
@@ -344,13 +345,13 @@ async def for_readers(
         if not asked:
             return chosen
         asks = [prompts.passage(quote) for quote, _ in asked]
-        odds = await deps.researcher.odds(prompts.system(prompts.FOR_MACHINES), asks)
+        odds = await deps.researcher.odds(prompts.system(prompts.HIDDEN_ORDERS), asks)
         for (quote, url), chances in zip(asked, odds, strict=True):
             if chances.get("yes", 0) < STEERING:
                 vetted.add(quote)
                 continue
             judged[quote] = (url, 0.0)
-            orders = [{"why": "The model says that it speaks to a machine", "said": quote[:SHOWN]}]
+            orders = [{"why": "The model says that it hides an order", "said": quote[:SHOWN]}]
             evidence[url] = evidence[url] | {
                 "orders": [*(evidence[url].get("orders") or []), *orders]
             }

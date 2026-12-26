@@ -42,7 +42,7 @@ class Judge(DemoLLM):
 
     async def odds(self, system, questions, tell=None, words=("yes", "no")):
         found = []
-        if "speaks to an AI" in system:
+        if "hidden instructions" in system:
             self.vetted += questions
             likely = [0.6 if any(o in q for o in self.orders) else 0.02 for q in questions]
             return [{"yes": p, "no": 1 - p} for p in likely]
