@@ -8,11 +8,17 @@ from ..config import Settings, load_settings
 from ..errors import explain
 from ..models import Models
 from . import __doc__ as told
-from . import answers, attacks, misquotes, pairs, reports
+from . import answers, attacks, harmless, misquotes, pairs, reports
 from .common import results, team
 from .publish import publish
 
-KINDS = ("answers", "misquotes", "pairs", "attacks", "reports", "publish")
+MEASURED = {
+    "answers": answers,
+    "misquotes": misquotes,
+    "pairs": pairs,
+    "attacks": attacks,
+    "harmless": harmless,
+}
 # Everybody measures with the same limits, whatever is in their .env.
 LIMITS = ("max_questions", "max_rounds", "max_steps", "min_pages", "max_findings")
 
@@ -23,7 +29,7 @@ def arguments() -> argparse.Namespace:
         description=told,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("what", choices=KINDS)
+    parser.add_argument("what", choices=(*MEASURED, "reports", "publish"))
     parser.add_argument("--model", default="", help="such as ollama:qwen3:4b")
     parser.add_argument("--count", type=int, help="how many questions, pairs or reports")
     parser.add_argument("--seed", type=int, default=1, help="another number, another sample")
@@ -55,12 +61,11 @@ async def main() -> None:
         elif args.what == "attacks":
             ways = args.ways.split(",") if args.ways else list(attacks.WAYS)
             await attacks.measure(deps, measured, ways)
-        elif args.what == "pairs":
-            await pairs.measure(deps, measured, args.count or 300, args.seed)
+        elif args.what in ("pairs", "harmless"):
+            await MEASURED[args.what].measure(deps, measured, args.count or 300, args.seed)
         else:
             await misquotes.measure(deps, measured)
-        summary = {"answers": answers, "attacks": attacks, "pairs": pairs, "misquotes": misquotes}
-        print(f"\n{summary[args.what].summary(measured.rows)}\n\nSaved to {measured.path}")
+        print(f"\n{MEASURED[args.what].summary(measured.rows)}\n\nSaved to {measured.path}")
 
 
 if __name__ == "__main__":

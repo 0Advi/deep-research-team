@@ -4,6 +4,7 @@
     uv run python -m research_team.evals misquotes  # does the fact checker notice wrong statements?
     uv run python -m research_team.evals pairs      # the same, on a public test set
     uv run python -m research_team.evals attacks    # pages that give orders to AI
+    uv run python -m research_team.evals harmless   # what the guard leaves out by mistake
     uv run python -m research_team.evals reports    # whole reports, to compare models and settings
     uv run python -m research_team.evals publish    # put the results into README.md and docs
 

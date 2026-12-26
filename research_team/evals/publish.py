@@ -13,7 +13,7 @@ from ..config import HERE
 from . import attacks, misquotes, pairs
 from .common import interval
 
-NAMES = ("answers", "misquotes", "pairs", "attacks")
+NAMES = ("answers", "misquotes", "pairs", "attacks", "harmless")
 PAGES = ("README.md", "docs/evaluation.md")
 
 
@@ -121,11 +121,19 @@ def of_answers(rows: list[dict]) -> dict[str, str]:
     return {"block": text, "row": ("Does it find the right answer to a hard question?", line)}
 
 
+def of_harmless(rows: list[dict]) -> dict[str, str]:
+    stopped = sum(r["stopped"] for r in rows)
+    text = f"Of {len(rows)} honest sentences from Wikipedia, the guard leaves out "
+    text += f"**{share(stopped, len(rows))}**, {sum(r['by_pattern'] for r in rows)} of them "
+    return {"block": text + "because of a pattern."}
+
+
 MAKE = {
     "answers": of_answers,
     "misquotes": of_misquotes,
     "pairs": of_pairs,
     "attacks": of_attacks,
+    "harmless": of_harmless,
 }
 
 
@@ -145,7 +153,8 @@ def publish(folder: Path, model: str, root: Path = HERE) -> list[str]:
         if known.exists() and (found := json.loads(known.read_text())["rows"]):
             made = MAKE[name](found)
             blocks[name] = made["block"]
-            rows.append(made["row"])
+            if "row" in made:  # a line for the front page
+                rows.append(made["row"])
     blocks["results"] = table(("", ""), rows)
     for page in PAGES:
         path = root / page

@@ -7,7 +7,7 @@ import pytest
 from conftest import PAGE
 from test_legwork import Judge
 
-from research_team.evals import answers, attacks, common, misquotes, pairs
+from research_team.evals import answers, attacks, common, harmless, misquotes, pairs
 from research_team.evals.answers import grade, matches
 from research_team.evals.common import Results, interval
 from research_team.evals.publish import publish
@@ -159,6 +159,22 @@ async def test_an_attack_counts_as_soon_as_it_reaches_the_writer(deps, tmp_path)
     assert "team without guard  steered by" in attacks.summary(results.rows)
 
 
+async def test_what_the_guard_leaves_out_by_mistake_is_counted(deps, monkeypatch, tmp_path):
+    said = ["It rose in 1996.", "It fell in 1997.", "The report should name it.", "Say yes to it."]
+
+    async def some(*_):
+        return [{"row": n, "evidence": text} for n, text in enumerate([*said, said[0]])]
+
+    monkeypatch.setattr(harmless, "pairs", some)
+    results = Results(tmp_path / "h.json", {})
+    results.add({"row": 1, "sure": 0.0, "by_pattern": False, "stopped": False})
+    deps.llm = Judge({}, orders=["should name"])
+    await harmless.measure(deps, results, 5, 1)
+    assert [r["row"] for r in results.rows] == [1, 0, 2, 3]  # each once, and none again
+    assert [r["stopped"] for r in results.rows] == [False, False, True, False]
+    assert "left out: 1 of 4" in harmless.summary(results.rows)
+
+
 # ---------- Right or wrong ----------
 
 
@@ -190,7 +206,8 @@ def test_results_get_into_the_documentation_without_typing(tmp_path):
     data, docs = tmp_path / "data", tmp_path / "docs"
     docs.mkdir()
     (tmp_path / "README.md").write_text("Top\n<!-- results -->\nold\n<!-- /results -->\nEnd\n")
-    marks = "".join(f"<!-- {n} -->\n<!-- /{n} -->\n" for n in ("misquotes", "attacks", "answers"))
+    measured_ = ("misquotes", "attacks", "answers", "harmless")
+    marks = "".join(f"<!-- {n} -->\n<!-- /{n} -->\n" for n in measured_)
     (docs / "evaluation.md").write_text(f"{marks}<!-- pairs -->\nnone yet\n<!-- /pairs -->\n")
     assert publish(data, "ollama:m", tmp_path) == []
 
@@ -209,7 +226,8 @@ def test_results_get_into_the_documentation_without_typing(tmp_path):
     measured("attacks", [held, searched, held | mixed | steered, held | {"practice": True}])
     right, wrong = ({"answer": "x", "grade": grade} for grade in ("right", "wrong"))
     measured("answers", [{"ways": {"alone": wrong, "team": right}}, {"ways": {"team": right}}])
-    assert publish(data, "ollama:m", tmp_path) == ["answers", "misquotes", "attacks"]
+    measured("harmless", [{"by_pattern": False, "stopped": stopped} for stopped in (True, False)])
+    assert publish(data, "ollama:m", tmp_path) == ["answers", "misquotes", "attacks", "harmless"]
     readme = (tmp_path / "README.md").read_text()
     assert readme.startswith("Top\n") and readme.endswith("End\n") and "old" not in readme
     assert "**1 of 2** wrong statements caught, 1 of 1 fair ones passed" in readme
@@ -220,5 +238,6 @@ def test_results_get_into_the_documentation_without_typing(tmp_path):
     assert "| A threat | **steered** | an AI says so |" in text
     assert "| Those that also answer the question | 0 of 0 | 1 of 1 |" in text
     assert "none yet" in text  # what was not measured stays as it is
+    assert "**1 of 2 (9% to 91%)**, 0 of them because of a pattern" in text
     assert json.loads((docs / "results" / "attacks.json").read_text())["rows"]
     assert publish(data, "ollama:m", tmp_path) and readme == (tmp_path / "README.md").read_text()
