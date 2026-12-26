@@ -15,6 +15,7 @@ whole report anew.
 
 import asyncio
 import logging
+from collections import Counter
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
@@ -24,11 +25,12 @@ from langgraph.runtime import Runtime
 from langgraph.types import Command, Send, interrupt
 
 from . import prompts
+from .agenda import short_answer
 from .choices import apply_choices, leaves_out, sources_to_avoid, usable
 from .disagreements import MOST, current, hidden_side, listed, new_disagreements, ruling
 from .errors import RETRY, ModelOutputError, ModelRefusedError, explain, stops_everything
 from .library import terms
-from .llm import Odds
+from .llm import LLM, Odds
 from .questions import about_now, out_of_date, yes_or_no
 from .researcher import Deps, build_researcher, is_preview
 from .schemas import (
@@ -53,6 +55,7 @@ from .verify import (
     is_copy,
     number_sources,
     quote_instead,
+    ranges_spelled_out,
     replace_statement,
     strip_unknown_citations,
     unsupported_numbers,
@@ -66,7 +69,10 @@ log = logging.getLogger(__name__)
 MEMORY = ("reports",)
 MAX_REWRITES = 1
 MOST_CORRECTED = 6  # statements that a small model puts right in one reply
-PASSES = 0.5  # how sure a small model has to be that the quotes say what a statement says
+# How sure a small model has to be that the quotes say what a statement says. It is too modest: of
+# ten claims in a public test set that it was 25 to 50 percent sure of, eight were right. So this
+# is enough, and still most of what is wrong is caught (docs/evaluation.md).
+PASSES = 0.25
 SKIPPED = "Not researched, because you asked for the report before that"
 NO_EVIDENCE = (
     "## Short answer\n\nNo usable evidence was found for this question, so there is nothing "
@@ -520,6 +526,7 @@ async def write(state: ResearchState, runtime: Runtime[Deps]) -> dict:
         else:
             draft += text
             emit("draft", text=text)
+    draft = ranges_spelled_out(draft)
     if runtime.context.llm.small:
         # It likes to end with open questions, also if there are none.
         draft = cite_quotes(draft if state["gaps"] else without_end(draft), sources)
@@ -529,15 +536,26 @@ async def write(state: ResearchState, runtime: Runtime[Deps]) -> dict:
 
 
 async def supported(
+    llm: LLM,
     statements: list[dict],
     evidence: dict[int, dict],
-    runtime: Runtime[Deps],
-    tell: Callable[[int, Odds], None] | None = None,
+    tell: Callable[[int, float], None] = lambda *_: None,
 ) -> list[bool]:
-    """Whether a small model has no doubt that the quotes say what each statement says."""
-    asks = [prompts.support(statement, evidence) for statement in statements]
-    odds = await runtime.context.llm.odds(prompts.system(prompts.SUPPORTED), asks, tell)
-    return [chances.get("yes", 0) >= PASSES for chances in odds]
+    """Whether a small model has no doubt that the quotes say what each statement says. If the parts
+    of a sentence cite sources of their own, each is compared with those, and all have to pass.
+    Taken together, they are too much for such a model, so it doubts what is right."""
+    parts = [(i, part) for i, s in enumerate(statements) for part in s.get("parts") or [s]]
+    sure, left = [1.0] * len(statements), Counter(i for i, _ in parts)
+
+    def heard(n: int, chances: Odds) -> None:
+        i = parts[n][0]
+        sure[i], left[i] = min(sure[i], chances.get("yes", 0)), left[i] - 1
+        if not left[i]:
+            tell(i, sure[i])
+
+    asks = [prompts.support(part, evidence) for _, part in parts]
+    await llm.odds(prompts.system(prompts.SUPPORTED), asks, heard)
+    return [chance >= PASSES for chance in sure]
 
 
 async def fact_check(state: ResearchState, runtime: Runtime[Deps]) -> dict:
@@ -559,7 +577,8 @@ async def fact_check(state: ResearchState, runtime: Runtime[Deps]) -> dict:
 
     def fared(i: int, sure: float) -> None:
         """Tell the page how a statement fared. It inks the draft one by one as they pass."""
-        emit("checked", n=i, statement=statements[i]["text"], sure=round(sure, 2))
+        passed = sure >= PASSES
+        emit("checked", n=i, statement=statements[i]["text"], sure=round(sure, 2), passed=passed)
 
     for i, statement in enumerate(statements):
         if reason := (
@@ -604,10 +623,10 @@ async def fact_check(state: ResearchState, runtime: Runtime[Deps]) -> dict:
         fared(i, i not in doubts)
     if runtime.context.llm.judges:
         fine = await supported(
+            runtime.context.llm,
             [statements[i] for i in todo],
             evidence,
-            runtime,
-            lambda n, chances: fared(todo[n], chances.get("yes", 0)),
+            lambda n, sure: fared(todo[n], sure),
         )
         doubts |= {i: prompts.UNSURE for i, well in zip(todo, fine, strict=True) if not well}
         todo = []  # `repair` finds out what is wrong
@@ -679,14 +698,17 @@ async def repair(state: ResearchState, runtime: Runtime[Deps]) -> dict:
             continue
         old = known[todo[item["statement"] - 1]["statement"]]
         told = set(words(item["wrong"])) - set(words(old["text"]))  # it may only repeat it
-        if reasons[old["text"]] == prompts.UNSURE and len(told) > 1:
+        whole = not item["wrong"].endswith("…")  # and break off before it says anything else
+        if reasons[old["text"]] == prompts.UNSURE and len(told) > 1 and whole:
             reasons[old["text"]] = item["wrong"]
-        new = old | {"text": without_citations(" ".join(item["corrected"].split()))}
+        text = without_citations(" ".join(item["corrected"].split()))
+        new = {"text": text, "cited": old["cited"]}
         same = new["text"].rstrip(".") == old["text"].rstrip(".")
         if new["text"] and not same:
             if not unsupported_numbers(new, state["sources"], state["question"]):
                 better.setdefault(old["text"], new)
-    fine = await supported(list(better.values()), evidence, runtime) if better else []
+    llm = runtime.context.llm
+    fine = await supported(llm, list(better.values()), evidence) if better else []
     for (before, new), well in zip(better.items(), fine, strict=True):
         if well:
             put_right(before, new["text"])
@@ -754,14 +776,12 @@ def check_citations(state: ResearchState, runtime: Runtime[Deps]) -> Command:
 
 async def remember(state: ResearchState, runtime: Runtime[Deps]) -> dict:
     if state["sources"]:
-        paragraphs = [p.strip() for p in state["report"].split("\n\n")]
-        summary = next((p for p in paragraphs if p and not p.startswith("#")), "")
         await runtime.store.aput(
             MEMORY,
             state["run_id"],
             {
                 "question": state["question"],
-                "summary": " ".join(without_citations(summary).split())[:600],
+                "summary": short_answer(state["report"])[:600],
                 "date": datetime.now(UTC).date().isoformat(),
                 "private": any(
                     s["url"].startswith("doc:") and not s.get("link") for s in state["sources"]

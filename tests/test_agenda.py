@@ -177,6 +177,9 @@ def test_what_changed_is_told_by_sources_not_by_words():
     assert [s["url"] for s in told["gone"]] == ["b://c"]
     assert (told["same"], told["answer"]) == (1, "It pays.")
     assert short_answer("## Only a heading") == ""
+    # A small model leaves out the empty line.
+    assert short_answer("## Short answer\nIn 1697 [1].\n\n## Reasons\n- More") == "In 1697."
+    assert short_answer("## Short answer\nIn 1697 [1].\n## Reasons\n- More") == "In 1697."
 
 
 def test_the_mac_stays_awake_only_while_somebody_works(monkeypatch):

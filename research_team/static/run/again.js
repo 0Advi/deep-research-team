@@ -2,6 +2,7 @@
 
 import { api, post } from "../api.js";
 import { act, el } from "../dom.js";
+import { RECORDED } from "../edition.js";
 import { number, plural, when } from "../format.js";
 import { icon } from "../icons.js";
 import * as runs from "../runs.js";
@@ -15,7 +16,7 @@ const lower = (text) => text.replace(/^(Today|Yesterday)/, (word) => word.toLowe
 export const nextLook = ({ again }) => again && `Looks again ${lower(when(again.next)).replace(/^(?!today)/, "on ")}`;
 
 export function again(run, view) {
-  if (run.status !== "done") return null;
+  if (run.status !== "done" || RECORDED) return null;
   const plan = runs.find(run.id)?.again, days = String(plan?.days ?? 0);
   const error = el("p", { class: "error", role: "alert", "data-key": "error" });
   const often = el("select", { id: "often", onchange: ({ currentTarget }) => act(currentTarget, error, async () => {

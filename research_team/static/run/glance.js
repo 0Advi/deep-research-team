@@ -2,11 +2,13 @@
  *  much it leans on each of them, what kind they are, and how its statements fared with the fact checker. */
 
 import { act, el } from "../dom.js";
+import { RECORDED } from "../edition.js";
 import { number, plural } from "../format.js";
 import { icon } from "../icons.js";
 import { start } from "../runs.js";
 import { changed } from "./again.js";
 import { origin } from "./evidence.js";
+import { claims, holds, leaning } from "./map.js";
 
 const MOST_NAMED = 8; // pieces of a bar with a name. If there are more, they only have room for their numbers
 const SIDES = [["yes", "says yes", "say yes"], ["no", "says no", "say no"], ["open", "leaves it open", "leave it open"]];
@@ -85,11 +87,18 @@ const corrections = ({ corrected }) => corrected.length > 0 && el("details", { "
   el("ul", {}, corrected.map(({ before, after, reason }) => el("li", { dir: "auto" },
     el("p", {}, el("s", {}, before)), el("p", {}, after), el("p", { class: "fine" }, reason)))));
 
+/** Pages that tried to steer the team, and what they said. Nobody of the team got to read it. */
+export const guarded = ({ guarded: pages }) => pages.length > 0 && el("details", { "data-key": "guarded" },
+  el("summary", {}, icon("guard"), el("span", {}, el("strong", {}, plural(pages.length, "page")), " tried to tell the team what to write. That was left out. ",
+    el("u", {}, `See what ${pages.length === 1 ? "it" : "they"} said`))),
+  el("ul", {}, pages.map(({ url, title, orders }) => el("li", {}, el("p", {}, el("strong", { dir: "auto" }, title), " ", el("span", { class: "fine" }, origin({ url, title }))),
+    orders.map(({ why, said }) => [el("p", { class: "order", dir: "auto" }, said), el("p", { class: "fine" }, `${why}.`)])))));
+
 /** What a quick look leaves out, and the way to real research. */
 function quickly(run) {
   const error = el("p", { class: "error", role: "alert" });
   return [line("round", "", "A quick look: one researcher, and nobody reviewed the evidence. ",
-    el("button", { type: "button", class: "bare link", onclick: ({ currentTarget }) => act(currentTarget, error, () =>
+    !RECORDED && el("button", { type: "button", class: "bare link", onclick: ({ currentTarget }) => act(currentTarget, error, () =>
       start({ ...run.options, question: run.question, depth: "normal", auto_approve: true })) }, "Research it in full")), error];
 }
 
@@ -97,7 +106,7 @@ function quickly(run) {
  *  statements could not be found in the text. */
 export function glance(run, view, cited, lost = 0) {
   const used = run.balance ? run.sources : run.sources.filter(({ n }) => cited.has(n)), quick = run.options.depth === "quick";
-  if (!used.length && !quick && !run.changes) return null;
+  if (!used.length && !quick && !run.changes && !run.guarded.length) return null;
   const count = apart(used);
   return el("section", { class: "glance", "aria-label": "What this report rests on", "data-key": "glance" },
     used.length > 0 && [
@@ -106,9 +115,19 @@ export function glance(run, view, cited, lost = 0) {
         run.balance && " The model sorted them by what their quotes say."),
       checks(run, view, lost),
       corrections(run),
+      hanging(run),
       run.disagreements.length > 0 && line("judge", "", "Sources disagree on ", el("strong", {}, plural(run.disagreements.length, "point")), ". ",
         el("a", { href: `#${run.id}/disputes` }, "See both sides")),
     ],
+    guarded(run),
     changed(run),
     quick && quickly(run));
+}
+
+/** The way to the drawing, if there is one, with the most that depends on a single source. */
+function hanging(run) {
+  if (!holds(run)) return null;
+  const list = claims(run), [[n, { alone }]] = [...leaning(run, list)].sort(([, a], [, b]) => b.alone - a.alone);
+  return line("round", "", alone > 0 ? [el("strong", {}, `${number(alone)} of ${plural(list.length, "statement")}`), ` ${alone === 1 ? "rests" : "rest"} on source ${n} alone. `]
+    : ["No statement rests on a single source. "], el("a", { href: `#${run.id}/map` }, "See what falls without it"));
 }

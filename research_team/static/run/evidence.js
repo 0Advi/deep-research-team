@@ -32,7 +32,7 @@ export const place = (source) => (isWeb(address(source)) ? origin(source) : "You
 
 /** The lines about a source: where it is from, what it is, and whether it stands alone. Of a paper it is known
  *  what kind of study it is, and how often it is cited. */
-export function about({ url, link, copy, title, kind, date, study, same_as, why }) {
+export function about({ url, link, copy, title, kind, date, study, same_as, why, orders }) {
   const from = place({ url, link, title }), what = study ? study[0].toUpperCase() + study.slice(1) : KINDS[kind];
   const dated = date && !from.includes(date.slice(0, 4)); // a journal comes with its year
   return el("p", { class: "about" },
@@ -41,6 +41,7 @@ export function about({ url, link, copy, title, kind, date, study, same_as, why 
       ? ["Read in an ", el("a", { href: copy, target: "_blank", rel: "noopener noreferrer" }, "archived copy"), ` of ${published(copy.slice(28, 36).replace(/(....)(..)(..)/, "$1-$2-$3"))}`]
       : ["Full text from a ", el("a", { href: copy, target: "_blank", rel: "noopener noreferrer" }, "free copy")])),
     what && el("span", { class: `badge${isWeak({ kind, study }) ? " weak" : ""}` }, icon(study ? "paper" : kind), what),
+    orders > 0 && el("span", { class: "badge weak" }, icon("guard"), "Gave orders to AI, which were left out"),
     same_as && el("span", {}, `Same ${why} as source ${same_as}`));
 }
 

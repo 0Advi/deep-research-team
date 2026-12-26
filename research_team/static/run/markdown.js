@@ -110,16 +110,23 @@ const plain = (sentence) => sentence.replace(/\b(sources?) \[(\d+(?:\s*,\s*\d+)*
   .replace(/\[\d+(?:\s*,\s*\d+)*\]/g, "").replace(/\s+([.,;:!?])/g, "$1").trim();
 
 const isWhole = (text) => ["**", "`"].every((mark) => text.split(mark).length % 2 === 1);
+// What ends with a full stop without ending a sentence, as in "Juliet B. Schor"
+const SHORT_FORM = /(?:^|[\s(])(?:(?:[A-Z]\.)*[A-Z]|e\.g|i\.e|etc|vs|approx|ca|cf|al|pp?|sec|vol|art|fig|dr|mrs?|ms|prof|st|inc|ltd|co|corp|dept|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\.\s*$/i;
 
 function sentences(text) {
   const parts = [];
   for (const piece of text.split(/(?<=[.!?\]]\s+)(?=[A-Z"“(*])/)) {
     // Bold text may run over several sentences. Those stay together.
-    if (parts.length && !isWhole(parts.at(-1))) parts[parts.length - 1] += piece;
+    if (parts.length && (!isWhole(parts.at(-1)) || SHORT_FORM.test(parts.at(-1)))) parts[parts.length - 1] += piece;
     else parts.push(piece);
   }
   return parts;
 }
+
+/** The sentences of a line that cite something: [{ statement, numbers }]. */
+export const statements = (text) => sentences(text).map((sentence) => ({ statement: plain(sentence),
+  numbers: [...sentence.matchAll(/\[(\d+(?:\s*,\s*\d+)*)\]/g)].flatMap(([, list]) => list.split(",").map(Number)) }))
+  .filter(({ numbers }) => numbers.length);
 
 /** Fill `parent` with a line of text, sentence by sentence.
  *  `cite(n, statement, clause)` makes the node for a citation. `doubts` maps doubted statements to the id that

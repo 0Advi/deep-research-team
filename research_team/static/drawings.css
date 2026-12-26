@@ -1,0 +1,127 @@
+/* The drawings on the page of a run: what holds a report up, and every step on a time line. They need the whole
+   width, so their papers have no margin. */
+
+:is(#map, #trace) > * + * { margin-top: .75rem; }
+:is(#map, #trace) > h2 { margin-bottom: 0; }
+
+/* ---------- What holds it up: the sources, a line for each citation, the statements ---------- */
+
+.verdict { font: 1.125rem/1.5 var(--text); }
+.board { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; margin-top: 1.25rem !important; }
+.threads { display: none; }
+.holders { display: flex; flex-wrap: wrap; gap: .5rem; }
+.holds:is(button) { min-width: 0; max-width: 100%; justify-content: start; gap: .55rem; padding: .4rem .7rem .4rem .45rem; font-size: 1rem; }
+.holds > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.holds i { margin-inline-start: auto; color: var(--soft); font: 500 .9375rem/1 var(--ui); font-variant-numeric: tabular-nums lining-nums; }
+.holds i::before { content: "×"; margin-inline-end: .1em; }
+/* Taken away: the key is pressed in, and what it held up has let go. */
+.holds[aria-pressed="true"] { translate: 0 2px; background: none; color: var(--soft); border-style: dashed; box-shadow: none; }
+.holds[aria-pressed="true"] > span { text-decoration: line-through; }
+.holds[aria-pressed="true"] .num, .rests .gone { background: none; color: var(--soft); box-shadow: inset 0 0 0 1px var(--edge); text-decoration: line-through; }
+.holds.kin:not([aria-pressed="true"]) { --rim: var(--action); background: var(--tint); }
+
+.claims { display: grid; grid-template-columns: minmax(0, 1fr); gap: .3rem; }
+.of-part { margin-top: .9rem; color: var(--soft); font: 700 1rem/1.35 var(--ui); }
+.of-part:first-child { margin-top: 0; }
+.claim {
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .15rem .9rem; padding: .4rem .7rem .45rem .9rem; border-radius: 8px; background: var(--inset);
+  font: 1rem/1.45 var(--text); transition: translate var(--glide) var(--ease), color var(--glide), background-color var(--quick);
+}
+.claim > p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.many .claim:not(.short) > p { -webkit-line-clamp: 1; }
+.claim.short { background: var(--tint); }
+.claim.doubted > p { text-decoration: underline wavy 1px var(--red); text-underline-offset: .28em; }
+.claim.fallen { translate: .9rem 0; color: var(--pencil); background: none; }
+.claim.fallen > p { text-decoration: line-through; }
+.claim.kin { background: color-mix(in srgb, var(--action) 20%, var(--sheet)); }
+.rests { display: flex; gap: .2rem; }
+.rests .num { min-width: 1.45em; height: 1.45em; font-size: .8125rem; }
+
+@media (min-width: 46em) {
+  .board { grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr); column-gap: clamp(3.5rem, 9vw, 8rem); }
+  .holders { display: block; }
+  .holds:is(button) { position: absolute; inset: var(--y, 0) auto auto 0; width: 14rem; max-width: calc(50% - 6rem); transition: inset var(--glide) var(--ease), translate var(--quick) var(--ease), box-shadow var(--quick), background-color var(--quick); }
+  .threads { display: block; position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+  .threads path { fill: none; stroke: color-mix(in srgb, var(--action) 66%, var(--sheet)); stroke-width: 1.75; transition: stroke var(--quick), stroke-width var(--quick), opacity var(--glide); }
+  .threads .doubted { stroke: color-mix(in srgb, var(--red) 70%, var(--sheet)); }
+  .threads .gone { stroke: var(--edge); stroke-width: 1.5; stroke-dasharray: 2 7; opacity: .9; }
+  .threads .kin:not(.gone) { stroke: var(--action); stroke-width: 3; }
+  .rests { visibility: hidden; } /* the lines say it */
+}
+
+/* ---------- Every step on a time line ---------- */
+
+.time-shares { display: flex; gap: 3px; border-radius: 9px; overflow: hidden; font: 1rem/1.35 var(--ui); }
+.time-shares span { flex: var(--n) 1 0; min-width: min-content; padding: .4rem .7rem; white-space: nowrap; background: color-mix(in srgb, var(--ink) 10%, var(--sheet)); }
+.time-shares .by-model { background: color-mix(in srgb, var(--action) 30%, var(--sheet)); }
+.time-shares .by-web { background: color-mix(in srgb, var(--round) 18%, var(--sheet)); }
+.timeline { --names: 9.5rem; position: relative; margin-top: 1.25rem !important; }
+.time-axis { position: relative; height: 1.6rem; margin-inline-start: var(--names); border-bottom: 1px solid var(--line); color: var(--soft); font: .9375rem/1.4 var(--ui); font-variant-numeric: tabular-nums; }
+.time-axis span { position: absolute; inset: 0 auto auto calc(var(--from) * 100%); white-space: nowrap; }
+.time-axis span::after { content: ""; position: absolute; inset: 1.35rem auto auto 0; height: .35rem; border-inline-start: 1px solid var(--edge); }
+/* Where the team waited for you. That time is left out. */
+.time-axis i { position: absolute; inset: .9rem auto -2px calc(var(--from) * 100% - 2px); width: 5px; border: solid var(--action); border-width: 0 2px; background: var(--sheet); }
+.time-lane { display: grid; grid-template-columns: var(--names) minmax(0, 1fr); align-items: center; padding-block: .6rem; }
+.time-lane + .time-lane { border-top: 1px solid var(--line); }
+.time-name { display: flex; align-items: center; gap: .55rem; padding-inline-end: .75rem; font-weight: 500; --size: 1.5rem; }
+.time-bars { --call: 1.35rem; --thin: 7px; position: relative; min-height: 1.35rem; height: calc(var(--calls) * (var(--call) + 3px) + var(--web) * (var(--thin) + 2px) + (var(--calls) * 0 + 1) * 1px); }
+.time-bars > * { position: absolute; inset-inline-start: calc(var(--from) * 100%); width: max(3px, calc((var(--to) - var(--from)) * 100% - 1px)); }
+.band { inset-block: -.3rem; border-radius: 5px; background: color-mix(in srgb, var(--role) 9%, var(--sheet)); }
+.bar:is(button, :hover, :active) { display: block; min-width: 0; padding: 0; border: 0; box-shadow: none; translate: none; }
+.bar.model { top: calc(var(--row) * (var(--call) + 3px)); height: var(--call); border-radius: 4px; background: var(--role); }
+.bar:is(.search, .page) { top: calc(var(--calls) * (var(--call) + 3px) + var(--row) * (var(--thin) + 2px) + 1px); height: var(--thin); border-radius: 3px; background: color-mix(in srgb, var(--role) 80%, var(--sheet)); }
+/* A "no" is short and a "yes" is tall, so that nobody needs to tell two shades apart. */
+.bar.model.no { top: calc(var(--row) * (var(--call) + 3px) + var(--call) * .6); height: calc(var(--call) * .4); border-radius: 2px; background: color-mix(in srgb, var(--role) 80%, var(--sheet)); }
+.bar.failed { background: repeating-linear-gradient(135deg, var(--red) 0 3px, var(--red-tint) 3px 6px); }
+.bar:hover { filter: brightness(.88); }
+.bar::after { content: ""; position: absolute; inset: -2px -3px; } /* some of them are thin */
+.bar[aria-expanded="true"] { outline: 3px solid var(--ink); outline-offset: 1px; z-index: 1; }
+#trace .key i { width: 16px; height: 12px; border-radius: 3px; background: var(--role, var(--round)); vertical-align: -.08em; }
+#trace .key .call { background: var(--soft); }
+#trace .key .yes { width: 6px; height: 16px; }
+#trace .key .no { width: 6px; height: 7px; background: color-mix(in srgb, var(--round) 80%, var(--sheet)); }
+#trace .key .web { height: 7px; background: color-mix(in srgb, var(--round) 80%, var(--sheet)); vertical-align: .12em; }
+#trace .key .failed { background: repeating-linear-gradient(135deg, var(--red) 0 3px, var(--red-tint) 3px 6px); }
+.step-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: .6rem; margin-top: 1.25rem !important; padding: 1rem 1.15rem 1.15rem; border-radius: 12px; border-inline-start: 4px solid var(--role); background: var(--inset); }
+.step-name { display: flex; gap: .55rem; }
+.step-name .icon { margin-top: .15em; color: var(--role); }
+.step-detail h4 { margin: .35rem 0 -.25rem; font: 500 1rem/1.35 var(--ui); color: var(--soft); }
+.step-detail pre { max-height: 22rem; margin: 0; padding: .7rem .85rem; overflow: auto; border-radius: 8px; background: var(--sheet); font: .9375rem/1.55 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 45.99em) {
+  .timeline { --names: 2.25rem; }
+  .time-name > span:last-child { display: none; }
+  .time-shares { flex-direction: column; }
+}
+
+/* ---------- How it was made, played back ---------- */
+
+#replay {
+  position: fixed; z-index: 6; inset: auto 50% max(1rem, env(safe-area-inset-bottom)) auto; translate: 50% 0; display: flex; align-items: center; gap: .85rem; width: min(44rem, calc(100vw - 1.5rem));
+  padding: .5rem .6rem; border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--float); transition: opacity var(--calm), translate var(--calm) var(--ease);
+}
+@starting-style { #replay { opacity: 0; translate: 50% 1rem; } }
+#replay input { appearance: none; flex: 1; min-width: 3rem; height: 1.75rem; margin: 0; background: none; cursor: pointer; }
+#replay input::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--action) calc(var(--done) * 100%), var(--line) 0); }
+#replay input::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--action) calc(var(--done) * 100%), var(--line) 0); }
+#replay input::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; margin-top: -6px; border: 0; border-radius: 50%; background: var(--action); }
+#replay input::-moz-range-thumb { width: 18px; height: 18px; border: 0; border-radius: 50%; background: var(--action); }
+#replay .moment { color: var(--soft); font-size: 1rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#replay select { padding-block: .3rem; font-size: 1rem; }
+#replay .quiet { white-space: nowrap; }
+.replays { padding-bottom: 5rem; }
+/* The clock of the replay is the one that counts. */
+.replays :is(#elapsed, .outlook, .span, time[data-since], .log .when) { display: none; }
+@media (max-width: 39.99em) { #replay { gap: .4rem; } #replay .moment { display: none; } #replay [data-key="leave"] .icon { display: none; } }
+
+/* What a page tried to tell the team, as a warning and not as a text to follow */
+.order { padding: .3rem .6rem; border-inline-start: 3px solid var(--review); background: color-mix(in srgb, var(--review) 8%, var(--sheet)); color: var(--ink); font: 1rem/1.5 var(--text); }
+
+@media (min-width: 60em) {
+  :is(#map, #trace).panel { padding-inline-end: var(--pad); }
+  :is(#map, #trace).panel::before { inset-inline-end: 0; }
+}
+@media (forced-colors: active) {
+  .threads path { stroke: CanvasText; }
+  .bar, .band, .time-shares span { forced-color-adjust: none; }
+}
+@media print { :is(#map, #trace) { display: none !important; } }

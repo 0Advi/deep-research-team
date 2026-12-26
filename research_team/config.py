@@ -7,6 +7,9 @@ from typing import Literal
 from dotenv import load_dotenv
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+HERE = Path(__file__).parent.parent
+# In a copy of the project everything stays in its folder. An installed one has none to write into.
+HOME = HERE if (HERE / "pyproject.toml").exists() else Path.home() / ".research-team"
 LOCAL_MODEL = "qwen3:4b"  # what this app was tuned with
 CATALOG = json.loads((Path(__file__).parent / "catalog.json").read_text())  # see models.py
 
@@ -58,8 +61,9 @@ class Settings(BaseSettings):
 
 
 def load_settings() -> Settings:
-    load_dotenv()  # provider SDKs read their own keys from the environment
+    # Provider SDKs read their own keys from the environment.
+    load_dotenv() if HOME is HERE else load_dotenv(HOME / ".env")
     settings = Settings()
     # Programs that start this one may do so from any folder.
-    settings.data_dir = Path(__file__).parent.parent / settings.data_dir
+    settings.data_dir = HOME / settings.data_dir
     return settings

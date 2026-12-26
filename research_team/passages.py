@@ -13,21 +13,16 @@ from collections.abc import Container, Mapping
 from contextlib import closing
 from dataclasses import dataclass
 
+from .guard import MARK
 from .library import terms
 from .questions import asks_for_a_number
-from .verify import LEFT_OUT_HERE
+from .verify import LEFT_OUT_HERE, SHORT_FORM
 
 SHORTEST, LONGEST = 40, 500  # characters of a sentence that can stand as a quote
 SAME = 0.8  # share of the shorter one's words that two sentences share if they say the same
 TOGETHER = 250  # characters of a short sentence with the next one, which often says what follows
 HINT, BORROWED = 0.3, 0.3  # what a search engine's own quote counts, next to the question's words
 MOST_BORROWED = 12  # words that several results share
-# What ends with a full stop without ending a sentence. "No." counts only in front of a number.
-SHORT_FORM = re.compile(
-    r"(?:^|[\s(])(?:(?:[A-Z]\.)*[A-Z]|e\.g|i\.e|etc|vs|approx|ca|cf|al|pp?|sec|vol|art|fig|dr|mrs?|ms|"
-    r"prof|st|inc|ltd|co|corp|dept|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec|no)\.$",
-    re.I,
-)
 END = re.compile(r"(?<=[.!?])[\"”’')\]]*\s+(?=[A-Z0-9\"“‘'(\[₹$€£])|(?<=[。！？])")
 # A sentence that starts like this says little without the one before it.
 LEANS = re.compile(
@@ -43,6 +38,7 @@ TURNS = re.compile(
     r"(?:that|this|it)(?:['’]s| is) (?:not|wrong))\b",
     re.I,
 )
+LISTED = re.compile(r"^(?:[-*•▸▪●◦‣–—]\s+)+")  # the mark in front of an item of a list
 # What sites say about themselves, unless the question is about that
 JUNK = re.compile(
     r"\b(?:cookies?|subscribe|newsletter|sign (?:up|in)|log in|all rights reserved|click here|"
@@ -63,9 +59,11 @@ class Passage:
 def paragraphs(text: str) -> list[str]:
     """The lines of a text. Those that only end because a line of a PDF was full are joined."""
     joined: list[str] = []
-    for line in text.replace(LEFT_OUT_HERE, "\n\n").splitlines():
+    for line in text.replace(LEFT_OUT_HERE, "\n\n").replace(MARK, "\n\n").splitlines():
         line, last = " ".join(line.split()), joined[-1] if joined else ""
-        if line[:1].islower() and len(last) >= 30 and not re.search(r"[.!?:;]$", last):
+        if mark := LISTED.match(line):
+            joined.append(line[mark.end() :])
+        elif line[:1].islower() and len(last) >= 30 and not re.search(r"[.!?:;]$", last):
             joined[-1] = f"{last} {line}"
         else:
             joined.append(line)

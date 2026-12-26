@@ -23,9 +23,10 @@ def address(source: dict) -> str:
 
 
 def short_answer(report: str) -> str:
-    """The first paragraph, without its citations."""
-    paragraphs = [p.strip() for p in report.split("\n\n")]
-    first = next((p for p in paragraphs if p and not p.startswith("#")), "")
+    """The first paragraph, without its citations. A small model puts no empty line between the
+    heading and the text."""
+    text = re.sub(r"(?m)^#+\s.*$", "\n", report)
+    first = next((p for p in re.split(r"\n\s*\n", text) if p.strip()), "")
     return " ".join(without_citations(first).split())
 
 

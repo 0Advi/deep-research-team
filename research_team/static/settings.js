@@ -1,8 +1,9 @@
 /** The settings panel: theme, notifications, kept pages, the app in the Dock, the model in use, signing out. */
 
-import { api, remove, signOut } from "./api.js";
-import { $, act, confirmed, setText } from "./dom.js";
-import { plural } from "./format.js";
+import { api, post, remove, signOut } from "./api.js";
+import { $, act, confirmed, el, patch, setText } from "./dom.js";
+import { plural, published } from "./format.js";
+import { icon } from "./icons.js";
 import * as models from "./models.js";
 import { cross } from "./motion.js";
 import * as notify from "./notify.js";
@@ -28,6 +29,39 @@ function drawShelf(shelf) {
   const room = shelf.characters / 1e6;
   setText($("shelf-note"), shelf.pages ? `${plural(shelf.pages, "page")}, ${room < 0.1 ? "less than 0.1" : room.toFixed(1)} MB` : "None so far.");
   $("empty-shelf").hidden = !shelf.pages;
+}
+
+/** The keys for other programs. A new one is shown only once, because the server keeps no more than its hash. */
+function startKeys() {
+  const error = $("settings-error");
+  const read = async () => {
+    const list = await api("keys");
+    $("keys-box").hidden = false;
+    patch($("keys"), list.map(({ id, name, made, used }) => el("li", { "data-key": id },
+      el("span", {}, el("strong", { dir: "auto" }, name), " ", el("span", { class: "quiet-text" }, used ? `last used ${published(used)}` : `made ${published(made.slice(0, 10))}, not used yet`)),
+      el("button", { type: "button", class: "quiet", "aria-label": `Take back the key for ${name}`, onclick: ({ currentTarget }) => act(currentTarget, error, async () => {
+        const sure = await confirmed({ title: `Take back the key for ${name}?`, text: "Whatever uses it can’t reach the team any more. You can make a new one at any time.", yes: "Take it back", no: "Keep it" });
+        if (!sure) return;
+        await remove(`keys/${id}`);
+        patch($("new-key"));
+        await read();
+      }) }, "Take back"))));
+  };
+  $("make-key").onsubmit = (event) => {
+    event.preventDefault();
+    act($("make-key").querySelector("button"), error, async () => {
+      const { key } = await post("keys", { name: $("key-name").value });
+      $("key-name").value = "";
+      const field = el("input", { type: "text", readonly: true, value: key, "aria-label": "The new key", onfocus: ({ target }) => target.select() });
+      patch($("new-key"), el("p", {}, el("strong", {}, "Here is the key. "), "Copy it now, because it is not shown again."),
+        el("div", { class: "join" }, field, navigator.clipboard && el("button", { type: "button", onclick: ({ currentTarget }) => act(currentTarget, error, async () => {
+          await navigator.clipboard.writeText(key);
+          patch(currentTarget, icon("tick"), "Copied");
+        }) }, icon("copy"), "Copy")));
+      await read();
+    });
+  };
+  read().catch(() => {}); // then the box stays hidden
 }
 
 /** A window of its own with an icon in the Dock. Chrome offers that to the page, and other browsers have a menu for it. */
@@ -88,6 +122,7 @@ export function startSettings() {
     await remove("shelf");
     await read();
   });
+  startKeys();
   startApp();
   $("awake").onchange = () => act($("awake"), $("settings-error"), () =>
     api("settings", { method: "PUT", json: { awake: $("awake").checked } }));

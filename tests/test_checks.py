@@ -21,8 +21,10 @@ from research_team.verify import (
     cited_statements,
     is_copy,
     number_sources,
+    parts_of,
     quote_in_text,
     quote_instead,
+    ranges_spelled_out,
     replace_statement,
     strip_unknown_citations,
     tidy_findings,
@@ -147,19 +149,25 @@ async def test_flaky_search_is_retried(monkeypatch):
             engines.append(backend)
             if error := answers.pop(0):
                 raise error
-            return [
+            useless = [
                 {"href": "https://www.bing.com/aclick?ld=1", "title": "Buy pumps", "body": "Ad"},
-                {"href": "https://example.com", "title": "Long " * 60, "body": "b"},
+                {"href": "/go/v1/AfP_DAcz8oQnazAAZAF", "title": "A redirect", "body": "b"},
             ]
+            page = {"href": "https://example.com", "title": "Long " * 60, "body": "b"}
+            return useless if query == "only useless" else [*useless, page]
 
     async def no_wait(_):
         pass
 
     monkeypatch.setattr(web, "DDGS", FakeSearch)
     monkeypatch.setattr(web.asyncio, "sleep", no_wait)
-    [result] = await web.search_web("q")  # without the advertisement
+    [result] = await web.search_web("q")  # without the advertisement and what leads nowhere
     assert answers == [] and len(result["title"]) <= 110
     assert engines == ["yahoo", "auto"]  # first the one that answers most reliably
+    answers += [None] * 3
+    with pytest.raises(web.FetchError, match="nothing"):  # the other engines were asked, too
+        await web.search_web("only useless")
+    assert answers == []
 
 
 async def test_searches_keep_their_distance(monkeypatch):
@@ -396,6 +404,48 @@ def test_a_list_of_findings_has_a_limit_but_a_longer_one_is_still_valid():
     assert len(Extraction(findings=[one] * 9).findings) == 9
 
 
+@pytest.mark.parametrize(
+    ("statement", "fine"),
+    [
+        ("It has more than 190 reviews.", True),
+        ("It has over 200 reviews.", False),
+        ("It has fewer than 250 reviews.", True),
+        ("It opened before 1988.", True),
+        ("It opened after 1988.", False),
+        ("It cost less than $4.5 million.", False),
+        ("About 200 people wrote reviews.", True),
+        ("Nearly 300 people wrote reviews.", False),
+        ("It has 200 reviews.", False),
+        ("It may last up to 1,980 days.", False),
+    ],
+)
+def test_a_figure_may_bound_or_round_one_that_the_quote_gives(statement, fine):
+    """Whether that is the right one is then up to the model."""
+    source = {"n": 1, "evidence": [{"quote": "It opened in 1962 and has 198 reviews."}]}
+    objection = unsupported_numbers({"text": statement, "cited": [1]}, [source])
+    assert (objection is None) == fine
+
+
+def test_the_figure_in_a_name_is_no_figure():
+    source = {"n": 1, "evidence": [{"quote": "The virus reached 4321 people by mid-2020."}]}
+
+    def objection(text):
+        return unsupported_numbers({"text": text, "cited": [1]}, [source])
+
+    assert objection("COVID-19 reached 4,321 people by 2020.") is None
+    assert objection("Omega-3, B12 and CO2 were not looked at.") is None
+    assert "2021" in objection("It reached 4321 people by mid-2021.")
+    assert "19" in objection("It reached 19 people.")
+
+
+def test_a_range_of_citations_names_each_of_them():
+    assert ranges_spelled_out("It works [1-3]. So [2] and [4 – 5].") == (
+        "It works [1, 2, 3]. So [2] and [4, 5]."
+    )
+    others = "In winter [2019-2020] and [7-3] and [1-40]"
+    assert ranges_spelled_out(others) == others
+
+
 def test_quotes_that_were_given_the_same_claim_speak_for_themselves():
     said = [("Burnout fell from 70% to 36%", "It works"), ("Sales rose by 8%", "It works")]
     said.append(("61 companies took part in the trial", "The trial was large"))
@@ -440,6 +490,17 @@ async def test_a_local_model_that_is_lost_in_thought_has_to_write(so_far):
     assert not second[2].get("content") and len(second) == 3
     assert 0 < len(second[2]["thinking"]) < 10_000 and second[2]["thinking"].endswith("Hmm. ")
     assert all(body["think"] for body in asked)
+
+
+async def test_thoughts_that_get_into_the_text_are_taken_back():
+    """As in a real answer of qwen3:4b, which went on thinking aloud and then ended its thoughts."""
+    said = ["The user asks about pumps. ", "I say so.\n</think>\n\nThey ", "save money [1]."]
+    llm, asked = fake_ollama([*({"content": text} for text in said), "stop"])
+    parts = [part async for part in llm.write("s", "u", {"follow_up": "Do they?"})]
+    after = parts[parts.index(None) + 1 :]
+    assert "".join(after) == "They save money [1]."
+    # For an answer it goes on behind another finished thought than for a report.
+    assert "answer it in a few plain sentences" in asked[0]["messages"][2]["thinking"]
 
 
 async def test_a_text_that_goes_round_in_circles_is_cut():
@@ -685,6 +746,57 @@ def test_forgotten_citations_are_added_where_a_quote_was_repeated():
     assert "1. Ask for the output at minus 15 degrees in the coldest weeks [4]\n" in cited
     assert cited.replace(" [4]", "") == DRAFT  # nothing else is touched, and no open question
     assert without_end(DRAFT).endswith("coldest weeks") and without_end("No end.") == "No end."
+
+
+def test_a_sentence_that_sums_up_several_sources_gets_all_of_them():
+    quotes = {
+        1: "92 percent of companies that tried a four-day week made it permanent.",
+        5: "Another reported a 30 percent improvement in productivity after a trial of 12 weeks.",
+        9: "Critics say it may not pay for small businesses that can't benefit from automation.",
+    }
+    sources = [{"n": n, "evidence": [{"quote": quote}]} for n, quote in quotes.items()]
+    trials = "In trials, 92% of companies made the four-day week permanent, and one reported 30% "
+    trials += "more productivity."
+    limits = "It may not pay for small businesses that automation does not benefit."
+    rest = "It is a matter of taste, as many things in life are."
+    assert cite_quotes(f"## Short answer\n\n{trials} {limits} {rest}", sources) == (
+        f"## Short answer\n\n{trials[:-1]} [1, 5]. {limits[:-1]} [9]. {rest}"
+    )
+    # A figure that nobody gives is no reason to leave the sentence alone: now somebody objects.
+    wrong = "Of the companies that tried it, 97 percent made the four-day week permanent."
+    [statement] = cited_statements(cite_quotes(wrong, sources))
+    assert statement["cited"] == [1] and "97" in unsupported_numbers(statement, sources)
+    assert cite_quotes(trials, []) == trials
+
+
+def test_parts_of_a_sentence_that_cite_a_source_of_their_own():
+    said = "In 2024, 22% of firms offered it [1], 62% of them had lower costs [2], "
+    said += "and 61% paid their people as much [2, 3]."
+    assert [(p["text"], p["cited"]) for p in parts_of(said)] == [
+        ("In 2024, 22% of firms offered it", [1]),
+        ("62% of them had lower costs", [2]),
+        ("61% paid their people as much", [2, 3]),
+    ]
+    [statement] = cited_statements(said)
+    assert statement["cited"] == [1, 2, 3] and len(statement["parts"]) == 3
+    for whole in (
+        "A Cochrane review [1] and other reviews [4] find no difference between the two.",
+        "Sales rose by 3 percent in May [1], because prices fell in the whole country [2].",
+        "Sales rose by 3 percent in May [1][2].",
+        "Sales rose by 3 percent in May [1], and prices fell in June [2], or so they say.",
+    ):
+        assert parts_of(whole) == []
+    assert "parts" not in cited_statements("Sales rose by 3 percent in May [1].")[0]
+
+
+def test_initials_and_short_forms_end_no_sentence():
+    first = "A review says that Juliet B. Schor studied 245 firms"
+    second = "Prices in the U.S. Midwest fell"
+    found = cited_statements(f"{first} [7]. {second} [1].")
+    assert [s["text"] for s in found] == [f"{first}.", f"{second}."]
+    assert [s["text"] for s in cited_statements("Better? No. The gain is small [2].")] == [
+        "The gain is small."
+    ]
 
 
 def test_the_year_of_a_source_and_the_word_source_are_no_mistakes():

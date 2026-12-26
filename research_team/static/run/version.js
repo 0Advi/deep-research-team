@@ -1,6 +1,7 @@
 /** A new version of a run: other questions or fewer sources, without doing the same research again. */
 
 import { act, el } from "../dom.js";
+import { RECORDED } from "../edition.js";
 import { plural, when } from "../format.js";
 import { icon } from "../icons.js";
 import { picker } from "../models.js";
@@ -13,7 +14,7 @@ const MOST = 50; // the server takes no more
 let folded = null;
 
 /** Whether there is research that a new version could use again. */
-export const reusable = (run) => ["done", "failed", "stopped"].includes(run.status)
+export const reusable = (run) => !RECORDED && ["done", "failed", "stopped"].includes(run.status)
   && Object.values(run.lanes).some((lane) => lane.findings?.length);
 
 export function version(run) {

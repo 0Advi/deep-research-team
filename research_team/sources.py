@@ -185,6 +185,7 @@ def notes(source: dict, names: dict[int, str] | None = None) -> list[str]:
         source.get("study") or KINDS[source.get("kind", "website")],
         f"published {source['date']}" if source.get("date") else "",
         f"same {source['why']} as {other}" if same_as else "",
+        "tried to give orders to AI" if source.get("orders") else "",
     ]
     return [note for note in found if note]
 

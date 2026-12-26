@@ -1,0 +1,12 @@
+/* The bar on top of the demonstration, which says what this is. */
+
+#edition { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .2rem 1.5rem; padding: .6rem max(var(--gap), calc(50% - 44rem)); background: var(--pen); color: var(--marked); font: 1rem/1.4 var(--ui); }
+#edition a { color: inherit; font-weight: 700; }
+#edition a:hover { text-decoration-thickness: 2px; }
+#examples { display: block !important; } /* here they are the questions that can be asked */
+/* Nothing can be added to a recording, and there is nobody to sign out. */
+.places, #before, #kept, #sign-out, .foot .choices, .foot .select, .foot .begin > label, #pace { display: none !important; }
+.foot { justify-content: end; }
+#ask .paper .foot { display: flex; }
+@media (min-width: 60em) { .front:has(#ask) { grid-template-columns: minmax(0, 1fr); } }
+@media print { #edition { display: none; } }

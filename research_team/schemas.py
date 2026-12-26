@@ -178,6 +178,7 @@ class Finding(TypedDict):
     authors: str
     study: str  # of a paper: what kind of study it is, and how often it is cited (papers.py)
     read_at: str  # the day, if it was read for earlier research
+    orders: int  # how many times its page gave orders to AI, which were left out (guard.py)
 
 
 class Evidence(TypedDict):
@@ -193,6 +194,7 @@ class Evidence(TypedDict):
     said: str  # what a search engine quoted from the page
     read_at: str
     shut: bool  # somebody tried to open it, and could not
+    orders: list[dict]  # what its page tried to tell an AI: why and said (guard.py)
     print: bytes  # fingerprint of the whole text; `text` may be only a part of it
 
 
@@ -279,4 +281,5 @@ class ResearcherState(TypedDict, total=False):
     steps: int
     tried: list[str]  # what was searched for, if plain code does the legwork (legwork.py)
     judged: dict[str, tuple[str, float]]  # sentence -> its page, and how sure the model is of it
+    vetted: list[str]  # sentences that speak to readers and not to a machine
     findings: list[Finding]

@@ -19,6 +19,7 @@ from ddgs import DDGS
 from ddgs.engines.yahoo import Yahoo
 from ddgs.exceptions import DDGSException
 
+from .guard import readable
 from .library import pdf_pages, safe_xml
 
 MAX_BYTES, MAX_REDIRECTS = 5_000_000, 5
@@ -120,7 +121,7 @@ async def fetch_page(link: str) -> str:
         except Exception as e:
             raise FetchError("The PDF could not be read") from e
     elif kind in ("text/html", "application/xhtml+xml", ""):
-        text = await asyncio.to_thread(trafilatura.extract, body, include_comments=False)
+        text = await asyncio.to_thread(readable, body)
         if text and (day := await asyncio.to_thread(page_date, body)):
             text = f"Published: {day}\n{text}"  # so that the model can judge its age as well
     elif kind in ("application/xml", "text/xml"):
@@ -214,7 +215,10 @@ async def search_web(query: str, tavily_key: str | None = None) -> list[dict]:
         except (DDGSException, TimeoutError) as e:
             problem = e
             continue
-        return [found_on_web(r) for r in rows if r["href"] and not AD.search(r["href"])]
+        # Some engines lead to their own redirects ("/go/v1/..."), which nobody else can open.
+        real = [r for r in rows if LINK.match(r["href"] or "") and not AD.search(r["href"])]
+        if real:
+            return [found_on_web(r) for r in real]
     raise FetchError("The search returned nothing. Try different words") from problem
 
 

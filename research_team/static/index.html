@@ -14,6 +14,7 @@
 <!-- "v=2" because a browser may still hold the first version of these two files. -->
 <link rel="stylesheet" href="/static/style.css?v=2">
 <link rel="stylesheet" href="/static/run.css">
+<link rel="stylesheet" href="/static/drawings.css">
 <script type="module" src="/static/app.js?v=2"></script>
 </head>
 <body>
@@ -173,7 +174,7 @@
     <div id="models-body" hidden>
       <section aria-labelledby="here-title">
         <h2 id="here-title">On this computer</h2>
-        <p class="quiet-text">Free, and nothing you ask leaves it.<span id="memory"></span></p>
+        <p class="quiet-text">Free, and only the searches leave it.<span id="memory"></span></p>
         <div id="ollama-off" class="empty" hidden></div>
         <div id="local-list">
           <p id="none-yet" class="empty" hidden>There is no model here yet. Download one of these to begin.</p>
@@ -245,6 +246,8 @@
   <aside id="reader" tabindex="-1" aria-label="The page behind the citation" hidden></aside>
 </main>
 
+<div id="replay" class="room" role="group" aria-label="How this report was made, played back" hidden></div>
+
 <div id="settings" popover aria-labelledby="settings-title">
   <h2 id="settings-title">Settings</h2>
   <fieldset class="themes">
@@ -269,6 +272,18 @@
     <p class="quiet-text">They stay on this computer, so that new research on the same subject is quicker and you can read
       a quote in its place. A page goes when no report needs it any more.</p>
     <button type="button" id="empty-shelf" class="quiet" data-icon="bin">Throw them away now</button>
+  </fieldset>
+  <fieldset id="keys-box" hidden>
+    <legend>Access for other programs</legend>
+    <p class="quiet-text">With a key, your scripts and agents of other makers can ask the team and read its reports. A key can’t
+      change settings, models or other keys.</p>
+    <ul id="keys"></ul>
+    <form id="make-key" class="join">
+      <label for="key-name" class="sr">What the key is for</label>
+      <input id="key-name" type="text" required maxlength="60" autocomplete="off" placeholder="What it is for">
+      <button data-icon="add">Make a key</button>
+    </form>
+    <div id="new-key" role="status"></div>
   </fieldset>
   <section id="app-box" hidden>
     <h3>As an app of its own</h3>

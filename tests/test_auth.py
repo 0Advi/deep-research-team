@@ -31,6 +31,7 @@ def test_everything_but_the_sign_in_page_needs_a_session(visitor):
             open_calls.add((method, path))
     # Signing in answers 401 or 204, depending on whether set-up came first.
     allowed = {("get", "/"), ("get", "/api/session"), ("post", "/api/setup")}
+    allowed.add(("get", "/.well-known/agent-card.json"))
     assert open_calls - {("post", "/api/session")} == allowed
     visitor.cookies.clear()
     assert visitor.get("/api/runs").status_code == 401

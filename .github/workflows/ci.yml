@@ -28,7 +28,7 @@ jobs:
       - run: uv run ruff check --output-format=github .
       - run: uv run ruff format --check .
       - name: Check the page's JavaScript parses
-        run: for f in $(find research_team/static -name "*.js"); do node --input-type=module --check < "$f"; done
+        run: for f in $(find research_team -name "*.js"); do node --input-type=module --check < "$f"; done
 
   test:
     name: Tests and coverage
@@ -43,6 +43,8 @@ jobs:
       - run: uv run pytest --cov # the minimum is set in pyproject.toml
       - name: Test what the page makes of events and reports
         run: node --test tests/page.test.mjs
+      - name: Build the demonstration
+        run: uv run python -m research_team.showcase build --out site
 
   audit:
     name: Dependency audit

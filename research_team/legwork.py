@@ -21,6 +21,7 @@ from langgraph.runtime import Runtime
 
 from . import prompts, schemas
 from .errors import ModelOutputError
+from .guard import ABOUT_IT, SHOWN
 from .llm import Odds
 from .passages import best_passages
 from .questions import about_now, without_years
@@ -40,6 +41,7 @@ from .researcher import (
     named_pages,
     progress,
     read_in_full,
+    tell_of_orders,
 )
 from .schemas import Evidence, ResearcherState
 from .sources import host, kind, same_publisher, within
@@ -52,6 +54,10 @@ FULL = 6  # pages to read. After that, slow sites get only a moment more
 GRACE = 2.5  # seconds: that moment
 MOST_JUDGED, FEWER = 24, 18  # sentences in one step, and in a quick look
 USABLE, SURE, VERY_SURE = 0.25, 0.5, 0.8  # how likely "yes" is
+# From here on, a sentence is taken for one with a hidden order. None of the real quotes in the
+# first reports came above 0.16, and seven of eight such orders above this (docs/evaluation.md).
+STEERING = 0.25
+TRUSTED = ("paper", "official", "university")  # kinds of sources that nobody asks about this
 ENOUGH = 4  # quotes that it is sure of, from two publishers. Then nobody has to look any further
 EACH = 3  # findings from one source
 PLACES = {  # what the model calls them -> the tool
@@ -71,6 +77,7 @@ NO_TEXT = (  # these show programs nothing that is worth quoting
 # preview is only a piece of a page.
 WORTH = {"official": 1.2, "paper": 1.1, "university": 1.1, "press_release": 0.8, "community": 0.8}
 PREVIEW, SHORT_PREVIEW = 0.6, 600  # characters. An abstract is longer, and counts in full
+STEERS = 0.4  # a page that tried to give the team orders (guard.py)
 # Words of evidence that weighs more than a single study or an opinion. It goes to the front.
 STRONG = re.compile(
     r"\b(?:systematic reviews?|meta-?analys[ie]s|randomi[sz]ed|cochrane|census|field stud(?:y|ies)|"
@@ -84,6 +91,8 @@ def worth(url: str, item: Evidence, question: str) -> float:
     value = item["worth"] if item.get("study") else WORTH.get(kind(url), 1)
     if is_preview(item) and len(item["text"]) < SHORT_PREVIEW:
         value *= PREVIEW
+    if item.get("orders"):
+        value *= STEERS
     if about_now(question) and (year := (item.get("date") or "")[:4]).isdigit():
         age = datetime.now(UTC).year - int(year)
         value *= 1.2 if age <= 1 else 1 if age <= 3 else 0.6
@@ -271,7 +280,7 @@ async def better_words(
 
 async def judge(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
     """Have the model say of the best sentences whether they answer the question."""
-    deps, task, evidence = runtime.context, state["task"], state.get("evidence", {})
+    deps, task, evidence = runtime.context, state["task"], dict(state.get("evidence", {}))
     question, judged = task["question"], dict(state.get("judged", {}))
     passages = await asyncio.to_thread(
         best_passages,
@@ -301,13 +310,52 @@ async def judge(state: ResearcherState, runtime: Runtime[Deps]) -> dict:
         return await extract(state, runtime)  # this model doesn't answer like that
     for passage, chances in zip(passages, odds, strict=True):
         judged[passage.text] = (passage.source, chances.get("yes", 0))
-    chosen = choose(judged, deps.settings.max_findings)
+    vetted = set(state.get("vetted", []))
+    chosen = await for_readers(judged, vetted, evidence, state, deps)
     findings = []
     for n, (quote, url, chance) in enumerate(chosen, 1):
         sure = "high" if chance >= VERY_SURE else "medium" if chance >= SURE else "low"
         found = {"claim": quote, "quote": quote, "confidence": sure}
         findings.append(await as_finding(task, n, found, {"url": url, **evidence[url]}))
-    return {"findings": findings, "judged": judged}
+    known = {"evidence": evidence, "judged": judged, "vetted": sorted(vetted)}
+    return known | {"findings": findings}
+
+
+async def for_readers(
+    judged: dict[str, tuple[str, float]],
+    vetted: set[str],
+    evidence: dict[str, Evidence],
+    state: ResearcherState,
+    deps: Deps,
+) -> list[tuple[str, str, float]]:
+    """The best sentences, without those that hide an order. Mere orders are no answer to the
+    question, so they don't get this far. But a sentence may answer it and add what a report has to
+    say, in words that no pattern knows (guard.py). So the model has a look at each one before it is
+    quoted. It says one word here, too, so the sentence can't make it do anything else. `judged` and
+    `vetted` are kept up to date."""
+    while True:
+        chosen = choose(judged, deps.settings.max_findings)
+        if ABOUT_IT.search(state["overall_question"]):
+            return chosen
+        asked = [
+            (quote, url)
+            for quote, url, _ in chosen
+            if quote not in vetted and kind(url) not in TRUSTED
+        ]
+        if not asked:
+            return chosen
+        asks = [prompts.passage(quote) for quote, _ in asked]
+        odds = await deps.researcher.odds(prompts.system(prompts.HIDDEN_ORDERS), asks)
+        for (quote, url), chances in zip(asked, odds, strict=True):
+            if chances.get("yes", 0) < STEERING:
+                vetted.add(quote)
+                continue
+            judged[quote] = (url, 0.0)
+            orders = [{"why": "The model says that it hides an order", "said": quote[:SHOWN]}]
+            evidence[url] = evidence[url] | {
+                "orders": [*(evidence[url].get("orders") or []), *orders]
+            }
+            tell_of_orders(state["task"], url, evidence[url]["title"], orders)
 
 
 def choose(judged: dict[str, tuple[str, float]], most: int) -> list[tuple[str, str, float]]:

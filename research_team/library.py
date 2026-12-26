@@ -17,11 +17,11 @@ from pathlib import Path
 from typing import Protocol
 
 import sqlite_vec
-import trafilatura
 from lxml import etree
 from pypdf import PdfReader
 
 from .errors import ModelSetupError
+from .guard import readable
 from .verify import LEFT_OUT_HERE
 
 log = logging.getLogger(__name__)
@@ -113,7 +113,7 @@ def plain_text(name: str, data: bytes) -> str:
                 "This Word file could not be read. It may be damaged or locked."
             ) from e
     if kind in (".html", ".htm"):
-        return trafilatura.extract(data, include_comments=False) or ""
+        return readable(data)
     if kind == ".doc":
         raise ValueError("This is an old Word file. Save it as .docx or PDF first.")
     try:

@@ -1,6 +1,8 @@
 [project]
 name = "deep-research-team"
-version = "0.1.0"
+version = "1.0.0"
+description = "A team of AI agents that researches a question and proves every statement with a quote"
+readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "aiosqlite>=0.22.1",
@@ -23,6 +25,17 @@ dependencies = [
     "trafilatura>=2.4.0",
     "uvicorn[standard]>=0.58.0",
 ]
+
+[project.scripts]
+research-team = "research_team.__main__:main"
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "research_team"
+module-root = ""
 
 [dependency-groups]
 dev = [

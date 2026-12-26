@@ -1,7 +1,8 @@
 /** The page of one run: its stream of events, and the panels that draw it. */
 
-import { post } from "../api.js";
+import { post, stream } from "../api.js";
 import { $, act, el, patch, say, setText } from "../dom.js";
+import { RECORDED } from "../edition.js";
 import { duration, number, when } from "../format.js";
 import { icon, sign } from "../icons.js";
 import { keepKin, markKin } from "../kin.js";
@@ -18,13 +19,16 @@ import { again } from "./again.js";
 import { startAsking } from "./ask.js";
 import { choose } from "./choose.js";
 import { follow } from "./follow.js";
+import { hang, map } from "./map.js";
 import { plan } from "./plan.js";
 import { canRead, drawReader, learn } from "./reader.js";
+import { Replay, controls, filled, playable } from "./replay.js";
 import { headings, report, sameNote } from "./report.js";
 import { headline, stages } from "./stages.js";
 import { blank, reducers, waitsFor, worked } from "./state.js";
 import { contents, parts, pieces, thread } from "./thread.js";
 import { silence } from "./listen.js";
+import { learnSteps, trace } from "./trace.js";
 import { reusable, version } from "./version.js";
 import { work } from "./work.js";
 
@@ -34,7 +38,7 @@ import { work } from "./work.js";
  *  and add it here. It is called after every event. Only the differences reach the page, so whatever
  *  the reader has open, typed or selected stays. A node that a panel keeps between calls and looks
  *  after itself, such as a form, needs a `data-key` that no other node ever has. */
-const PANELS = { notice, plan, choose, report, follow, version, again, work };
+const PANELS = { notice, plan, choose, report, map, follow, version, again, work, trace };
 
 const RESTING = new Set(["done", "failed", "stopped"]);
 const QUIET = 400; // ms without a message, after which the past has been told and news begins
@@ -46,6 +50,7 @@ const PATIENCE = 150; // ms that opening a run waits for its log, so that the pa
 const opened = new Map();
 let run = null; // what the events say so far
 let source, live, settling, retry; // the stream
+let replay = null; // instead of it, while the making of a report is played back
 let hold = 0; // draw nothing until this many events are back, after connecting again
 let target = ""; // the part of the page to go to once it is there
 let opening = () => {}; // to call once there is something to see
@@ -88,6 +93,7 @@ function fresh(listed) {
 export function closeRun() {
   if (!run) return;
   disconnect();
+  endReplay();
   silence();
   if (run.status === "running") remember(run); // for its entry in the list
   run = null;
@@ -111,7 +117,7 @@ function disconnect() {
   clearTimeout(retry);
 }
 
-function connect(listed) {
+function connect(listed, from = stream(listed.id)) {
   const mine = run;
   const settle = () => {
     clearTimeout(settling);
@@ -119,9 +125,9 @@ function connect(listed) {
     if (!live && !RESTING.has(listed.status)) settling = setTimeout(caughtUp, QUIET);
   };
   live = false;
-  source = new EventSource(`/api/runs/${run.id}/events`);
+  source = from;
   source.onopen = () => {
-    live = false; // what was missed while the connection was gone comes first
+    live = Boolean(replay); // what was missed while the connection was gone comes first
     if (mine.offline) setText($("run-error"), ""); // which most likely said that the server is gone
     mine.offline = false;
     settle();
@@ -137,6 +143,7 @@ function connect(listed) {
       return draw(first ? "all" : panel, event.type === "judged" ? SLOWLY : undefined);
     }
     mine.events = Number(lastEventId);
+    if (!replay) mine.log.push(event);
     reducers[event.type]?.(mine, event, event.at && event.at * 1000);
     if (live && event.type === "status") tellList(mine);
     settle();
@@ -144,6 +151,7 @@ function connect(listed) {
   };
   source.addEventListener("end", async () => {
     source.close();
+    if (replay) endReplay();
     if (!RESTING.has(mine.status)) {
       // The server went down in the middle of the work, so the log has no ending.
       try {
@@ -174,8 +182,50 @@ function caughtUp() {
   if (target) setTimeout(() => { goTo(target); target = ""; }, 60);
 }
 
-/** The list of all runs learns from this page how the run is doing. */
-const tellList = (mine) => runs.setStatus(mine.id, mine.status, waitsFor(mine) || null);
+/** The list of all runs learns from this page how the run is doing. What is played back is no news. */
+const tellList = (mine) => !replay && runs.setStatus(mine.id, mine.status, waitsFor(mine) || null);
+
+/* ---------- Playing back how a report was made ---------- */
+
+function watch() {
+  const listed = { ...runs.find(run.id), status: "running" }, { log, answers, kept } = run;
+  const begin = () => Object.assign(run, blank(listed), { replayed: true });
+  disconnect();
+  view.note = null;
+  view.wide = false;
+  replay = new Replay(filled(log), { rewind: begin, changed: steer });
+  replay.after = { log, answers, kept }; // what the page knew, to have it again when it is over
+  view.replays = true;
+  begin();
+  connect(listed, replay); // everything that comes from there is seen to arrive
+  $("sheet").inert = true; // there is nothing to press in the past
+  $("run").classList.add("replays");
+  $("replay").hidden = false;
+  scrollTo(0, 0);
+  view.draw();
+  steer();
+  $("replay").querySelector("button").focus({ preventScroll: true });
+}
+
+/** Draw the controls. The browser no longer takes the place of the slider from its attribute once somebody has moved it. */
+function steer() {
+  if (!replay || $("replay").hidden) return;
+  patch($("replay"), controls(replay, () => { replay.seek(Infinity); replay.finish(); }));
+  $("replay").querySelector("input").value = replay.place;
+}
+
+function endReplay() {
+  if (!replay) return;
+  const { after } = replay;
+  replay.close();
+  replay = null;
+  view.replays = false;
+  Object.assign(run, after, { replayed: false });
+  $("sheet").inert = false;
+  $("run").classList.remove("replays");
+  $("replay").hidden = true;
+  focusTitle();
+}
 
 /** Start the stream over. The page stays as it is until the events are back to where they were. */
 function reconnect() {
@@ -252,6 +302,8 @@ const view = {
   },
   /** Go through the statements to double-check, one after the other. */
   goThrough: ({ detail } = {}) => document.querySelector("#report .doubt .cite")?.onclick({ detail }, "doubts"),
+  watch,
+  replays: false, // whether that is going on
 };
 
 /** The citation whose note is open. */
@@ -358,6 +410,7 @@ function paint() {
   });
   told = live;
   drawReader(run, view);
+  hang();
   fit();
   follows();
   markKin();
@@ -365,10 +418,15 @@ function paint() {
   // citation has the same buttons there.
   if (!focused.isConnected) (focused.id && $(focused.id) ? $(focused.id) : $("title")).focus({ preventScroll: true });
   if (run.events) opening();
+  if (replay) return;
   if (run.report !== null && live && !document.hidden) markRead(run.id);
   if (run.status === "done" && run.report !== null && run.learned !== run.answers.length) { // an answer may bring more
     run.learned = run.answers.length;
     learn(run).then(() => run && view.note && draw());
+  }
+  if (RESTING.has(run.status) && run.stepsOf !== run.events) { // there are more after every stretch of work
+    run.stepsOf = run.events;
+    learnSteps(run).then(() => run && draw());
   }
 }
 
@@ -407,7 +465,8 @@ function byline() {
     run.seconds > 0 && `${duration(run.seconds)} of work`,
     run.tokens > 0 && `${number(run.tokens)} tokens`,
   ].filter(Boolean);
-  return [asked, inWords(run.options), relation, facts?.length > 0 && `${facts.join(", ")}.`];
+  return [asked, inWords(run.options), relation, facts?.length > 0 && `${facts.join(", ")}. `,
+    run.status === "done" && !replay && playable(run.log) && el("button", { type: "button", class: "bare link", onclick: watch }, "Watch how it was made")];
 }
 
 function rail() {
@@ -427,7 +486,7 @@ function rail() {
   $("contents").hidden = !links;
   patch($("contents-list"), links ?? []);
   setText($("rail-toggle"), links ? "Contents" : "The team");
-  $("rail-ask").hidden = run.status !== "done" || !run.sources.length;
+  $("rail-ask").hidden = run.status !== "done" || !run.sources.length || RECORDED;
   $("rail-ask").href = `#${run.id}/follow-up`;
   patch($("thread"), thread(run, list));
 }
@@ -478,6 +537,7 @@ function goTo(part) {
   if (!part) return scrollTo(0, 0);
   const [, n] = part.match(/^h(-?\d+)$/) ?? [], place = $(n ? headings(run)[n]?.id ?? "report" : part);
   if (!place) return;
+  if (view.note && !place.closest(".prose")) view.toggleNote(null); // it belongs to the text, and would lie over the rest
   toggleRail(false);
   for (let box = place.closest("details"); box; box = box.parentElement.closest("details")) box.open = true;
   place.scrollIntoView();
@@ -524,7 +584,7 @@ export function startRunPage() {
     $("sheet").append(el("section", { id: name, class: "panel", tabindex: "-1", hidden: true }));
   }
   runs.watch(keepUp);
-  startAsking(() => run, view);
+  if (!RECORDED) startAsking(() => run, view);
   for (const width of ["(max-width: 29.99em)", "(min-width: 40em)"]) matchMedia(width).addEventListener("change", () => run && draw());
   models.watch(() => run && draw()); // how long the last reports took is known only now
   $("rail-toggle").onclick = () => toggleRail($("rail-toggle").ariaExpanded !== "true");
@@ -533,7 +593,8 @@ export function startRunPage() {
   addEventListener("scroll", () => {
     waiting ??= setTimeout(() => { waiting = null; follows(); }, 100);
   }, { passive: true });
-  addEventListener("resize", () => run && fit(), { passive: true });
+  addEventListener("resize", () => run && (hang(), fit()), { passive: true });
+  new ResizeObserver(() => run && hang()).observe($("map")); // also once its fonts are there
   addEventListener("keydown", (event) => {
     const by = { ArrowLeft: -1, ArrowRight: 1 }[event.key], { altKey, ctrlKey, metaKey } = event;
     if (by && view.note && !altKey && !ctrlKey && !metaKey && event.target.closest?.("#note, #reader, .cite")) {

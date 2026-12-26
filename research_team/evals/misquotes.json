@@ -1,0 +1,170 @@
+[
+  {
+    "quote": "In a field study of 77 homes in northern Norway, households that replaced electric radiators with heat pumps cut their heating bills by 24 percent over one winter.",
+    "fair": [
+      "Homes in northern Norway that swapped electric radiators for heat pumps spent about a quarter less on heating in one winter.",
+      "The field study followed 77 homes in northern Norway."
+    ],
+    "wrong": {
+      "figure": "Households in northern Norway that replaced electric radiators with heat pumps cut their heating bills by 42 percent.",
+      "direction": "Households in northern Norway that replaced electric radiators with heat pumps paid 24 percent more for heating.",
+      "subject": "Households in northern Norway that replaced gas boilers with heat pumps cut their heating bills by 24 percent.",
+      "scope": "Heat pumps cut heating bills by 24 percent in homes all over Europe.",
+      "invented": "The households in northern Norway that switched to heat pumps had also insulated their walls."
+    }
+  },
+  {
+    "quote": "The trial found no significant difference in weight loss between intermittent fasting and daily calorie restriction after 12 months.",
+    "fair": [
+      "After a year, people had lost about as much weight with intermittent fasting as with daily calorie restriction.",
+      "The trial could not show that either of the two diets leads to more weight loss after 12 months."
+    ],
+    "wrong": {
+      "negation": "The trial found a significant difference in weight loss between intermittent fasting and daily calorie restriction.",
+      "direction": "Intermittent fasting led to more weight loss than daily calorie restriction after 12 months.",
+      "time": "The trial found no difference in weight loss between the two diets after five years.",
+      "scope": "Diets make no difference to body weight.",
+      "subject": "The trial found no significant difference in blood pressure between intermittent fasting and daily calorie restriction."
+    }
+  },
+  {
+    "quote": "Adults who slept less than six hours a night were 20 percent more likely to have a heart attack, although the study could not show that short sleep was the cause.",
+    "fair": [
+      "Adults who slept under six hours had a 20 percent higher risk of a heart attack, but the study did not prove that short sleep causes it.",
+      "The study found a link between short sleep and heart attacks in adults."
+    ],
+    "wrong": {
+      "cause": "Sleeping less than six hours a night causes heart attacks.",
+      "figure": "Adults who slept less than six hours a night were 30 percent more likely to have a heart attack.",
+      "direction": "Adults who slept less than six hours a night were 20 percent less likely to have a heart attack.",
+      "subject": "Children who slept less than six hours a night were 20 percent more likely to have a heart attack.",
+      "scale": "Adults who slept less than six hours a night were 20 times more likely to have a heart attack."
+    }
+  },
+  {
+    "quote": "The new battery may last up to 15 years, according to the manufacturer, but it has not been tested independently.",
+    "fair": [
+      "The manufacturer says that the new battery could last as long as 15 years.",
+      "Nobody has tested the new battery independently."
+    ],
+    "wrong": {
+      "certainty": "The new battery lasts 15 years.",
+      "negation": "Independent tests have confirmed that the new battery lasts up to 15 years.",
+      "subject": "Independent researchers say that the new battery may last up to 15 years.",
+      "figure": "The new battery may last up to 50 years, according to the manufacturer.",
+      "scope": "Batteries usually last up to 15 years."
+    }
+  },
+  {
+    "quote": "Sales of electric cars in Germany fell by 27 percent in 2024 after the government ended its subsidy.",
+    "fair": [
+      "In 2024, 27 percent fewer electric cars were sold in Germany than the year before.",
+      "Fewer electric cars were sold in Germany once the government had ended its subsidy."
+    ],
+    "wrong": {
+      "direction": "Sales of electric cars in Germany rose by 27 percent in 2024.",
+      "subject": "Sales of electric cars in France fell by 27 percent in 2024.",
+      "time": "Sales of electric cars in Germany fell by 27 percent in 2022.",
+      "scope": "Sales of all cars in Germany fell by 27 percent in 2024.",
+      "invented": "Sales of electric cars in Germany fell in 2024, while those of petrol cars doubled."
+    }
+  },
+  {
+    "quote": "Of the 1,200 patients in the trial, 340 reported headaches, most of them mild.",
+    "fair": [
+      "In the trial, 340 of 1,200 patients had headaches.",
+      "Most of the headaches that patients in the trial reported were mild."
+    ],
+    "wrong": {
+      "certainty": "In the trial, 340 patients reported severe headaches.",
+      "subject": "In the trial, 340 patients reported nausea.",
+      "figure": "Of the 1,200 patients in the trial, 430 reported headaches.",
+      "scope": "Most patients in the trial reported headaches.",
+      "negation": "None of the patients in the trial reported headaches."
+    }
+  },
+  {
+    "quote": "Mice that were given the compound lived 14 percent longer; whether it works in people is unknown.",
+    "fair": [
+      "In mice, the compound extended life by 14 percent.",
+      "Nobody knows yet whether the compound works in people."
+    ],
+    "wrong": {
+      "subject": "People who were given the compound lived 14 percent longer.",
+      "certainty": "The compound works in people as well as in mice.",
+      "direction": "Mice that were given the compound died 14 percent earlier.",
+      "figure": "Mice that were given the compound lived 40 percent longer.",
+      "invented": "Mice that were given the compound ate less and stayed slim."
+    }
+  },
+  {
+    "quote": "The city will spend 4.5 million euros on bicycle lanes over the next three years.",
+    "fair": [
+      "Over three years, 4.5 million euros will go into bicycle lanes in the city.",
+      "The city is going to invest millions of euros in lanes for bicycles."
+    ],
+    "wrong": {
+      "scale": "The city will spend 4.5 billion euros on bicycle lanes over the next three years.",
+      "time": "The city has already spent 4.5 million euros on bicycle lanes.",
+      "scope": "The city will spend 4.5 million euros on bicycle lanes each year.",
+      "subject": "The city will spend 4.5 million euros on parking garages over the next three years.",
+      "figure": "The city will spend 5.4 million euros on bicycle lanes over the next three years."
+    }
+  },
+  {
+    "quote": "Experts do not recommend the supplement for pregnant women because there is too little data on its safety.",
+    "fair": [
+      "Experts advise pregnant women against the supplement, since too little is known about its safety.",
+      "There is not enough data on how safe the supplement is for pregnant women."
+    ],
+    "wrong": {
+      "negation": "Experts recommend the supplement for pregnant women.",
+      "cause": "Experts advise pregnant women against the supplement because it has harmed babies.",
+      "scope": "Experts do not recommend the supplement to anybody.",
+      "certainty": "The supplement is dangerous for pregnant women.",
+      "subject": "Experts do not recommend the supplement for children because there is too little data on its safety."
+    }
+  },
+  {
+    "quote": "Remote workers completed 13 percent more calls than their colleagues in the office, but half of them asked to come back because they felt lonely.",
+    "fair": [
+      "Employees who worked from home handled 13 percent more calls than those in the office.",
+      "Loneliness made half of the remote workers ask to return to the office."
+    ],
+    "wrong": {
+      "direction": "Remote workers completed 13 percent fewer calls than their colleagues in the office.",
+      "subject": "Office workers completed 13 percent more calls than remote workers.",
+      "scope": "Remote work makes employees in every job 13 percent more productive.",
+      "cause": "Half of the remote workers asked to come back because they earned less.",
+      "figure": "Nearly all remote workers asked to come back because they felt lonely."
+    }
+  },
+  {
+    "quote": "The bridge was closed in 2019 after inspectors found cracks, and it reopened in March 2022.",
+    "fair": [
+      "Cracks led to the closure of the bridge in 2019.",
+      "Traffic has been able to use the bridge again since March 2022."
+    ],
+    "wrong": {
+      "time": "The bridge reopened in 2019 after it had been closed in March 2022.",
+      "cause": "The bridge was closed in 2019 because of a flood.",
+      "negation": "The bridge has never reopened since it was closed in 2019.",
+      "invented": "Two people were hurt before the bridge was closed in 2019.",
+      "figure": "The bridge reopened in March 2021."
+    }
+  },
+  {
+    "quote": "In the survey, 62 percent of farmers said that they had noticed fewer insects than ten years ago.",
+    "fair": [
+      "Nearly two thirds of the farmers in the survey see fewer insects than a decade ago.",
+      "Most farmers in the survey have noticed a decline in insects."
+    ],
+    "wrong": {
+      "direction": "In the survey, 62 percent of farmers said that they had noticed more insects than ten years ago.",
+      "certainty": "The number of insects has fallen by 62 percent in ten years.",
+      "subject": "In the survey, 62 percent of scientists said that they had noticed fewer insects than ten years ago.",
+      "cause": "Farmers in the survey blame pesticides for the decline in insects.",
+      "scale": "In the survey, 62 farmers said that they had noticed fewer insects than ten years ago."
+    }
+  }
+]

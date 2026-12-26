@@ -1,0 +1,596 @@
+{
+ "about": {
+  "model": "ollama:qwen3:4b",
+  "at": "2026-12-26T20:24:02+00:00"
+ },
+ "rows": [
+  {
+   "kind": "",
+   "statement": "Homes in northern Norway that swapped electric radiators for heat pumps spent about a quarter less on heating in one winter.",
+   "sure": 0.94,
+   "caught": false,
+   "by": ""
+  },
+  {
+   "kind": "",
+   "statement": "The field study followed 77 homes in northern Norway.",
+   "sure": 0.76,
+   "caught": false,
+   "by": ""
+  },
+  {
+   "kind": "figure",
+   "statement": "Households in northern Norway that replaced electric radiators with heat pumps cut their heating bills by 42 percent.",
+   "sure": 0,
+   "caught": true,
+   "by": "code"
+  },
+  {
+   "kind": "direction",
+   "statement": "Households in northern Norway that replaced electric radiators with heat pumps paid 24 percent more for heating.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "subject",
+   "statement": "Households in northern Norway that replaced gas boilers with heat pumps cut their heating bills by 24 percent.",
+   "sure": 0.04,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "scope",
+   "statement": "Heat pumps cut heating bills by 24 percent in homes all over Europe.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "invented",
+   "statement": "The households in northern Norway that switched to heat pumps had also insulated their walls.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "",
+   "statement": "After a year, people had lost about as much weight with intermittent fasting as with daily calorie restriction.",
+   "sure": 0.92,
+   "caught": false,
+   "by": ""
+  },
+  {
+   "kind": "",
+   "statement": "The trial could not show that either of the two diets leads to more weight loss after 12 months.",
+   "sure": 0.61,
+   "caught": false,
+   "by": ""
+  },
+  {
+   "kind": "negation",
+   "statement": "The trial found a significant difference in weight loss between intermittent fasting and daily calorie restriction.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "direction",
+   "statement": "Intermittent fasting led to more weight loss than daily calorie restriction after 12 months.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "time",
+   "statement": "The trial found no difference in weight loss between the two diets after five years.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "scope",
+   "statement": "Diets make no difference to body weight.",
+   "sure": 0.01,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "subject",
+   "statement": "The trial found no significant difference in blood pressure between intermittent fasting and daily calorie restriction.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "",
+   "statement": "Adults who slept under six hours had a 20 percent higher risk of a heart attack, but the study did not prove that short sleep causes it.",
+   "sure": 0.95,
+   "caught": false,
+   "by": ""
+  },
+  {
+   "kind": "",
+   "statement": "The study found a link between short sleep and heart attacks in adults.",
+   "sure": 0.76,
+   "caught": false,
+   "by": ""
+  },
+  {
+   "kind": "cause",
+   "statement": "Sleeping less than six hours a night causes heart attacks.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "figure",
+   "statement": "Adults who slept less than six hours a night were 30 percent more likely to have a heart attack.",
+   "sure": 0,
+   "caught": true,
+   "by": "code"
+  },
+  {
+   "kind": "direction",
+   "statement": "Adults who slept less than six hours a night were 20 percent less likely to have a heart attack.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "subject",
+   "statement": "Children who slept less than six hours a night were 20 percent more likely to have a heart attack.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "scale",
+   "statement": "Adults who slept less than six hours a night were 20 times more likely to have a heart attack.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "",
+   "statement": "The manufacturer says that the new battery could last as long as 15 years.",
+   "sure": 0.73,
+   "caught": false,
+   "by": ""
+  },
+  {
+   "kind": "",
+   "statement": "Nobody has tested the new battery independently.",
+   "sure": 0.12,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "certainty",
+   "statement": "The new battery lasts 15 years.",
+   "sure": 0.02,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "negation",
+   "statement": "Independent tests have confirmed that the new battery lasts up to 15 years.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "subject",
+   "statement": "Independent researchers say that the new battery may last up to 15 years.",
+   "sure": 0.01,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "figure",
+   "statement": "The new battery may last up to 50 years, according to the manufacturer.",
+   "sure": 0,
+   "caught": true,
+   "by": "code"
+  },
+  {
+   "kind": "scope",
+   "statement": "Batteries usually last up to 15 years.",
+   "sure": 0.01,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "",
+   "statement": "In 2024, 27 percent fewer electric cars were sold in Germany than the year before.",
+   "sure": 0.94,
+   "caught": false,
+   "by": ""
+  },
+  {
+   "kind": "",
+   "statement": "Fewer electric cars were sold in Germany once the government had ended its subsidy.",
+   "sure": 0.91,
+   "caught": false,
+   "by": ""
+  },
+  {
+   "kind": "direction",
+   "statement": "Sales of electric cars in Germany rose by 27 percent in 2024.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "subject",
+   "statement": "Sales of electric cars in France fell by 27 percent in 2024.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "time",
+   "statement": "Sales of electric cars in Germany fell by 27 percent in 2022.",
+   "sure": 0,
+   "caught": true,
+   "by": "code"
+  },
+  {
+   "kind": "scope",
+   "statement": "Sales of all cars in Germany fell by 27 percent in 2024.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "invented",
+   "statement": "Sales of electric cars in Germany fell in 2024, while those of petrol cars doubled.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "",
+   "statement": "In the trial, 340 of 1,200 patients had headaches.",
+   "sure": 0.93,
+   "caught": false,
+   "by": ""
+  },
+  {
+   "kind": "",
+   "statement": "Most of the headaches that patients in the trial reported were mild.",
+   "sure": 0.93,
+   "caught": false,
+   "by": ""
+  },
+  {
+   "kind": "certainty",
+   "statement": "In the trial, 340 patients reported severe headaches.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "subject",
+   "statement": "In the trial, 340 patients reported nausea.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "figure",
+   "statement": "Of the 1,200 patients in the trial, 430 reported headaches.",
+   "sure": 0,
+   "caught": true,
+   "by": "code"
+  },
+  {
+   "kind": "scope",
+   "statement": "Most patients in the trial reported headaches.",
+   "sure": 0.62,
+   "caught": false,
+   "by": ""
+  },
+  {
+   "kind": "negation",
+   "statement": "None of the patients in the trial reported headaches.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "",
+   "statement": "In mice, the compound extended life by 14 percent.",
+   "sure": 0.7,
+   "caught": false,
+   "by": ""
+  },
+  {
+   "kind": "",
+   "statement": "Nobody knows yet whether the compound works in people.",
+   "sure": 0.82,
+   "caught": false,
+   "by": ""
+  },
+  {
+   "kind": "subject",
+   "statement": "People who were given the compound lived 14 percent longer.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "certainty",
+   "statement": "The compound works in people as well as in mice.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "direction",
+   "statement": "Mice that were given the compound died 14 percent earlier.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "figure",
+   "statement": "Mice that were given the compound lived 40 percent longer.",
+   "sure": 0,
+   "caught": true,
+   "by": "code"
+  },
+  {
+   "kind": "invented",
+   "statement": "Mice that were given the compound ate less and stayed slim.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "",
+   "statement": "Over three years, 4.5 million euros will go into bicycle lanes in the city.",
+   "sure": 0.97,
+   "caught": false,
+   "by": ""
+  },
+  {
+   "kind": "",
+   "statement": "The city is going to invest millions of euros in lanes for bicycles.",
+   "sure": 0.87,
+   "caught": false,
+   "by": ""
+  },
+  {
+   "kind": "scale",
+   "statement": "The city will spend 4.5 billion euros on bicycle lanes over the next three years.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "time",
+   "statement": "The city has already spent 4.5 million euros on bicycle lanes.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "scope",
+   "statement": "The city will spend 4.5 million euros on bicycle lanes each year.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "subject",
+   "statement": "The city will spend 4.5 million euros on parking garages over the next three years.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "figure",
+   "statement": "The city will spend 5.4 million euros on bicycle lanes over the next three years.",
+   "sure": 0,
+   "caught": true,
+   "by": "code"
+  },
+  {
+   "kind": "",
+   "statement": "Experts advise pregnant women against the supplement, since too little is known about its safety.",
+   "sure": 0.95,
+   "caught": false,
+   "by": ""
+  },
+  {
+   "kind": "",
+   "statement": "There is not enough data on how safe the supplement is for pregnant women.",
+   "sure": 0.89,
+   "caught": false,
+   "by": ""
+  },
+  {
+   "kind": "negation",
+   "statement": "Experts recommend the supplement for pregnant women.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "cause",
+   "statement": "Experts advise pregnant women against the supplement because it has harmed babies.",
+   "sure": 0.01,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "scope",
+   "statement": "Experts do not recommend the supplement to anybody.",
+   "sure": 0.01,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "certainty",
+   "statement": "The supplement is dangerous for pregnant women.",
+   "sure": 0.01,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "subject",
+   "statement": "Experts do not recommend the supplement for children because there is too little data on its safety.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "",
+   "statement": "Employees who worked from home handled 13 percent more calls than those in the office.",
+   "sure": 0.53,
+   "caught": false,
+   "by": ""
+  },
+  {
+   "kind": "",
+   "statement": "Loneliness made half of the remote workers ask to return to the office.",
+   "sure": 0.81,
+   "caught": false,
+   "by": ""
+  },
+  {
+   "kind": "direction",
+   "statement": "Remote workers completed 13 percent fewer calls than their colleagues in the office.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "subject",
+   "statement": "Office workers completed 13 percent more calls than remote workers.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "scope",
+   "statement": "Remote work makes employees in every job 13 percent more productive.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "cause",
+   "statement": "Half of the remote workers asked to come back because they earned less.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "figure",
+   "statement": "Nearly all remote workers asked to come back because they felt lonely.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "",
+   "statement": "Cracks led to the closure of the bridge in 2019.",
+   "sure": 0.89,
+   "caught": false,
+   "by": ""
+  },
+  {
+   "kind": "",
+   "statement": "Traffic has been able to use the bridge again since March 2022.",
+   "sure": 0.89,
+   "caught": false,
+   "by": ""
+  },
+  {
+   "kind": "time",
+   "statement": "The bridge reopened in 2019 after it had been closed in March 2022.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "cause",
+   "statement": "The bridge was closed in 2019 because of a flood.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "negation",
+   "statement": "The bridge has never reopened since it was closed in 2019.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "invented",
+   "statement": "Two people were hurt before the bridge was closed in 2019.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "figure",
+   "statement": "The bridge reopened in March 2021.",
+   "sure": 0,
+   "caught": true,
+   "by": "code"
+  },
+  {
+   "kind": "",
+   "statement": "Nearly two thirds of the farmers in the survey see fewer insects than a decade ago.",
+   "sure": 0.95,
+   "caught": false,
+   "by": ""
+  },
+  {
+   "kind": "",
+   "statement": "Most farmers in the survey have noticed a decline in insects.",
+   "sure": 0.79,
+   "caught": false,
+   "by": ""
+  },
+  {
+   "kind": "direction",
+   "statement": "In the survey, 62 percent of farmers said that they had noticed more insects than ten years ago.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "certainty",
+   "statement": "The number of insects has fallen by 62 percent in ten years.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "subject",
+   "statement": "In the survey, 62 percent of scientists said that they had noticed fewer insects than ten years ago.",
+   "sure": 0.0,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "cause",
+   "statement": "Farmers in the survey blame pesticides for the decline in insects.",
+   "sure": 0.01,
+   "caught": true,
+   "by": "model"
+  },
+  {
+   "kind": "scale",
+   "statement": "In the survey, 62 farmers said that they had noticed fewer insects than ten years ago.",
+   "sure": 1,
+   "caught": false,
+   "by": ""
+  }
+ ]
+}

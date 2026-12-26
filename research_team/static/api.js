@@ -33,6 +33,12 @@ export async function api(path, options = {}) {
   return body ? JSON.parse(body) : null;
 }
 
+/** The events of a run, as they happen. */
+export const stream = (id) => new EventSource(`/api/runs/${id}/events`);
+
+/** Where a file of a run can be saved from. */
+export const file = (id, name) => `/api/runs/${id}/${name}`;
+
 export const post = (path, json) => api(path, { method: "POST", json });
 export const remove = (path) => api(path, { method: "DELETE" });
 
