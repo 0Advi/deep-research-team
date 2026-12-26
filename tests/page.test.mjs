@@ -56,7 +56,7 @@ const { markUp } = await load("run/reader");
 const { unanswered } = await load("run/table");
 const { claims, copies, falls, holds, leaning, spread, verdict } = await load("run/map");
 const { Replay, filled, playable, timed } = await load("run/replay");
-const { clock, lanes, moment, recorded, rowsOf, shares, told } = await load("run/trace");
+const { clock, lanes, moment, recorded, rowsOf, shares, told, trace } = await load("run/trace");
 const { hits } = await load("palette");
 const { citedIn, prose, report: reportOf } = await load("run/report");
 const { icon } = await load("icons");
@@ -441,6 +441,28 @@ test("a replay stops, goes on, goes back and tells when it is over", async () =>
   assert.deepEqual([heard.length, over, replay.place], [4, 1, 3]);
   replay.play();
   assert.equal(replay.playing, false); // it is over
+});
+
+test("a step opens with the words of the model, and says so if they can't be had", async () => {
+  const run = { id: "r", status: "done", steps: [{ id: "s1", kind: "model", name: "small", who: "plan", lane: "", start: 0, end: 4, input: 10, output: 5 }] };
+  let page;
+  const view = { draw: () => { page = el_("div", trace(run, view).flat(9).filter(Boolean)); } };
+  const bar = () => { const box = create("div"); box.append(...trace(run, view).flat(9).filter(Boolean)); return box.querySelector(".bar"); };
+  const answers = (ok, body) => { globalThis.fetch = async () => ({ ok, status: ok ? 200 : 500, text: async () => JSON.stringify(body) }); };
+  const settled = () => new Promise((resolve) => { setTimeout(resolve, 5); });
+  const before = globalThis.fetch;
+  answers(false, { detail: "No" });
+  bar().onclick();
+  assert.match(page, /One moment/);
+  await settled();
+  assert.match(page, /could not be loaded/);
+  bar().onclick(); // closed
+  assert.doesNotMatch(page, /could not be loaded|One moment/);
+  answers(true, { asked: [{ role: "human", text: "Is it true?" }], said: "Yes" });
+  bar().onclick();
+  await settled();
+  assert.match(page, /Is it true\?.*What it answered.*Yes/s);
+  globalThis.fetch = before;
 });
 
 test("a page that gives orders is named, and what it said is there to see", () => {
