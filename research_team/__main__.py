@@ -35,18 +35,15 @@ def arguments() -> argparse.Namespace:
     return parser.parse_args()
 
 
-async def serve(server: uvicorn.Server, address: str | None) -> None:
-    async def greet() -> None:
-        while not server.started:
-            await asyncio.sleep(0.1)
-        await asyncio.to_thread(webbrowser.open, address)
+class Server(uvicorn.Server):
+    """Opens the page in the browser, if it has an address for that, once the app can answer."""
 
-    greeting = asyncio.create_task(greet()) if address else None
-    try:
-        await server.serve()
-    finally:
-        if greeting:
-            greeting.cancel()
+    address = ""
+
+    async def startup(self, *args, **more) -> None:
+        await super().startup(*args, **more)
+        if self.started and self.address:
+            await asyncio.to_thread(webbrowser.open, self.address)
 
 
 def main() -> None:
@@ -59,14 +56,10 @@ def main() -> None:
             "Other computers could reach the app at this address, so it needs a password first. "
             "Run: python -m research_team.password"
         )
-    config = uvicorn.Config(
-        create_app(settings),
-        host=settings.bind_host,
-        port=args.port,
-        timeout_graceful_shutdown=2,
-    )
-    address = f"http://localhost:{args.port}" if args.open else None
-    asyncio.run(serve(uvicorn.Server(config), address))
+    app, host = create_app(settings), settings.bind_host
+    server = Server(uvicorn.Config(app, host=host, port=args.port, timeout_graceful_shutdown=2))
+    server.address = f"http://localhost:{args.port}" if args.open else ""
+    server.run()
 
 
 if __name__ == "__main__":
