@@ -12,9 +12,10 @@
 A team of AI agents that researches a question on the web, writes a report, and **proves every statement in it**. It
 runs on a laptop with 8 GB of memory, with a free model of 2.5 GB, and only its searches leave that laptop.
 
-<!-- demo -->
 <p align="center">
-  <img alt="A question is asked, the team searches and reads, the fact checker inks what has passed, and a citation opens the quote behind it." src="docs/pictures/demo.webp" width="960">
+  <img alt="A question is asked. Four researchers search and read, the fact checker inks what has passed, a citation opens the quote behind it, and two sources are taken away to see what falls without them." src="docs/pictures/demo.webp" width="960">
+  <br>
+  <sub>Eight minutes of real research on that laptop, shortened to half a minute.</sub>
 </p>
 
 ## Why
@@ -46,7 +47,7 @@ that laptop, and a report on three questions 5.5 minutes.
 
 <table>
 <tr>
-<td width="50%"><img alt="A drawing of a report: lines lead from its sources to its statements. One source is taken away, and three statements have fallen." src="docs/pictures/map.webp"></td>
+<td width="50%"><img alt="A drawing of a report: lines lead from its sources to its statements. Two sources are taken away, and two statements have fallen." src="docs/pictures/map.webp"></td>
 <td width="50%"><img alt="A time line of all agents, with each call of the model, each search and each page." src="docs/pictures/trace.webp"></td>
 </tr>
 <tr>
@@ -55,7 +56,7 @@ that laptop, and a report on three questions 5.5 minutes.
 </tr>
 <tr>
 <td><img alt="A citation is open: below the text stands the quote behind it, marked in yellow, with what comes before and after it." src="docs/pictures/note.webp"></td>
-<td><img alt="The research played back: the fact checker is at statement 4 of 15, and what has passed is inked." src="docs/pictures/replay.webp"></td>
+<td><img alt="The research played back: the fact checker is at statement 6 of 12, and what has passed is inked." src="docs/pictures/replay.webp"></td>
 </tr>
 <tr>
 <td><b>Open the quote.</b> Every number shows the very words behind a statement, in their place on the page. The arrows lead through all of them.</td>
