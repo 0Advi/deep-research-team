@@ -28,7 +28,7 @@ from .graph import MEMORY
 from .models import Models
 from .researcher import Deps
 from .trace import CONTENTS, Recorder, Traces, export
-from .verify import cited_numbers, quote_in_text, strip_unknown_citations
+from .verify import cited_numbers, quote_in_text, ranges_spelled_out, strip_unknown_citations
 from .web import FetchError
 
 log = logging.getLogger(__name__)
@@ -290,6 +290,7 @@ class RunManager:
             data = {"follow_up": question, "findings": [*more, *findings], "sources": sources}
             async for part in deps.llm.write(prompts.system(prompts.ANSWER), user, data):
                 text = "" if part is None else text + part
+            text = ranges_spelled_out(text)
             text = strip_unknown_citations(text, max(s["n"] for s in sources)).strip()
             if not text:
                 raise ModelOutputError("The model returned an empty answer.")

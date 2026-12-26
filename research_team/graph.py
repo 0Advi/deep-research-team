@@ -54,6 +54,7 @@ from .verify import (
     is_copy,
     number_sources,
     quote_instead,
+    ranges_spelled_out,
     replace_statement,
     strip_unknown_citations,
     unsupported_numbers,
@@ -521,6 +522,7 @@ async def write(state: ResearchState, runtime: Runtime[Deps]) -> dict:
         else:
             draft += text
             emit("draft", text=text)
+    draft = ranges_spelled_out(draft)
     if runtime.context.llm.small:
         # It likes to end with open questions, also if there are none.
         draft = cite_quotes(draft if state["gaps"] else without_end(draft), sources)

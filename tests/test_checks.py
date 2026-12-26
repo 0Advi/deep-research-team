@@ -23,6 +23,7 @@ from research_team.verify import (
     number_sources,
     quote_in_text,
     quote_instead,
+    ranges_spelled_out,
     replace_statement,
     strip_unknown_citations,
     tidy_findings,
@@ -400,6 +401,14 @@ def test_a_list_of_findings_has_a_limit_but_a_longer_one_is_still_valid():
     one = {"claim": "c", "quote": "q", "source": "E1", "confidence": "high"}
     assert Extraction.model_json_schema()["properties"]["findings"]["maxItems"] == 8
     assert len(Extraction(findings=[one] * 9).findings) == 9
+
+
+def test_a_range_of_citations_names_each_of_them():
+    assert ranges_spelled_out("It works [1-3]. So [2] and [4 – 5].") == (
+        "It works [1, 2, 3]. So [2] and [4, 5]."
+    )
+    others = "In winter [2019-2020] and [7-3] and [1-40]"
+    assert ranges_spelled_out(others) == others
 
 
 def test_quotes_that_were_given_the_same_claim_speak_for_themselves():

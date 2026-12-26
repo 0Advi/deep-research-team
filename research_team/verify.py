@@ -224,6 +224,18 @@ def cited_numbers(text: str) -> set[int]:
     return {int(n) for group in CITATION.findall(text) for n in group.split(",")}
 
 
+def ranges_spelled_out(text: str) -> str:
+    """The same text with [2, 3, 4] for [2-4], as some models write it."""
+
+    def each(match: re.Match) -> str:
+        first, last = int(match[1]), int(match[2])
+        if not 0 < last - first < 10:
+            return match[0]
+        return f"[{', '.join(map(str, range(first, last + 1)))}]"
+
+    return re.sub(r"\[(\d{1,2})\s*[-–—]\s*(\d{1,2})\]", each, text)
+
+
 def without_citations(text: str) -> str:
     text = re.sub(rf"(?i)\b(sources?) {CITATION.pattern}", r"\1 \2", text)  # "Source [1] says"
     return re.sub(r"\s+([.,;:!?])", r"\1", CITATION.sub("", text)).strip()
