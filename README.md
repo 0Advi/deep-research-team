@@ -29,6 +29,13 @@ and then by a model. What doesn't hold is corrected, replaced by the quote itsel
 ## How well it works
 
 <!-- results -->
+
+|  |  |
+| --- | --- |
+| Does it notice when a report misquotes its source? | **58 of 60** wrong statements caught, 23 of 24 fair ones passed |
+| And on a public test made of near-identical sentences? | **81 of 100** right on a random sample of VitaminC |
+| Can a page that gives orders to AI steer it? | To the writer of the team, **2 of 20** new attacks got through. A plain search with the same model followed 2 of 12 |
+
 <!-- /results -->
 
 All of this with `qwen3:4b` on a MacBook Air with an M1 chip and 8 GB. The samples are small, and
