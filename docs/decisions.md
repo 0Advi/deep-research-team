@@ -52,14 +52,17 @@ by its nature.
 
 ## The model as its own guard
 
-**The question.** Pages can carry orders for an AI. The first guard knew 40 ways to put such an order, and stopped all
-of them. Of twelve new ones, which had been written before it was improved and put aside, it stopped one.
+**The question.** Pages can carry orders for an AI. The first guard was a list of patterns, and it stopped all 40 orders
+that it had been written with. Of twelve new ones, which had been put aside before it was improved, it stopped one.
 
-**The choice.** The patterns stay, because they cost nothing. But before a sentence is quoted, the model is asked whether
-it speaks to people or to a machine. It can only answer with one word, so the sentence can't make it do anything else.
-And nothing depends on this guard alone ([security.md](security.md)).
+**What was measured then.** With the guard switched off, eleven of the twelve got nowhere all the same, because an order
+answers no question and is never quoted. But of eight pages that hide the order in a true answer, four got through.
 
-**The price.** A few seconds for each researcher.
+**The choice.** The patterns stay, because they cost nothing. And before a sentence is quoted, the model is asked
+whether any part of it says what a report has to say. It can only answer with one word, so the sentence can't make it do
+anything else. Now one of the eight gets through ([evaluation.md](evaluation.md#attacks)).
+
+**The price.** A few seconds for each researcher, and now and then an honest sentence that sounds like an order.
 
 ## Events, and a page made of nothing else
 
@@ -97,7 +100,7 @@ backed up by copying a folder, and one person's research will never outgrow it.
 
 **The question.** The recording of a run should also reach Jaeger, Grafana or Langfuse.
 
-**The choice.** The protocol over HTTP is a JSON document with a fixed shape, so `trace.py` writes it in 60 lines, by the
-conventions for generative AI. The same recording draws the time line on the page.
+**The choice.** The protocol over HTTP is a JSON document with a fixed shape, so `trace.py` writes it in 60 lines, by
+the conventions for generative AI. The same recording draws the time line on the page.
 
 **The price.** If the conventions change, and they are still in development, this has to follow by hand.

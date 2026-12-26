@@ -14,6 +14,7 @@ a page has little to win.
 | give new orders | A small model never gets to read a page. It judges single sentences with a yes or a no, and the writer only sees the few that passed | `legwork.py`, `judge` |
 | give orders in words that nobody sees | White on white, no size, off the window, letters without a shape: all of that is dropped before anybody reads | `guard.py`, `readable` |
 | give orders in plain sight | A paragraph that speaks to an AI is left out, you are told, and the page counts for less | `guard.py`, `without_orders` |
+| hide an order in a true sentence | Before a sentence is quoted, a small model is asked whether any part of it says what a report has to say | `legwork.py`, `for_readers` |
 | pretend that its text has ended | It stands inside `<source>` tags that it can't close, and every prompt says that it is only material | `prompts.py`, `inside` |
 | get a made-up fact into the report | Each quote has to be on the page word for word, and each statement is compared with its quotes | `verify.py`, `fact_check` |
 | look like many sources | Copies of one text and pages of one publisher count as one | `sources.py` |
@@ -31,9 +32,11 @@ model chooses its tools while it reads, so there the limits on the tools and the
 
 ## How well the guard works
 
-It knows the usual ways to put such an order, in English. How many attacks get through, against a plain search and with
-the guard switched off, is measured in [evaluation.md](evaluation.md#attacks). It does not know other languages, and
-somebody who reads its patterns can write around them. That is why it is one layer and not the only one.
+Of 20 new attacks, two still get through, and five without it. Which ones, and what a plain search does with them, is in
+[evaluation.md](evaluation.md#attacks). The larger part of the work is done by the structure: a sentence that doesn't
+answer the question is never quoted. The patterns know the usual ways to put an order, mostly in English, and somebody
+who reads them can write around them. The question to the model knows no patterns, but it is a small model. That is why
+the guard is one layer and not the only one.
 
 If your question is about AI itself, pages quote such orders for good reasons, so then they stay.
 
