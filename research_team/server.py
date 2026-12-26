@@ -324,13 +324,17 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
             "documents": await asyncio.to_thread(library.find, body.words),
         }
 
+    @app.get("/api/runs/{run_id}/pages")
+    async def list_pages(run_id: RunId, manager: Runs):
+        """The numbers of the sources whose text can be read here."""
+        return sorted(await manager.pages(run_id))
+
     @app.get("/api/runs/{run_id}/pages/{n}")
     async def read_source(run_id: RunId, n: int, manager: Runs):
         """The page behind a source of a report, as the team has read it."""
-        page = await manager.page(run_id, n)
-        if not page:
-            raise HTTPException(404, "This page was not kept. Open it on the web.")
-        return page
+        if page := (await manager.pages(run_id)).get(n):
+            return page
+        raise HTTPException(404, "This page was not kept. Open it on the web.")
 
     @app.put("/api/settings", status_code=204)
     async def change_settings(body: Preferences, manager: Runs):

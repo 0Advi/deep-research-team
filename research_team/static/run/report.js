@@ -1,14 +1,16 @@
 /** The report: text on the left, and in the margin where each part comes from. */
 
 import { post } from "../api.js";
-import { act, el } from "../dom.js";
-import { plural, when } from "../format.js";
+import { act, el, textOf } from "../dom.js";
+import { duration, plural, when } from "../format.js";
 import { icon, sign } from "../icons.js";
+import { begins } from "./ask.js";
 import { disputes } from "./disputes.js";
 import { note, origin, sourceList } from "./evidence.js";
 import { glance } from "./glance.js";
 import { blocks, write } from "./markdown.js";
 import { checking } from "./state.js";
+import { chosen, fits, open, table as matrix, views } from "./table.js";
 
 /** Whether two notes belong to one citation: the one at this place in a row of a text. */
 export const sameNote = (a, b) => Boolean(a && b) && ["scope", "row", "at"].every((key) => a[key] === b[key]);
@@ -26,7 +28,7 @@ export function prose(run, view, scope, text, { doubts = [], passed, sources = r
     const cited = new Map(); // number of a source -> the note of its first citation here
     let count = 0, shown = null;
     const cite = (n, statement, clause) => {
-      const mine = { scope, row: key, at: count, n, statement, clause, why: reasons.get(statement) }, open = sameNote(view.note, mine);
+      const mine = { scope, row: key, at: count, n, statement, clause, why: reasons.get(statement), sources }, open = sameNote(view.note, mine);
       count += 1;
       if (open) shown = mine;
       if (!cited.has(n)) cited.set(n, mine);
@@ -35,17 +37,18 @@ export function prose(run, view, scope, text, { doubts = [], passed, sources = r
         // The keyboard presses without a click, and then it wants to go on inside the note.
         onclick: ({ detail } = {}, walk = "") => view.toggleNote(mine, { walk, keys: detail === 0 }) }, n);
     };
-    const cell = Array.isArray(content) ? table(content, cite)
+    const cell = Array.isArray(content) ? cells(content, cite)
       : write(el(tag, { dir: "auto", ...props }), content, cite, { doubts: ids, passed });
     const marks = [...cell.querySelectorAll(".doubt")];
     const objections = doubts.map((doubt, i) => ({ ...doubt, kin: `${scope}-doubt-${i}` }))
       .filter(({ kin, reason }) => reason && marks.some((mark) => mark.id === kin));
     return el("div", { class: `row ${className}`, "data-key": key },
       cell,
-      shown && note(run, shown, sources, view),
+      shown && !view.wide && note(run, shown, view),
       el("div", { class: "side" },
         objections.length > 0 && el("div", { class: "reasons" },
           objections.map(({ reason, kin }) => el("p", { class: "objection", "data-kin": kin }, reason))),
+        run.status === "done" && asked(run, cell),
         // The same as the citations in the text, for the eye and the mouse. Keyboards and screen
         // readers already have those, so these stay out of their way.
         el("ul", { class: "refs", "aria-hidden": "true" }, [...cited].sort(([a], [b]) => a - b).map(([n, first]) => {
@@ -72,12 +75,21 @@ export function prose(run, view, scope, text, { doubts = [], passed, sources = r
   });
 }
 
+/** What was asked about words that begin in this part of a text. It leads to the answer. */
+function asked(run, cell) {
+  const here = ({ about }) => about && begins(textOf(cell), about);
+  return [run.answers.map((answer, i) => here(answer) && el("a", { class: "asked-here", href: `#${run.id}/answer-${i}`, "data-key": `asked-${i}` },
+    icon("ask"), el("span", { dir: "auto" }, answer.question))),
+  run.asking && here(run.asking) && el("p", { class: "asked-here", "data-key": "asking" }, icon("ask"),
+    el("span", {}, "Answering, ", el("time", { "data-since": run.asking.since }, duration(0))))];
+}
+
 // Tables and code scroll sideways if they are wider than the text, so the keyboard must be able to reach them.
-const table = ([head, ...rows], cite) => el("div",
+const cells = ([head, ...rows], cite) => el("div",
   { class: "table", role: "group", "aria-label": "Table", tabindex: "0" },
   el("table", {},
     el("thead", {}, el("tr", {}, head.map((cell) => write(el("th", { scope: "col" }), cell, cite)))),
-    el("tbody", {}, rows.map((cells) => el("tr", {}, cells.map((cell) => write(el("td"), cell, cite)))))));
+    el("tbody", {}, rows.map((row) => el("tr", {}, row.map((cell) => write(el("td"), cell, cite)))))));
 
 /** The headings of the report, as [{ id, text, deep }]. */
 export const headings = (run) => blocks(run.report ?? "").flatMap((block, i) =>
@@ -123,11 +135,11 @@ export function report(run, view) {
       run.disagreements.length > 0 && el("section", { id: "disputes", tabindex: "-1", "data-key": "disputes" },
         el("h2", {}, "Where sources disagree"), disputes(run.disagreements, run.sources)),
       run.sources.length > 0 && el("section", { id: "sources", tabindex: "-1", "data-key": "sources" },
-        el("h2", {}, "Sources"),
+        el("div", { class: "head" }, el("h2", {}, "Sources"), fits(run) && views(view)),
         run.independent < run.sources.length && run.independent > 0 && el("p", { class: "quiet-text" },
           `These ${run.sources.length} sources count as ${run.independent}, because some have the same text or publisher.`),
         recheck(run, view),
-        sourceList(run, cited)),
+        fits(run) && chosen() ? matrix(run, cited) : sourceList(run, cited), open(run)),
     ];
   }
   if (!run.text && !run.before) return null;

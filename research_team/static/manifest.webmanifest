@@ -1,0 +1,15 @@
+{
+  "name": "Research team",
+  "short_name": "Research team",
+  "description": "A team of AI agents reads the web and your documents for you, and writes a report.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#2f4a43",
+  "background_color": "#2f4a43",
+  "icons": [
+    { "src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

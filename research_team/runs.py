@@ -265,6 +265,9 @@ class RunManager:
         with get_usage_metadata_callback() as usage:
             pages = await asyncio.to_thread(deps.shelf.of_run, run_id) if deps.shelf else {}
             asked = f"{question} {about}".strip()
+            # What an earlier answer has added to the sources of the report keeps its number, too.
+            added = self._sources(run_id).values()
+            sources = [*sources, *(s for s in added if s["url"] not in {k["url"] for k in sources})]
             sources, more = await more_evidence(deps.llm, asked, state["question"], sources, pages)
             passage = f"It is about this passage of the report:\n{about}\n\n" if about else ""
             user = (
@@ -276,7 +279,7 @@ class RunManager:
             data = {"follow_up": question, "findings": [*more, *findings], "sources": sources}
             async for part in deps.llm.write(prompts.system(prompts.ANSWER), user, data):
                 text = "" if part is None else text + part
-            text = strip_unknown_citations(text, len(sources)).strip()
+            text = strip_unknown_citations(text, max(s["n"] for s in sources)).strip()
             if not text:
                 raise ModelOutputError("The model returned an empty answer.")
             doubts = await unproven(deps.llm, text, sources, question)
@@ -318,22 +321,28 @@ class RunManager:
             }
         return brief
 
-    async def page(self, run_id: str, n: int) -> dict | None:
-        """The page behind the source with this number, if it was kept, or the passage of a file."""
-        sources = {
+    def _sources(self, run_id: str) -> dict[int, dict]:
+        """The sources of a report and of the answers about it, by their numbers."""
+        return {
             source["n"]: source
             for event in self.events[run_id]
             if event["type"] in ("answer", "report")
             for source in event.get("sources", [])
         }
-        if not (source := sources.get(n)):
-            return None
-        if source["url"].startswith("doc://"):
-            text = await asyncio.to_thread(self.deps.library.passage, source["url"])
-            return text and {"text": text, "read_at": ""}
-        pages = await asyncio.to_thread(self.deps.shelf.of_run, run_id) if self.deps.shelf else {}
-        page = pages.get(source["url"])
-        return page and {"text": page["text"], "read_at": page["read_at"]}
+
+    async def pages(self, run_id: str) -> dict[int, dict]:
+        """What stands behind the sources of a run, by their numbers, as far as it was kept: pages
+        that the team has read, and passages of the user's files."""
+        shelf, library = self.deps.shelf, self.deps.library
+        read = await asyncio.to_thread(shelf.of_run, run_id) if shelf else {}
+        kept = {}
+        for n, source in self._sources(run_id).items():
+            if source["url"].startswith("doc://"):
+                if text := await asyncio.to_thread(library.passage, source["url"]):
+                    kept[n] = {"text": text, "read_at": ""}
+            elif page := read.get(source["url"]):
+                kept[n] = {"text": page["text"], "read_at": page["read_at"]}
+        return kept
 
     def find(self, text: str) -> list[dict]:
         """Where these words stand in reports, quotes and answers."""

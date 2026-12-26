@@ -2,14 +2,16 @@
  *
  *  To add something to do with a finished report, add an entry to `REPORT`, or to `FILES` for the list that
  *  "Save" opens: a `label`, the name of an `icon`, and either `run(run, view)`, which may be async and may
- *  return a word to confirm, or `href(run)` for a link. With `when(run)`, it is only there if that is true. */
+ *  return a word to confirm, or `href(run)` for a link. With `when(run)`, it is only there if that is true. The
+ *  `first` one has the look of a key. */
 
 import { post, remove } from "../api.js";
-import { act, confirmed, el, patch } from "../dom.js";
+import { act, confirmed, el, patch, say } from "../dom.js";
 import { plural } from "../format.js";
 import { icon } from "../icons.js";
 import { drop } from "../runs.js";
 import { canRead, listen, reading } from "./listen.js";
+import { askAbout, marked } from "./ask.js";
 import { blocks, write } from "./markdown.js";
 import { reusable } from "./version.js";
 
@@ -23,9 +25,12 @@ const FILES = [
   { label: "Print or PDF", icon: "print", note: "The report with its sources", run: () => window.print() },
 ];
 
+// A phone has room for one row. "Ask" stands in the bar above it there, and these are in a list.
+const NARROW = matchMedia("(max-width: 29.99em)"), LATER = ["Copy", "New version"];
 const REPORT = [
+  { label: "Ask about it", icon: "ask", when: (run) => run.status === "done" && run.sources.length > 0, href: (run) => `#${run.id}/follow-up`, first: true },
   // Browsers only let secure pages use the clipboard.
-  navigator.clipboard && { label: "Copy report", icon: "copy", run: copy },
+  navigator.clipboard && { label: "Copy", icon: "copy", run: copy },
   { label: "Save", icon: "save", list: FILES },
   { label: "Listen", icon: "sound", when: () => canRead, run: (run, view) => listen(view.draw), stop: "Stop reading" },
   { label: "New version", icon: "version", when: reusable, href: (run) => `#${run.id}/version-form` },
@@ -99,18 +104,38 @@ function confirm(button, word, before) {
 }
 
 /** A button that opens a list. The browser closes it again when something else is pressed. */
-function menu(run, { label, icon: name, list }) {
+function menu(run, view, { label, icon: name, list }) {
   const id = `menu-${name}`, done = () => document.getElementById(id).hidePopover();
   return [
     el("button", { type: "button", class: "quiet opens", popovertarget: id, "data-key": label }, icon(name), label),
     el("div", { id, class: "menu", popover: "auto", "data-key": id }, list.map((item) => {
-      const inside = [icon(item.icon), el("span", {}, el("strong", {}, item.label), " ", el("span", {}, item.note))];
+      const inside = [icon(item.icon), el("span", {}, el("strong", {}, item.label), " ", item.note && el("span", {}, item.note))];
       return item.href ? el("a", { href: item.href(run), "data-key": item.label, onclick: done }, inside)
-        : el("button", { type: "button", class: "bare", "data-key": item.label, onclick: () => {
+        : el("button", { type: "button", class: "bare", "data-key": item.label, onclick: async () => {
           done();
-          item.run(run);
+          const word = await item.run(run, view);
+          if (word) say(`${word}.`);
         } }, inside);
     }))];
+}
+
+/** The same as entries for the field that finds everything (palette.js): [{ label, icon, note, run }]. */
+export function offers(run, view) {
+  if (run.report === null) {
+    return run.status !== "running" ? [] : [{ label: "Stop this research", icon: "stop", run: () => post(`runs/${run.id}/stop`) }];
+  }
+  const words = run.status === "done" && marked();
+  const file = ({ label, icon: name, note, href, run: task }) => (href
+    ? { label: `Save as ${label === "Markdown" ? label : label.toLowerCase()}`, icon: name, note, run: () => location.assign(href(run)) }
+    : { label, icon: name, note, run: () => task(run) });
+  return [
+    words && { label: "Ask about the marked words", icon: "ask", note: `“${words.text.slice(0, 90)}”`, run: () => askAbout(run, view, words) },
+    ...REPORT.filter(({ when, list }) => !list && (!when || when(run))).map(({ label, icon: name, href, run: task, stop }) => ({
+      label: stop && reading() ? stop : { Copy: "Copy the report", Listen: "Listen to the report" }[label] ?? label, icon: name,
+      run: () => (href ? location.assign(href(run)) : task(run, view)) })),
+    run.status === "done" && { label: "Look again", icon: "again", note: "Research the same question anew", run: () => location.assign(`#${run.id}/again`) },
+    ...FILES.map(file),
+  ].filter(Boolean);
 }
 
 export function actions(run, view, error) {
@@ -120,17 +145,22 @@ export function actions(run, view, error) {
       if (word) confirm(currentTarget, word, [icon(name), label]);
     }) }, icon(name), label);
   const show = (action) => {
-    const { label, icon: name, href, list, stop, run: task } = action;
-    if (list) return menu(run, action);
-    if (href) return el("a", { class: "button quiet", href: href(run), "data-key": label }, icon(name), label);
-    if (stop && reading()) return button(stop, "stop", task, { class: "quiet" });
-    return button(label, name, task, { class: task === copy ? null : "quiet" });
+    const { label, icon: name, href, list, stop, first, run: task } = action;
+    if (list) return menu(run, view, action);
+    if (href) return el("a", { class: `button${first ? "" : " quiet"}`, href: href(run), "data-key": label }, icon(name), label);
+    return stop && reading() ? button(stop, "stop", task, { class: "quiet" }) : button(label, name, task, { class: "quiet" });
   };
+  const report = run.report !== null && REPORT.filter(({ when }) => !when || when(run));
+  if (report && NARROW.matches) {
+    const more = report.filter(({ label }) => LATER.includes(label));
+    return [report.filter((action) => !action.first && !more.includes(action)).map(show), menu(run, view, { label: "More", icon: "more", list: [...more, { label: "Look again", icon: "again", href: () => `#${run.id}/again` },
+      { label: "Delete", icon: "bin", run: deleteRun }] })];
+  }
   const back = Object.values(run.lanes).some((lane) => lane.findings?.some(({ verified }) => verified));
   return [
     run.status === "running" && back && !run.drafts.length && !run.hurried && button("Write it now", "write", writeNow, { class: "quiet" }),
     run.status === "running" && button("Stop", "stop", () => post(`runs/${run.id}/stop`)),
-    run.report !== null && REPORT.filter(({ when }) => !when || when(run)).map(show),
+    report && report.map(show),
     button("Delete", "bin", deleteRun, { class: "quiet delete" }),
   ];
 }

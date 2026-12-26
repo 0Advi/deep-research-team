@@ -58,7 +58,8 @@ export function blank({ id, question, model, created, status, branch_of }) {
     again: null, // the run whose question this one looks at again
     changes: null, // { since, new, gone, same, answer }: what is different from its report
     checkedAgain: null, // { sources, at }: how the pages behind the quotes were found when they were opened again
-    asking: null, // { question, since }: the follow-up question that is being answered
+    asking: null, // { question, about, since }: the follow-up question that is being answered
+    kept: null, // numbers of the sources whose pages can be read here (reader.js)
   };
 }
 

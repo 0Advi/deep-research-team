@@ -90,7 +90,7 @@ function finder(run, url, text) {
 /** The note beside a citation: the words behind it first, in their place, and then whose they are. `why` is what
  *  the fact checker has against the statement. The arrows go on to the next citation, so that a whole report
  *  can be checked from here, and view.js writes between them how far that is. */
-export function note(run, { n, statement, clause, why }, sources, view) {
+export function note(run, { n, statement, clause, why, sources }, view) {
   const source = sources.find((s) => s.n === n);
   if (!source) return null;
   const [best, ...more] = closest(source.evidence, clause, statement), open = passage(source, best);
@@ -103,7 +103,8 @@ export function note(run, { n, statement, clause, why }, sources, view) {
       : "From a search preview. The page was not read in full."),
     heading(source),
     el("div", { class: "ways", "data-key": "ways" },
-      open && el("a", { class: "open-at", href: open, target: "_blank", rel: "noopener noreferrer" }, icon("read"),
+      view.canRead?.(n) && el("button", { type: "button", class: "bare link open-at", onclick: () => view.readOn() }, icon("read"), "Read it in its place"),
+      open && el("a", { class: "open-at", href: open, target: "_blank", rel: "noopener noreferrer" }, icon("web"),
         best.preview ? "Open the page" : "Open the page at this quote"),
       finder(run, source.url, best.quote)),
     more.length > 0 && el("details", { "data-key": `more-${n}` }, el("summary", {}, `${plural(more.length, "more quote")} from it`),

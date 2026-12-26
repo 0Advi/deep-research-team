@@ -100,6 +100,13 @@ function update(old, fresh) {
   match(old, [...fresh.childNodes]);
 }
 
+/** The text of a node as somebody would say it: without the numbers of the sources, and on one line. */
+export function textOf(node) {
+  const copy = node.cloneNode(true);
+  for (const cite of copy.querySelectorAll(".cite")) cite.remove();
+  return copy.textContent.replace(/\s+/g, " ").replace(/ (?=[.,;:!?](?:\s|$))/g, "").trim();
+}
+
 /** Change text only if it is different, so that screen readers don't repeat it. */
 export function setText(node, text) {
   if (node.textContent !== text) node.textContent = text;

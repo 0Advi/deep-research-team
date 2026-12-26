@@ -14,6 +14,7 @@ import { worked } from "./run/state.js";
 import { pieces } from "./run/thread.js";
 import { doing } from "./run/work.js";
 import * as runs from "./runs.js";
+import { tint } from "./tint.js";
 import { unread } from "./unread.js";
 
 const PAPERS = 6; // so many entries are papers, which makes two rows of three
@@ -112,13 +113,16 @@ function body(run, means) {
 
 /* ---------- What goes on, on top ---------- */
 
+/** How a run is doing, in as few words as possible. */
+export const inWords = (run) => (run.status === "queued" ? runs.inLine(run) : NOW[runs.stateOf(run)]);
+
 function card(run) {
-  const state = runs.stateOf(run), [, kind, shape] = STATUS[state], news = run.status === "running" && heard(run.id);
+  const [, kind, shape] = STATUS[runs.stateOf(run)], news = run.status === "running" && heard(run.id);
   const now = news && stages(news).find((stage) => stage.state === "live"), usual = news && models.pace(run.model.replace(": ", ":"), run.brief?.depth || "normal");
   const since = news && worked(news) !== null ? news.since - news.seconds * 1000 : Date.parse(run.created);
   return el("li", { "data-key": run.id }, el("a", { href: `#${run.id}`, class: `by-${now?.kind ?? kind}` },
     sign(now?.kind ?? kind, shape),
-    el("span", { class: "how" }, news ? headline(news) : run.status === "queued" ? runs.inLine(run) : NOW[state]),
+    el("span", { class: "how" }, news ? headline(news) : inWords(run)),
     run.status === "running"
       ? el("span", { class: "when" }, el("time", { "data-since": since, "data-short": true }, duration((Date.now() - since) / 1000)), usual && ` of ~${usual}`)
       : run.status !== "queued" && el("time", { datetime: run.created }, when(run.created).replace(/^Today at /, "")),
@@ -193,7 +197,7 @@ export function drawRuns({ asked = "", news = "" } = {}) {
   if (!here || !order || asked === "words" || order === shown.map(({ id }) => id).join()) draw();
   else if (asked) exchange($("runs"), draw);
   else glide($("runs"), draw, news);
-  tint(wanted);
+  tint($("runs").querySelectorAll(".question a"), wanted);
   setText($("runs-note"), !list.length ? "Questions you ask are listed here, with their reports."
     : shown.length ? "" : wanted.length ? "No question here has these words." : GROUPS[group][1]);
 
@@ -208,23 +212,6 @@ function drawWork() {
     const run = i < PAPERS && runs.find(node.dataset.key);
     return run && run.status === "running" ? entry(run, i, fresh) : node;
   }));
-}
-
-/** Tint the words that were searched for, where the browser can do it without touching the page. */
-function tint(words) {
-  if (!CSS.highlights) return;
-  if (!words.length) return CSS.highlights.delete("found");
-  const ranges = [];
-  for (const { firstChild: text } of $("runs").querySelectorAll(".question a")) {
-    const all = text.data.toLowerCase();
-    if (all.length !== text.length) continue; // some letters get longer, and then the places would be wrong
-    for (const word of words) {
-      for (let at = all.indexOf(word); at >= 0; at = all.indexOf(word, at + word.length)) {
-        ranges.push(new StaticRange({ startContainer: text, startOffset: at, endContainer: text, endOffset: at + word.length }));
-      }
-    }
-  }
-  CSS.highlights.set("found", new Highlight(...ranges));
 }
 
 /** The question of a run in the list, if it is in sight. */

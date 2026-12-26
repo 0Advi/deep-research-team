@@ -92,7 +92,7 @@
 
 /* In the room every colour takes its dark value. Paper that lies in it goes back to the theme. */
 .room { color-scheme: dark; background: var(--room); color: var(--ink); --ground: var(--room); }
-.room :is(.paper, #sheet) { color-scheme: var(--scheme); color: var(--ink); }
+.room :is(.paper, #sheet, #reader) { color-scheme: var(--scheme); color: var(--ink); }
 .paper { background: var(--sheet); --ground: var(--sheet); border: 1px solid light-dark(transparent, var(--line)); border-radius: 14px; }
 
 /* ---------- Ground rules ---------- */
@@ -212,7 +212,7 @@ button:is(.primary, .danger) > .icon { color: inherit; }
 .quiet:is(button, .button):hover { background: var(--tint); color: var(--action-deep); }
 .quiet:is(button, .button):active { translate: 0 1px; }
 .bare:active { translate: none; }
-:is(.add-files, #examples button, #rail-toggle):not(:hover) { background: var(--veil); } /* these lie in the room */
+:is(.add-files, #examples button, #rail-toggle, #rail-ask):not(:hover) { background: var(--veil); } /* these lie in the room */
 /* While its task runs, the icon of a button turns. */
 button[aria-disabled="true"] { cursor: progress; }
 button[aria-disabled="true"] > .icon { border: 2px solid; border-inline-color: transparent; border-radius: 50%; animation: turn 1s linear infinite; }
@@ -401,10 +401,11 @@ progress { appearance: none; display: block; width: 100%; height: 7px; border: 0
 .places [data-icon] .icon { color: var(--round); }
 .places .button .icon { color: var(--action); }
 #kept { justify-self: stretch; }
-#documents { max-height: 13rem; overflow: auto; margin-inline: -.5rem; padding-inline: .5rem; gap: 0; border-block: 1px solid var(--line); }
+#documents { grid-template-columns: minmax(0, 1fr); max-height: 13rem; overflow: auto; margin-inline: -.5rem; padding-inline: .5rem; gap: 0; border-block: 1px solid var(--line); }
 #documents:empty { display: none; }
 #documents li { display: flex; justify-content: space-between; align-items: center; gap: .75rem; padding: .3rem 0; }
 #documents li + li { border-top: 1px solid var(--line); }
+#documents .landed { animation: landed 1.6s ease-out; }
 #documents button { flex: none; }
 .doc { display: flex; gap: .5rem; min-width: 0; }
 .doc > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -604,7 +605,9 @@ dialog[open]::backdrop { opacity: 1; }
 #settings:popover-open { display: grid; gap: 1.25rem; justify-items: start; }
 #settings legend, #settings h3 { font: 700 1.0625rem/1.3 var(--ui); letter-spacing: 0; margin-bottom: .35rem; }
 #settings :is(fieldset, section) { width: 100%; }
-#settings .quiet-text { padding-inline-start: 1.9rem; }
+#settings label + .quiet-text { padding-inline-start: 1.9rem; }
+#settings .quiet:is(button) { margin-inline-start: -.625rem; }
+#settings { max-height: calc(100dvh - var(--bar) - 1.5rem); overflow: auto; overscroll-behavior: contain; }
 .themes .check { align-items: center; }
 .themes .check input { margin: 0; }
 .themes .icon { color: var(--soft); }
@@ -625,6 +628,35 @@ dialog .primary { padding: .5rem .85rem; }
 }
 #drop span { flex-direction: column; justify-content: center; gap: 1rem; width: 100%; height: 100%; border: 3px dashed var(--action); border-radius: 20px; padding: 2rem; }
 #drop .icon { width: 3.5rem; height: 3.5rem; color: var(--action); }
+
+/* The field that finds everything */
+dialog.finder { inset: 10vh 0 auto; width: min(44rem, calc(100vw - 2rem)); max-width: none; max-height: 78vh; margin: 0 auto; padding: 0; overflow: hidden; }
+.finder[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.finder .field { display: flex; align-items: center; gap: .75rem; padding: .35rem 1.1rem; border-bottom: 1px solid var(--line); }
+.finder .field > .icon { width: 1.4rem; height: 1.4rem; color: var(--soft); }
+.finder .field input { padding: .75rem 0; border: 0; border-radius: 0; background: none; outline: none; font: 400 1.25rem/1.3 var(--title); }
+.finder .field button { display: none; }
+.finder .found { overflow: auto; overscroll-behavior: contain; padding: .4rem .5rem .7rem; scroll-padding: 2.5rem .75rem; }
+.finder .group { padding: .7rem .7rem .25rem; color: var(--soft); font: 700 .9375rem/1.3 var(--ui); }
+.finder [role="option"] { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 .8rem; align-items: start; padding: .45rem .7rem .5rem; border-radius: 9px; cursor: pointer; }
+.finder [role="option"] > .icon { margin-top: .15em; color: var(--action); }
+.finder [aria-selected="true"] { background: var(--tint); box-shadow: inset 3px 0 var(--action); }
+.finder :is(.title, .excerpt) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
+.finder .title { font-weight: 500; line-height: 1.35; }
+.finder .excerpt { -webkit-line-clamp: 2; color: var(--soft); font-size: 1rem; line-height: 1.4; }
+.finder .said { font: 1rem/1.45 var(--text); }
+.finder .note { max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-top: .05em; color: var(--soft); font-size: .9375rem; }
+.finder .finds { padding: .35rem .7rem 0; color: var(--soft); }
+.finder .finds:empty { display: none; }
+.hit { padding: 0; border-radius: 2px; background: color-mix(in srgb, var(--action) 24%, transparent); color: inherit; }
+.keys { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; padding: .55rem 1.2rem .6rem; border-top: 1px solid var(--line); background: var(--inset); color: var(--soft); font-size: .9375rem; }
+kbd { display: inline-block; min-width: 1.5em; margin-inline-end: .2em; padding: .05em .4em; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: var(--sheet); color: var(--ink); font: 500 .8125rem/1.4 var(--ui); text-align: center; }
+@media (max-width: 40em) {
+  dialog.finder { inset: 0; width: 100vw; height: 100dvh; max-height: none; border: 0; border-radius: 0; }
+  .finder .field { padding-inline-end: .5rem; }
+  .finder .field button { display: flex; }
+  .finder :is(.note, .keys) { display: none; }
+}
 
 /* A list that a button opens, right below it. Where the browser can't put it there, it comes in the middle. */
 .menu {
@@ -660,9 +692,9 @@ dialog .primary { padding: .5rem .85rem; }
   .brand { font-size: 1rem; }
   .brand svg { width: 1.25rem; }
   #bar :is(#nav-ask, #nav-models) { display: none; } /* the name in front is the same link, and models are under Settings too */
-  #bar nav > * { padding-inline: .45rem; font-size: 1rem; }
-  #bar nav .icon { display: none; }
-  #waiting span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #bar nav > * { padding-inline: .5rem; font-size: 1rem; }
+  #nav-research .icon { display: none; }
+  #waiting span, #bar button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 @media (max-width: 22.99em) {
   .brand svg { display: none; }

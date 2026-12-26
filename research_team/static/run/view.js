@@ -11,13 +11,16 @@ import { onScreen } from "../notify.js";
 import * as models from "../models.js";
 import * as runs from "../runs.js";
 import { inWords } from "../scope.js";
+import { sought, tint } from "../tint.js";
 import { markRead } from "../unread.js";
-import { actions } from "./actions.js";
+import { actions, offers } from "./actions.js";
 import { again } from "./again.js";
+import { startAsking } from "./ask.js";
 import { choose } from "./choose.js";
 import { follow } from "./follow.js";
 import { plan } from "./plan.js";
-import { report, sameNote } from "./report.js";
+import { canRead, drawReader, learn } from "./reader.js";
+import { headings, report, sameNote } from "./report.js";
 import { headline, stages } from "./stages.js";
 import { blank, reducers, waitsFor, worked } from "./state.js";
 import { contents, parts, pieces, thread } from "./thread.js";
@@ -51,6 +54,10 @@ let scene = ""; // what the page is about at the moment
 let crossing = false; // the page is about to cross over to the next scene, and then draws whatever has come in
 
 /* ---------- The stream ---------- */
+
+/** The run on the page and its view, for whoever acts on them from outside. */
+export const onPage = () => ({ run, view });
+export const offersHere = () => (run ? offers(run, view) : []);
 
 /** Whether the page shows this run already. */
 export const isOpen = (id) => run?.id === id;
@@ -89,6 +96,8 @@ export function closeRun() {
   scene = "";
   $("run").classList.remove("fresh");
   view.note = null;
+  view.wide = false;
+  drawReader(null, view);
   view.here = "";
   toggleRail(false);
   runs.setStreaming(null);
@@ -209,6 +218,7 @@ function keepUp() {
 const view = {
   note: null, // the open citation: { scope, row, at, n, statement, clause, why }
   walk: "", // what the arrows of the note go through: "doubts", or every citation of the text
+  wide: false, // the note has become the page that the quote is from (reader.js)
   here: "", // the part of the report in view
   draw: () => { draw(); flush(); },
   /** Open the note of a citation. The same again, or null, closes it. With `keys`, somebody uses the keyboard, so
@@ -217,10 +227,19 @@ const view = {
     const cite = pressed();
     view.note = sameNote(note, view.note) ? null : note;
     view.walk = walk;
+    view.wide &&= view.note !== null;
     view.draw();
     if (!view.note) cite?.focus({ preventScroll: true });
     else if (keys) $("note")?.focus({ preventScroll: true });
     reveal(Boolean(walk));
+  },
+  canRead: (n) => canRead(run, n),
+  /** Read the page that the open note is from. */
+  readOn() {
+    view.wide = true;
+    view.draw();
+    $("reader").focus({ preventScroll: true });
+    reveal(true);
   },
   /** Go on to the next citation, or back to the one before. */
   step(by) {
@@ -249,13 +268,13 @@ const lies = (card, how) => getComputedStyle(card).position === how; // "absolut
 
 /** Tell in the open note how far along the citations it is, and keep it in the window as a whole. */
 function fit() {
-  const card = $("note"), list = card ? citations() : [], at = list.indexOf(pressed());
+  const card = $("note"), list = $("note-where") ? citations() : [], at = list.indexOf(pressed());
   if (at < 0) return;
   setText($("note-where"), `${view.walk ? "Doubt " : ""}${at + 1} of ${list.length}`);
-  card.ariaLabel = `Citation ${at + 1} of ${list.length}, quotes from source ${view.note.n}`;
+  (card ?? $("reader")).ariaLabel = `Citation ${at + 1} of ${list.length}, quotes from source ${view.note.n}`;
   $("note-back").ariaDisabled = at === 0 ? "true" : null;
   $("note-next").ariaDisabled = at === list.length - 1 ? "true" : null;
-  if (!lies(card, "absolute")) return;
+  if (!card || !lies(card, "absolute")) return;
   card.style.removeProperty("--lift");
   const { top, bottom } = card.getBoundingClientRect(), room = 16;
   const lift = bottom > innerHeight - room ? Math.min(bottom - innerHeight + room, top - room) : Math.min(top - room, 0);
@@ -265,10 +284,10 @@ function fit() {
 /** Scroll to where a citation and its note can be seen together. Beside the text a note always finds its place, so
  *  there it is only needed for a citation that was not on the screen, which is when you `moved` on. */
 function reveal(moved) {
-  const card = $("note"), cite = pressed();
-  if (!card || !cite || !(moved || lies(card, "fixed"))) return;
+  const card = $("note"), cite = pressed(), sheet = Boolean(card) && lies(card, "fixed");
+  if (!cite || !(moved || sheet)) return;
   const head = lies($("rail"), "sticky") && $("rail").offsetWidth > innerWidth / 2 ? $("rail").offsetHeight : 0;
-  const foot = innerHeight - (lies(card, "fixed") ? card.offsetHeight : 0), room = foot - head;
+  const foot = innerHeight - (sheet ? card.offsetHeight : 0), room = foot - head;
   const { top, bottom } = cite.getBoundingClientRect(), near = Math.min(110, room / 4);
   if (top >= head + near && bottom <= foot - near) return;
   scrollBy(0, top - head - room * 0.4);
@@ -337,6 +356,7 @@ function paint() {
     classList.toggle("at-work", run.status === "running" && $("report").hidden);
   });
   told = live;
+  drawReader(run, view);
   fit();
   follows();
   markKin();
@@ -345,6 +365,10 @@ function paint() {
   if (!focused.isConnected) (focused.id && $(focused.id) ? $(focused.id) : $("title")).focus({ preventScroll: true });
   if (run.events) opening();
   if (run.report !== null && live && !document.hidden) markRead(run.id);
+  if (run.status === "done" && run.report !== null && run.learned !== run.answers.length) { // an answer may bring more
+    run.learned = run.answers.length;
+    learn(run).then(() => run && view.note && draw());
+  }
 }
 
 const focusTitle = () => $("title").focus({ preventScroll: true });
@@ -402,6 +426,8 @@ function rail() {
   $("contents").hidden = !links;
   patch($("contents-list"), links ?? []);
   setText($("rail-toggle"), links ? "Contents" : "The team");
+  $("rail-ask").hidden = run.status !== "done" || !run.sources.length;
+  $("rail-ask").href = `#${run.id}/follow-up`;
   patch($("thread"), thread(run, list));
 }
 
@@ -446,9 +472,10 @@ function notice() {
 
 /* ---------- Moving around ---------- */
 
+/** Go to a part of the page by its id, or by "h2" for the heading with this number. */
 function goTo(part) {
   if (!part) return scrollTo(0, 0);
-  const place = $(part);
+  const [, n] = part.match(/^h(-?\d+)$/) ?? [], place = $(n ? headings(run)[n]?.id ?? "report" : part);
   if (!place) return;
   toggleRail(false);
   for (let box = place.closest("details"); box; box = box.parentElement.closest("details")) box.open = true;
@@ -458,6 +485,18 @@ function goTo(part) {
   place.classList.remove("landed");
   void place.offsetWidth; // so that it shines again after a second jump
   place.classList.add("landed");
+  // Somebody looked for words, so those are the place.
+  const first = tint(section(place), sought()), box = first?.getBoundingClientRect();
+  if (box && (box.bottom > innerHeight - 60 || box.top < 90)) scrollBy(0, box.top - innerHeight / 3);
+}
+
+/** A place with what belongs to it: a heading has the text up to the next one. */
+function section(place) {
+  const row = place.closest(".row"), nodes = [row ?? place];
+  if (row && /^H[23]$/.test(place.nodeName)) {
+    for (let next = row.nextElementSibling; next && !next.querySelector(":scope > :is(h2, h3)"); next = next.nextElementSibling) nodes.push(next);
+  }
+  return nodes;
 }
 
 function toggleRail(open) {
@@ -484,6 +523,8 @@ export function startRunPage() {
     $("sheet").append(el("section", { id: name, class: "panel", tabindex: "-1", hidden: true }));
   }
   runs.watch(keepUp);
+  startAsking(() => run, view);
+  for (const width of ["(max-width: 29.99em)", "(min-width: 40em)"]) matchMedia(width).addEventListener("change", () => run && draw());
   models.watch(() => run && draw()); // how long the last reports took is known only now
   $("rail-toggle").onclick = () => toggleRail($("rail-toggle").ariaExpanded !== "true");
   $("sheet").onclick = () => toggleRail(false);
@@ -493,7 +534,7 @@ export function startRunPage() {
   }, { passive: true });
   addEventListener("keydown", (event) => {
     const by = { ArrowLeft: -1, ArrowRight: 1 }[event.key], { altKey, ctrlKey, metaKey } = event;
-    if (by && view.note && !altKey && !ctrlKey && !metaKey && event.target.closest?.("#note, .cite")) {
+    if (by && view.note && !altKey && !ctrlKey && !metaKey && event.target.closest?.("#note, #reader, .cite")) {
       event.preventDefault();
       return view.step(by);
     }

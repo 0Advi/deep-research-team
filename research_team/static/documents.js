@@ -35,6 +35,21 @@ const draw = () => glide($("documents"), () => {
       } }, "Hide"))));
 });
 
+/** Show the line of a document. */
+export function showDocument(id) {
+  const line = $("documents").querySelector(`[data-key="${CSS.escape(id ?? "")}"]`);
+  if (!line) return;
+  const show = () => {
+    line.scrollIntoView({ block: "center" });
+    line.classList.remove("landed");
+    void line.offsetWidth; // so that it shines again the second time
+    line.classList.add("landed");
+  };
+  if ($("kept").open) return show();
+  $("kept").open = true;
+  requestAnimationFrame(() => requestAnimationFrame(show)); // only then does the browser know where it is
+}
+
 const take = (button, doc) => act(button, $("documents-error"), async () => {
   const sure = await confirmed({
     title: "Remove this document?",

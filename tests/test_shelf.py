@@ -111,6 +111,7 @@ def test_reports_answers_pages_and_documents_can_be_searched_and_read(open_clien
         assert document["text"] == ""  # its name has the word
 
         pages = f"/api/runs/{run['id']}/pages"
+        assert client.get(pages).json() == [source["n"] for source in sources]
         page = client.get(f"{pages}/{sources[0]['n']}").json()
         assert sources[0]["evidence"][0]["quote"] in page["text"] and page["read_at"]
         assert client.get(f"{pages}/99").status_code == 404
@@ -119,6 +120,7 @@ def test_reports_answers_pages_and_documents_can_be_searched_and_read(open_clien
         assert client.get("/api/settings").json()["shelf"]["pages"] > 0
         assert client.delete("/api/shelf").status_code == 204
         assert client.get(f"{pages}/{sources[0]['n']}").status_code == 404
+        assert client.get(pages).json() == []
 
 
 def test_an_answer_uses_what_the_report_left_out(open_client, deps, shelf):

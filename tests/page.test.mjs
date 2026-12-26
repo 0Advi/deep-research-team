@@ -331,7 +331,7 @@ test("a citation opens the words behind it, and the right ones first", () => {
   const cites = () => prose(run, view, "text", run.report, { doubts: run.doubts }).filter(Boolean).flatMap((row) => row.querySelectorAll(".cite"));
   assert.equal(cites().length, 4);
   cites()[1].onclick({ detail: 1 });
-  const card = () => words(noteOf(run, view.note, run.sources, view));
+  const card = () => words(noteOf(run, view.note, view));
   assert.match(card(), /^Where gas is cheap.* 1 Field study energy\.gov, May 1, 2023 Government or public body Open the page at this quote 1 more quote from it/);
   assert.equal(cites().filter(({ attributes }) => attributes["aria-expanded"] === "true").length, 1); // the source is cited twice in this row
   cites()[2].onclick({ detail: 1 });

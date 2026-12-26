@@ -8,6 +8,8 @@
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1c2d28">
 <title>Research team</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%232f4a43'/><path d='M4 7c8 0 5 9 13 9M4 16h13M4 25c8 0 5-9 13-9' fill='none' stroke='%2388cfd2' stroke-width='3'/><path d='M15 16h13' stroke='%23fbeaa2' stroke-width='9'/></svg>">
+<link rel="manifest" href="/static/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/icon-512.png">
 <script src="/static/theme.js"></script>
 <!-- "v=2" because a browser may still hold the first version of these two files. -->
 <link rel="stylesheet" href="/static/style.css?v=2">
@@ -24,7 +26,8 @@
     <a id="nav-ask" href="#" data-icon="ask">Ask</a>
     <a id="nav-research" href="#research" data-icon="report">Research <span id="waiting" hidden><b id="waiting-count"></b><span> for you</span></span></a>
     <a id="nav-models" href="#models" data-icon="model">Models</a>
-    <button type="button" popovertarget="settings" data-icon="set">Settings</button>
+    <button type="button" id="nav-find" data-icon="round"><span>Find</span></button>
+    <button type="button" id="nav-settings" popovertarget="settings" data-icon="set"><span>Settings</span></button>
   </nav>
 </header>
 
@@ -216,6 +219,7 @@
       <div id="who-now" aria-hidden="true"></div>
       <p id="status" role="status"></p>
       <p id="elapsed"></p>
+      <a id="rail-ask" class="button" hidden>Ask</a>
       <button type="button" id="rail-toggle" aria-expanded="false" aria-controls="rail-body"></button>
       <div id="progress" aria-hidden="true"></div>
     </div>
@@ -238,6 +242,7 @@
       <p id="run-error" class="error" role="alert"></p>
     </header>
   </article>
+  <aside id="reader" tabindex="-1" aria-label="The page behind the citation" hidden></aside>
 </main>
 
 <div id="settings" popover aria-labelledby="settings-title">
@@ -258,6 +263,18 @@
     <label class="check"><input type="checkbox" id="awake" aria-describedby="awake-note"> Keep this Mac awake while the team works</label>
     <p id="awake-note" class="quiet-text">The screen may still go dark. Closing the lid still puts it to sleep.</p>
   </fieldset>
+  <fieldset id="shelf-box" hidden>
+    <legend>Pages the team has read</legend>
+    <p id="shelf-note"></p>
+    <p class="quiet-text">They stay on this computer, so that new research on the same subject is quicker and you can read
+      a quote in its place. A page goes when no report needs it any more.</p>
+    <button type="button" id="empty-shelf" class="quiet" data-icon="bin">Throw them away now</button>
+  </fieldset>
+  <section id="app-box" hidden>
+    <h3>As an app of its own</h3>
+    <p id="app-note"></p>
+    <button type="button" id="install" data-icon="save" hidden>Install</button>
+  </section>
   <section>
     <h3>Model</h3>
     <p><span id="model-now"></span> <a href="#models">Change it</a></p>
