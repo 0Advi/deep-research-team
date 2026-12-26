@@ -37,8 +37,8 @@ async def more_evidence(
             about = {
                 key: page.get(key, "") for key in ("title", "date", "copy", "study", "authors")
             }
-            n_ = max((s["n"] for s in numbered.values()), default=0) + 1
-            numbered[url] = {"n": n_, "url": url, "kind": kind(url), "evidence": []}
+            highest = max((s["n"] for s in numbered.values()), default=0)
+            numbered[url] = {"n": highest + 1, "url": url, "kind": kind(url), "evidence": []}
             numbered[url] |= about | {"link": "", "read_at": page["read_at"][:10]}
             numbered[url] |= {"same_as": None, "why": ""}
         before, after = await asyncio.to_thread(around, passage.text, page["text"])

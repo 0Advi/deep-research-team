@@ -88,6 +88,7 @@ async function askAll(questions) {
   }
   sent = true;
   nextQuestion();
+  await runs.refresh(); // which place each of them has in line is known only now
   say(`${plural(questions.length, "question")} asked. They are worked on one after the other.`);
   location.hash = "research";
 }

@@ -161,7 +161,8 @@ function going({ kind, name, note, lanes }) {
 function atWork(run, list) {
   const last = list.at(-1), found = knownList(run);
   const crew = list.map((stage) => (stage.kind !== "round" ? PARTS[stage.kind](run, stage)
-    : stage.lanes.map((lane) => part({ id: `q${lane.id}`, kind: "round", state: lane.state, number: lane.id }, lane.question,
+    : stage.lanes.map((lane) => part({ id: `q${lane.id}`, kind: "round", state: lane.state, number: lane.id },
+      run.options.depth === "quick" ? "Researcher" : lane.question, // in a quick look, the question is that of the title
       lane.findings && el("p", {}, lane.findings.length ? `${plural(kept(run, lane), "quote")} kept` : `${lane.note || "Found nothing usable"}.`),
       lane.state === "todo" && el("p", { class: "quiet-text" }, "Waiting to start"),
       log(run, lane, true)))));

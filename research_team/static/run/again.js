@@ -51,7 +51,7 @@ export function changed(run) {
     source.n && [el("b", { class: "num" }, source.n), " "], sourceLink(source))))];
   return el("details", { "data-key": "changed" },
     el("summary", {}, icon("again"), el("span", {}, news ? [el("strong", {}, news), ` since the report of ${then.replace(/^on /, "")}. `]
-      : `Rests on the same sources as ${then}. `, el("u", {}, news ? "See which" : "See the answer then"))),
+      : `Rests on the same sources as the report of ${then.replace(/^on /, "")}. `, el("u", {}, news ? "See which" : "See the answer then"))),
     el("div", {},
       reworded.length > 0 && [el("p", {}, "What pages say by now:"), el("ul", {}, reworded.map((item) => el("li", { dir: "auto" },
         el("p", {}, el("s", {}, item.before)), el("p", {}, item.after || el("em", {}, "The page does not say this any more.")),

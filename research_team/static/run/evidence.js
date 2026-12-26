@@ -96,7 +96,7 @@ export function note(run, { n, statement, clause, why, sources }, view) {
   const [best, ...more] = closest(source.evidence, clause, statement), open = passage(source, best);
   const step = (id, name, by) => el("button", { type: "button", class: "quiet", id, "aria-label": name,
     onclick: () => view.step(by) }, icon(by < 0 ? "back" : "next"));
-  return el("div", { class: "note-card", id: "note", role: "group", tabindex: "-1", "aria-label": `Quotes from source ${n}` },
+  return el("div", { class: "note-card", id: "note", role: "group", tabindex: "-1", "data-key": "note", "aria-label": `Quotes from source ${n}` },
     why && el("p", { class: "why" }, icon("alert"), el("span", { dir: "auto" }, why)),
     quote(best.quote, best),
     best.preview && el("p", { "data-key": "preview" }, source.kind === "paper" ? "From the abstract. The full text was not read."
@@ -125,9 +125,9 @@ function again(run, { url }) {
 }
 
 /** The numbered list at the end of a report, with every quote used, and the way back to the parts that cite
- *  each source. `cited` tells which (report.js, `citedIn`). */
-export const sourceList = (run, cited) => el("ol", { class: "sources" }, run.sources.map((source) =>
-  el("li", { id: `source-${source.n}`, tabindex: "-1", "data-key": `source-${source.n}`, "data-kin": `source-${source.n}` },
+ *  each source. `cited` tells which (report.js, `citedIn`). With `onlyPaper` it is not on the screen, but printed. */
+export const sourceList = (run, cited, onlyPaper = false) => el("ol", { class: `sources${onlyPaper ? " paper-only" : ""}`, "data-key": `list${onlyPaper}` }, run.sources.map((source) =>
+  el("li", { id: !onlyPaper && `source-${source.n}`, tabindex: "-1", "data-key": `source-${source.n}`, "data-kin": `source-${source.n}` },
     heading(source),
     el("p", { class: "cited" }, !cited.has(source.n) ? "Not cited in the text" : cited.get(source.n).parts.size > 0
       && ["Cited in ", [...cited.get(source.n).parts].map(({ id, text }, i) => [i > 0 && ", ",

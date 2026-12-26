@@ -60,6 +60,7 @@ export function blank({ id, question, model, created, status, branch_of }) {
     checkedAgain: null, // { sources, at }: how the pages behind the quotes were found when they were opened again
     asking: null, // { question, about, since }: the follow-up question that is being answered
     kept: null, // numbers of the sources whose pages can be read here (reader.js)
+    learned: null, // how many answers there were when that was looked up
   };
 }
 

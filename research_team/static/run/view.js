@@ -132,8 +132,9 @@ function connect(listed) {
     // These come many times a second. The log doesn't keep them, and only one panel shows them.
     const panel = { draft: "report", checked: "report", judged: "work" }[event.type];
     if (panel) {
+      const first = event.type === "draft" && !mine.text && !mine.before; // with it, the page is about something else
       reducers[event.type](mine, event);
-      return draw(panel, event.type === "judged" ? SLOWLY : undefined);
+      return draw(first ? "all" : panel, event.type === "judged" ? SLOWLY : undefined);
     }
     mine.events = Number(lastEventId);
     reducers[event.type]?.(mine, event, event.at && event.at * 1000);
@@ -250,7 +251,7 @@ const view = {
     reveal(true);
   },
   /** Go through the statements to double-check, one after the other. */
-  goThrough: () => document.querySelector("#report .doubt .cite")?.onclick(undefined, "doubts"),
+  goThrough: ({ detail } = {}) => document.querySelector("#report .doubt .cite")?.onclick({ detail }, "doubts"),
 };
 
 /** The citation whose note is open. */
@@ -532,6 +533,7 @@ export function startRunPage() {
   addEventListener("scroll", () => {
     waiting ??= setTimeout(() => { waiting = null; follows(); }, 100);
   }, { passive: true });
+  addEventListener("resize", () => run && fit(), { passive: true });
   addEventListener("keydown", (event) => {
     const by = { ArrowLeft: -1, ArrowRight: 1 }[event.key], { altKey, ctrlKey, metaKey } = event;
     if (by && view.note && !altKey && !ctrlKey && !metaKey && event.target.closest?.("#note, #reader, .cite")) {

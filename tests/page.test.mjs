@@ -237,12 +237,12 @@ test("how long it takes is told from the last reports, without a countdown", asy
   await times([]);
   assert.match(say(minute), /the first one with this model/);
   await times([600, 700]);
-  assert.equal(say(minute), "The last one took 12\u00a0min.");
+  assert.equal(say(minute), "The last report took 12\u00a0min.");
   await times([9999, 1500, 1260, 1400, 1300, 1860]);
   assert.equal(past("demo:rules").length, 5);
-  assert.equal(say(8 * minute), "Your last five took 21 to 31\u00a0min. Likely ready between T and T.");
-  assert.equal(say(25 * minute), "Your last five took 21 to 31\u00a0min. Likely ready by T.");
-  assert.equal(say(40 * minute), "Your last five took 21 to 31\u00a0min. This one takes longer than any of them.");
+  assert.equal(say(8 * minute), "Your last five reports took 21 to 31\u00a0min. Likely ready between T and T.");
+  assert.equal(say(25 * minute), "Your last five reports took 21 to 31\u00a0min. Likely ready by T.");
+  assert.equal(say(40 * minute), "Your last five reports took 21 to 31\u00a0min. This one takes longer than any of them.");
   assert.equal(forecast(after(["branch", { reused: [], added: [], rejected: {} }], ["status", { status: "running" }, 1])), null);
   assert.deepEqual([range(85, 95), range(50, 130), range(100, 4000)].map((text) => text.replaceAll("\u00a0", " ")), ["1 to 2 min", "50 s to 2 min", "2 min to 1 h 7 min"]);
 });
@@ -535,7 +535,7 @@ test("a report tells what is new since the last look at its question", () => {
   const run = after(["options", { again: "old" }], ["changes", { since: "2026-12-01T10:00:00Z", new: [{ ...source, n: 2 }], gone: [], same: 3, answer: "Yes." }]);
   assert.match(words(changed(run)), /^1 source is new since the report of .*See which New: 2 New 3 sources stayed\. The short answer on .*: Yes\.$/);
   more(run, ["changes", { since: "2026-12-01T10:00:00Z", new: [], gone: [], same: 3, answer: "Yes." }]);
-  assert.match(words(changed(run)), /^Rests on the same sources as on /);
+  assert.match(words(changed(run)), /^Rests on the same sources as the report of /);
   assert.equal(run.again, "old");
   assert.equal(changed(after(RUNNING)), null);
   assert.match(nextLook({ again: { next: "2099-01-05T10:00:00Z" } }), /^Looks again on /);

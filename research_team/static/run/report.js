@@ -7,6 +7,7 @@ import { icon, sign } from "../icons.js";
 import { begins } from "./ask.js";
 import { disputes } from "./disputes.js";
 import { note, origin, sourceList } from "./evidence.js";
+import { outlook } from "./forecast.js";
 import { glance } from "./glance.js";
 import { blocks, write } from "./markdown.js";
 import { checking } from "./state.js";
@@ -45,7 +46,7 @@ export function prose(run, view, scope, text, { doubts = [], passed, sources = r
     return el("div", { class: `row ${className}`, "data-key": key },
       cell,
       shown && !view.wide && note(run, shown, view),
-      el("div", { class: "side" },
+      el("div", { class: "side", "data-key": "side" },
         objections.length > 0 && el("div", { class: "reasons" },
           objections.map(({ reason, kin }) => el("p", { class: "objection", "data-kin": kin }, reason))),
         run.status === "done" && asked(run, cell),
@@ -139,7 +140,7 @@ export function report(run, view) {
         run.independent < run.sources.length && run.independent > 0 && el("p", { class: "quiet-text" },
           `These ${run.sources.length} sources count as ${run.independent}, because some have the same text or publisher.`),
         recheck(run, view),
-        fits(run) && chosen() ? matrix(run, cited) : sourceList(run, cited), open(run)),
+        fits(run) && chosen() ? [matrix(run, cited), sourceList(run, cited, true)] : sourceList(run, cited), open(run)),
     ];
   }
   if (!run.text && !run.before) return null;
@@ -155,7 +156,7 @@ export function report(run, view) {
   return [
     el("div", { class: "going", "data-key": "going" },
       sign(reading ? "check" : "write", run.status === "running" ? "live" : "paused"),
-      el("div", {}, el("p", {}, state(run)), reading && fate(run))),
+      el("div", {}, el("p", {}, state(run)), reading ? fate(run) : outlook(run, false))),
     el("div", { class: `prose draft${run.status === "running" && !problems && !reading ? " writing" : ""}`, "data-key": "prose" },
       prose(run, view, "text", run.text, problems ? marks : fared),
       run.before && prose(run, view, "text", run.before, { ...marks, from: written, className: "old" })),

@@ -59,7 +59,7 @@ export function table(run, cited) {
       el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Source"),
         list.map(({ id, question }) => el("th", { scope: "col", title: question }, sign("round", "done", id), el("span", { class: "sr" }, question))),
         balance && el("th", { scope: "col" }, "Says"), el("th", { scope: "col" }, "Cited"))),
-      el("tbody", {}, run.sources.map((source) => el("tr", { "data-kin": `source-${source.n}` },
+      el("tbody", {}, run.sources.map((source) => el("tr", { id: `source-${source.n}`, tabindex: "-1", "data-kin": `source-${source.n}` },
         el("th", { scope: "row" }, el("div", { class: "source" }, el("b", { class: "num" }, source.n),
           el("div", {}, el("p", { class: "name" }, sourceLink(source)),
             el("p", { class: "about" }, [source.study || KINDS[source.kind], origin(source), (source.date ?? "").slice(0, 4)].filter(Boolean)
