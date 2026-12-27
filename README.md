@@ -13,7 +13,11 @@ A team of AI agents that researches a question on the web, writes a report, and 
 runs on a laptop with 8 GB of memory, with a free model of 2.5 GB, and only its searches leave that laptop.
 
 <p align="center">
-  <img alt="A question is asked. Four researchers search and read, the fact checker inks what has passed, a citation opens the quote behind it, and two sources are taken away to see what falls without them." src="docs/pictures/demo.webp" width="960">
+  <b><a href="https://0advi.github.io/deep-research-team/">Try it in your browser</a></b>: three pieces of real research, played back. Nothing to install.
+</p>
+
+<p align="center">
+  <a href="https://0advi.github.io/deep-research-team/"><img alt="A question is asked. Four researchers search and read, the fact checker inks what has passed, a citation opens the quote behind it, and two sources are taken away to see what falls without them." src="docs/pictures/demo.webp" width="960"></a>
   <br>
   <sub>Eight minutes of real research on that laptop, shortened to half a minute.</sub>
 </p>
@@ -114,4 +118,8 @@ a quick look on the same laptop three to seven times faster, and a quote can't b
 
 Python 3.13, LangGraph, FastAPI, SQLite with full-text and vector search, and plain JavaScript without a build step.
 509 tests cover 92 percent of the server's code and what the page makes of it, without a model and without a network.
+
+## License
+
+[MIT](LICENSE). The quotes in the recordings belong to their authors.
 

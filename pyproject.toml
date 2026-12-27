@@ -3,6 +3,8 @@ name = "deep-research-team"
 version = "1.0.0"
 description = "A team of AI agents that researches a question and proves every statement with a quote"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.13"
 dependencies = [
     "aiosqlite>=0.22.1",

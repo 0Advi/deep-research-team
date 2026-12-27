@@ -221,6 +221,9 @@ uv run python -m research_team.showcase serve
 
 Quotes are part of a recording, each with its source. Whole pages are not, because they belong to others.
 
+The [public demonstration](https://0advi.github.io/deep-research-team/) is made like this. To publish it anew, start the
+workflow *Publish the demonstration* by hand on GitHub.
+
 ## In a container
 
 ```bash
